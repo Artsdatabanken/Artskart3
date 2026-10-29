@@ -21,6 +21,10 @@ public class ImportGeometryStepTests
     /// <summary>
     /// Områdekilde med Oslo kommune, Oslo fylke og Jan Mayen. Nok til å dekke både
     /// påkrevde områdetyper og Jan Mayen-regelen.
+    ///
+    /// JAN MAYEN-RADENE HAR NAVNENE FRA DEN NYE OMRÅDEINNDELINGEN, ikke Artskart 2s
+    /// «Jan Mayen». Det er med vilje: regelen skal kjenne området på <c>Fid</c>, og med
+    /// Artskart 2s navn her ville testene passert uansett.
     /// </summary>
     private sealed class FakeOmrader : IAreaGeometrySource
     {
@@ -29,7 +33,10 @@ public class ImportGeometryStepTests
             new(1, "0301", "Oslo", 1, true, true, "03", Rute(250000, 6630000, 275000, 6660000)),
             new(2, "03", "Oslo", 2, true, true, null, Rute(240000, 6620000, 285000, 6670000)),
             new(3, "Naturbase VV1", "Nordmarka", 3, false, true, null, Rute(255000, 6645000, 265000, 6655000)),
-            new(4, "2201", "Jan Mayen", 6, true, true, null, Rute(-420000, 8180000, -380000, 8220000))
+            new(4, "2201", "Jan Mayen med kystnære områder", 6, true, true, null,
+                Rute(-420000, 8180000, -380000, 8220000)),
+            new(5, "22", "Jan Mayen og fiskerisonen", 4, true, true, null,
+                Rute(-560000, 8000000, -300000, 8350000))
         ];
 
         private static Geometry Rute(double minX, double minY, double maxX, double maxY) =>
@@ -547,6 +554,12 @@ public class ImportGeometryStepTests
             .Be(RecordNotificationCode.StateProvinceIsJanMayenButCoordinateElsewhere);
     }
 
+    /// <summary>
+    /// Området kjennes igjen på <c>Fid</c>, ikke på navn. Radene i fikstur heter som i
+    /// den nye områdeinndelingen — «Jan Mayen med kystnære områder» og «Jan Mayen og
+    /// fiskerisonen» — og ingen av dem heter «Jan Mayen». Med Artskart 2s
+    /// navnesammenligning ble 24 poster på gullsett medium avvist her.
+    /// </summary>
     [Fact]
     public void Godtar_jan_mayen_med_koordinat_pa_jan_mayen()
     {
@@ -561,6 +574,33 @@ public class ImportGeometryStepTests
         };
 
         Kjør(record).IsAccepted.Should().BeTrue();
+    }
+
+    /// <summary>
+    /// Og den godtas også når bare havområdet treffer. Fid 22 dekker fiskerisonen rundt
+    /// øya, så en koordinat utenfor kystsonen skal fortsatt regnes som Jan Mayen.
+    ///
+    /// Koordinaten må ligge innenfor Norge-polygonet i geografitjenesten, ellers er det
+    /// grensekontrollen og ikke denne regelen som avviser posten.
+    /// </summary>
+    [Fact]
+    public void Godtar_jan_mayen_nar_bare_havomradet_treffer()
+    {
+        var record = new CacheRecord
+        {
+            NodeDatabaseID = 43,
+            UTMsone = 33,
+            UTMost = -340000,
+            UTMnord = 8100000,
+            StateProvince = "Jan Mayen",
+            Country = "Jan Mayen"
+        };
+
+        var resultat = Kjør(record);
+
+        resultat.IsAccepted.Should().BeTrue();
+        resultat.NotificationCode.Should()
+            .NotBe(RecordNotificationCode.StateProvinceIsJanMayenButCoordinateElsewhere);
     }
 
     // --- footprintWKT -------------------------------------------------------

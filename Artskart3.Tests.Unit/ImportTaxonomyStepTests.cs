@@ -314,10 +314,13 @@ public class ImportTaxonomyStepTests
 
     /// <summary>
     /// Målt på node 59: ni poster heter «Dicranomyia lutea», én av dem uten forfatter.
-    /// Artskart 2 nøkler bufferen på navnet alene, slår den ene opp til slekten, og de
-    /// åtte andre arver slekten selv om forfatteren deres peker entydig på arten.
-    /// Rekkefølgen i cachen avgjorde utfallet. Se 5d i
-    /// <c>MuligeArtskart2BugsViBørAvklare.md</c>.
+    /// Artskart 2 nøklet bufferen på navnet alene, slo den ene opp til slekten, og de
+    /// åtte andre arvet slekten selv om forfatteren deres peker entydig på arten.
+    /// Rekkefølgen i cachen avgjorde utfallet.
+    ///
+    /// Dette er tilfellet Artskart 2s egen retting (098ef8da4) lukker — forfatteren
+    /// skiller postene. Testen under dekker det rangfeltene skiller, som den ikke
+    /// lukker. Se 5d i <c>MuligeArtskart2BugsViBørAvklare.md</c>.
     /// </summary>
     [Fact]
     public void Bufrer_ikke_paa_tvers_av_forfattere()

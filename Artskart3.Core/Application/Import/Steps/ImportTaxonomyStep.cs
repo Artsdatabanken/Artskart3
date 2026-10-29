@@ -34,9 +34,18 @@ namespace Artskart3.Core.Application.Import.Steps;
 ///
 /// BUFRER PER OPPSLAG, per nodekjøring. Node 1010 har 37 millioner poster og noen tusen
 /// distinkte navn; uten bufferen gjøres samme oppslag millioner av ganger. Nøkkelen er
-/// alt de tre forsøkene leser — se <see cref="Oppslagsnøkkel"/>. Artskart 2 nøkler bare
-/// på navnet, og det er en feil: der arver poster med én forfatter taksontreffet til en
-/// post med en annen. Se 5d i <c>MuligeArtskart2BugsViBørAvklare.md</c>.
+/// alt de tre forsøkene leser — se <see cref="Oppslagsnøkkel"/>.
+///
+/// OG DEN ER BREDERE ENN ARTSKART 2s, MED VILJE. Artskart 2 nøklet opprinnelig på navnet
+/// alene, og rettet det 29. oktober 2026 (commit 098ef8da4) til navn pluss forfatter.
+/// Det lukker tilfellene der forfatteren skiller postene — 11 poster på gullsett medium
+/// — men ikke de der postene har samme navn og samme (tomme) forfatter og bare skiller
+/// seg i rangfeltene. Dem er det 379 av i gullsettet, og de er målt: 336 poster
+/// Artskart 2 avviser fordi en søskenpost uten <c>Genus</c> bufret et bomskudd, og 43
+/// den godtar på et arvet slektstreff uten at postens egne data peker på noe takson.
+/// Rangfeltene og råstrengen må derfor med i nøkkelen her. Se 5d i
+/// <c>MuligeArtskart2BugsViBørAvklare.md</c> og kapittel 1 i
+/// <c>ForskjellerAK2OgAK3.md</c>.
 /// </summary>
 public class ImportTaxonomyStep : IImportStep
 {
@@ -137,8 +146,12 @@ public class ImportTaxonomyStep : IImportStep
     /// poster kan ha samme normaliserte navn og ulik råstreng.
     ///
     /// Mangler ett av dem i nøkkelen, arver en post svaret til en annen post som bare
-    /// tilfeldigvis ble lest først. Det er feilen i Artskart 2, og den gjorde utfallet
-    /// avhengig av lesesorteringen — se 5d i <c>MuligeArtskart2BugsViBørAvklare.md</c>.
+    /// tilfeldigvis ble lest først, og utfallet blir avhengig av lesesorteringen.
+    ///
+    /// DET ER IKKE NOK Å LEGGE TIL FORFATTEREN. Artskart 2s egen retting gjør bare det,
+    /// og de 379 postene der forfatteren er tom og rangfeltene skiller — <c>Genus</c>
+    /// satt mot ikke satt — står fortsatt igjen der. Se 5d i
+    /// <c>MuligeArtskart2BugsViBørAvklare.md</c>.
     /// </summary>
     private readonly record struct Oppslagsnøkkel(
         string Navn,

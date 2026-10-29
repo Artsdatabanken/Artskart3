@@ -77,6 +77,26 @@ public class ImportGeometryStep : IImportStep
         "svalbard and jan may"
     };
 
+    /// <summary>
+    /// Jan Mayen, identifisert på <c>Fid</c> og ikke på navn.
+    ///
+    /// ARTSKART 2 SAMMENLIGNER PÅ NAVNET — <c>location.Areas.All(x => x.Name != "Jan Mayen")</c>
+    /// — og det virker der, fordi begge radene dens heter nøyaktig «Jan Mayen». I
+    /// Artskart 3 er områdeinndelingen lagt om: radene har beholdt <c>Fid</c>, men fått
+    /// nytt navn og ny <c>AreaTypeId</c>. Fid 22 heter nå «Jan Mayen og fiskerisonen»
+    /// (havområde) og Fid 2201 «Jan Mayen med kystnære områder». Navnesammenligningen
+    /// traff derfor ingen rad, og hver post med <c>stateProvince = "Jan Mayen"</c> ble
+    /// avvist — 24 poster på gullsett medium, alle med koordinat på Jan Mayen.
+    ///
+    /// <c>Fid</c> er kildens egen kode og overlever omdøpinger. Se
+    /// <c>ForskjellerAK2OgAK3.md</c> kapittel 2.
+    /// </summary>
+    private static readonly HashSet<string> JanMayenFider = new(StringComparer.Ordinal)
+    {
+        "22",
+        "2201"
+    };
+
     private readonly IGeographyService _geography;
     private readonly ICoordinateTransformer _transformer;
 
@@ -134,7 +154,7 @@ public class ImportGeometryStep : IImportStep
         // Sier kilden Jan Mayen, men koordinaten ligger ikke der, er det koordinaten som
         // er feil — ikke navnet.
         if (string.Equals(record.StateProvince?.Trim(), "jan mayen", StringComparison.OrdinalIgnoreCase)
-            && observation.Location!.Areas.All(x => x.Name != "Jan Mayen"))
+            && !observation.Location!.Areas.Any(x => JanMayenFider.Contains(x.Fid)))
         {
             return ImportRecordResult.Rejected(
                 RecordValidationCode.CoordinateOutOfBounds,

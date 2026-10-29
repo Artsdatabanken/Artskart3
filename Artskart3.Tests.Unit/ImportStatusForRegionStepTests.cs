@@ -46,8 +46,9 @@ public class ImportStatusForRegionStepTests
     {
         var lokalitet = new ImportedLocation { LookupId = "test" };
 
+        // Svalbard er øyområdet 2101, ikke havområdet 21. Se kommentaren i steget.
         lokalitet.Areas.Add(påSvalbard
-            ? new LocationArea(99, 6, "21", "Svalbard")
+            ? new LocationArea(99, 6, "2101", "Svalbard med kystnære områder")
             : new LocationArea(1, 1, "0301", "Oslo"));
 
         return new ImportedObservation { Location = lokalitet };
@@ -286,8 +287,8 @@ public class ImportStatusForRegionStepTests
     // --- Svalbard-oppslaget -------------------------------------------------
 
     /// <summary>
-    /// Svalbard kjennes igjen på områdekoden 21. Posten kan mangle lokalitet helt — en
-    /// post uten koordinat har ingen områder.
+    /// Svalbard kjennes igjen på øyområdene 2101-2105. Posten kan mangle lokalitet helt
+    /// — en post uten koordinat har ingen områder.
     /// </summary>
     [Fact]
     public void Regner_post_uten_lokalitet_som_pa_fastlandet()
@@ -307,5 +308,64 @@ public class ImportStatusForRegionStepTests
         Kjør(observasjon, new TaxonPropertyInfo("RL2015", "S", "EN"));
 
         observasjon.CategoryId.Should().Be(NE, "ingen områder betyr ikke Svalbard");
+    }
+
+    /// <summary>
+    /// HAVET RUNDT SVALBARD ER IKKE SVALBARD. Fid 21 heter «Svalbard og Bjørnøya med
+    /// havområder» i Artskart 3 og dekker både land og hav; Svalbard-vurderingen gjelder
+    /// bare land. En marin observasjon skal derfor beholde fastlandsvurderingen.
+    ///
+    /// Målt på gullsett medium: lodde (LC) og polartorsk (EN) i Barentshavet, 78° N.
+    /// Med fid 21 som kriterium fikk de NE «ikke vurdert».
+    /// </summary>
+    [Fact]
+    public void Regner_havomradet_rundt_svalbard_som_fastlandet()
+    {
+        var lokalitet = new ImportedLocation { LookupId = "barentshavet" };
+        lokalitet.Areas.Add(new LocationArea(50, 4, "21", "Svalbard og Bjørnøya med havområder"));
+        lokalitet.Areas.Add(new LocationArea(51, 5, "94", "Barentshavet nord og Polhavet"));
+
+        var observasjon = new ImportedObservation { Location = lokalitet };
+
+        Kjør(observasjon, new TaxonPropertyInfo("RL2021", "N", "EN"));
+
+        observasjon.CategoryId.Should().Be(EN, "havet rundt Svalbard skal beholde fastlandsvurderingen");
+    }
+
+    /// <summary>
+    /// Jan Mayen hører under fid 22 i begge basene, og Artskart 2 regner den ikke som
+    /// Svalbard. Hele områdetype 6 ville trukket den inn — derfor er kriteriet de fem
+    /// øyområdene og ikke typen.
+    /// </summary>
+    [Fact]
+    public void Regner_ikke_jan_mayen_som_svalbard()
+    {
+        var lokalitet = new ImportedLocation { LookupId = "janmayen" };
+        lokalitet.Areas.Add(new LocationArea(60, 6, "2201", "Jan Mayen med kystnære områder"));
+
+        var observasjon = new ImportedObservation { Location = lokalitet };
+
+        Kjør(observasjon, new TaxonPropertyInfo("RL2021", "N", "VU"));
+
+        observasjon.CategoryId.Should().Be(VU, "Jan Mayen er ikke Svalbard");
+    }
+
+    /// <summary>Alle fem øyområdene gjelder, ikke bare hovedøya.</summary>
+    [Theory]
+    [InlineData("2101")]
+    [InlineData("2102")]
+    [InlineData("2103")]
+    [InlineData("2104")]
+    [InlineData("2105")]
+    public void Kjenner_alle_fem_oyomradene_som_svalbard(string fid)
+    {
+        var lokalitet = new ImportedLocation { LookupId = "oy" };
+        lokalitet.Areas.Add(new LocationArea(70, 6, fid, "øyområde"));
+
+        var observasjon = new ImportedObservation { Location = lokalitet };
+
+        Kjør(observasjon, new TaxonPropertyInfo("RL2021", "N", "EN"));
+
+        observasjon.CategoryId.Should().Be(NE, "taksonet er bare vurdert for fastlandet");
     }
 }

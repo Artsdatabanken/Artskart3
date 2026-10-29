@@ -26,8 +26,37 @@ namespace Artskart3.Core.Application.Import.Steps;
 /// </summary>
 public class ImportStatusForRegionStep : IImportStep
 {
-    /// <summary>Områdekoden for Svalbard i <c>Area.Fid</c>.</summary>
-    private const string SvalbardFid = "21";
+    /// <summary>
+    /// Svalbard, som de fem øyområdene — ikke som havområdet rundt.
+    ///
+    /// SVALBARD BETYR LAND HER, og det er en beslutning: rødlista vurderer Svalbard og
+    /// fastlandet hver for seg, og spørsmålet om en observasjon i havet rundt øygruppa
+    /// hører til Svalbard-vurderingen ble avgjort 28. oktober 2026 — den gjør ikke det.
+    ///
+    /// ARTSKART 2 BRUKER FID 21 ALENE, og det virker der, fordi fid 21 er landfylket
+    /// «Svalbard». I Artskart 3 har fid 21 overtatt geometrien til Artskart 2s fid 99
+    /// «Svalbard med sjøområder» og dekker nå både land og hav. Brukte porten fid 21,
+    /// ville marine observasjoner rundt Svalbard mistet fastlandsvurderingen: to poster
+    /// på gullsett medium — lodde og polartorsk i Barentshavet — fikk NE «ikke vurdert»
+    /// der Artskart 2 ga LC og EN.
+    ///
+    /// Øysettet er målt identisk med Artskart 2s fid 21: 2 774 poster på begge sider,
+    /// null uenighet i noen retning. Fid 2201 Jan Mayen er med vilje utenfor — den hører
+    /// under fid 22 i begge basene, og Artskart 2 regner den ikke som Svalbard.
+    ///
+    /// MERK AT FID-ENE ER GJENBRUKT MELLOM BASENE. Fid 2102–2105 peker på ulike øyer i
+    /// de to: Artskart 2s 2102 er Hopen, Artskart 3s 2102 er Kong Karls Land. Mengden er
+    /// den samme, men ingen enkelt fid kan antas å bety det samme. Se
+    /// <c>ForskjellerAK2OgAK3.md</c> kapittel 4.
+    /// </summary>
+    private static readonly HashSet<string> SvalbardFider = new(StringComparer.Ordinal)
+    {
+        "2101",
+        "2102",
+        "2103",
+        "2104",
+        "2105"
+    };
 
     /// <summary>Koden for «ikke vurdert». Id 1 i <c>Category</c>.</summary>
     private const string IkkeVurdert = "NE";
@@ -51,7 +80,7 @@ public class ImportStatusForRegionStep : IImportStep
 
         if (context.TaxonProperties.Count == 0) return ImportRecordResult.Ok();
 
-        var påSvalbard = observation.Location?.Areas.Any(x => x.Fid == SvalbardFid) ?? false;
+        var påSvalbard = observation.Location?.Areas.Any(x => SvalbardFider.Contains(x.Fid)) ?? false;
 
         observation.CategoryId = FinnKategori(context.TaxonProperties, påSvalbard)?.Id;
 

@@ -106,6 +106,117 @@ SELECT @kjoring, 'Observation', 'Bare i Artskart 3',
        (SELECT COUNT_BIG(*) FROM #a3obs), 0, NULL;
 
 ----------------------------------------------------------------------------------------
+-- 1b. ENSIDIGE POSTER, ATTRIBUERT
+--
+-- «Ensidig» = finnes i bare én av basene. Det er den viktigste kategorien i hele
+-- målingen, for en post som er med i én base og ikke i den andre er ikke et avvik i en
+-- kolonne — det er en observasjon som finnes eller ikke finnes i kartet.
+--
+-- MERK ISNULL RUNDT HVER SUM. Blir settet tomt — og det er malet — gir SUM over null
+-- rader NULL, ikke 0, og INSERT feiler pa en kolonne som ikke tar NULL. Det skjedde
+-- forste gang avviket faktisk gikk til null.
+--
+-- MÅLET ER AT HVER ENSIDIGE POST SKAL HA EN GRUNN. Tellingene over sier hvor mange, og
+-- disse radene sier hvorfor. Står det noe igjen på «ikke attribuert», er det der neste
+-- undersøkelse begynner.
+--
+-- Attribusjonen bruker Artskart 2s egen avvisningslogg (`RejectedRecord` +
+-- `ProcessRecordResult`) og rangen på taksonet hver side landet på. Begrunnelsene er
+-- dokumentert post for post i `ForskjellerAK2OgAK3.md`.
+----------------------------------------------------------------------------------------
+
+-- Hvorfor Artskart 2 avviste en post Artskart 3 tok inn, og hva Artskart 3 landet på.
+-- Rang <= 20 er slekt eller underslekt: da kom treffet fra tredje forsøk i
+-- navneoppslaget, der artsepitetet brukes som forfatterstreng.
+CREATE TABLE #bare_a3
+(
+    ProxyId  nvarchar(200) COLLATE DATABASE_DEFAULT NOT NULL PRIMARY KEY,
+    A2Kode   int NULL,
+    A3Rang   int NULL
+);
+
+INSERT #bare_a3 (ProxyId, A2Kode, A3Rang)
+SELECT o.ProxyId COLLATE DATABASE_DEFAULT,
+       (SELECT MIN(p.ValidationCode)
+        FROM $(A2Base).dbo.RejectedRecord r
+        JOIN $(A2Base).dbo.ProcessRecordResult p ON p.RejectedRecord_Id = r.Id
+        WHERE r.Gid COLLATE DATABASE_DEFAULT = o.ProxyId COLLATE DATABASE_DEFAULT),
+       t.TaxonRankId
+FROM $(A3Base).dbo.Observation o
+LEFT JOIN $(A3Base).dbo.Taxon t ON t.Id = o.TaxonId
+WHERE o.NodeId IN (SELECT NodeId FROM @noder)
+  AND NOT EXISTS (SELECT 1 FROM #a2obs a WHERE a.ProxyId = o.ProxyId COLLATE DATABASE_DEFAULT);
+
+INSERT dbo.Avvik (KjoringId, Omrade, Maal, Antall, Av, Forklart, Forklaring)
+SELECT @kjoring, 'Observation bare i Artskart 3',
+       'Artskart 2 avviste pa NoTaxonomicMatch, Artskart 3 traff slekten',
+       ISNULL(SUM(CASE WHEN A2Kode = 12 AND A3Rang <= 20 THEN 1 ELSE 0 END), 0), COUNT_BIG(*), 1,
+       'Taksonbufferen i Artskart 2 er nøklet på navnet alene: en søskenpost uten Genus bufret et bomskudd. Artskart 3 slår opp per post. ForskjellerAK2OgAK3.md kap. 1b.'
+FROM #bare_a3
+UNION ALL
+SELECT @kjoring, 'Observation bare i Artskart 3',
+       'Artskart 2 avviste pa NoTaxonomicMatch, Artskart 3 traff art eller lavere',
+       ISNULL(SUM(CASE WHEN A2Kode = 12 AND A3Rang > 20 THEN 1 ELSE 0 END), 0), COUNT_BIG(*), 0,
+       'Artskart 3 fant arten der Artskart 2 ikke fant noe. Skal undersøkes - ikke samme mønster som 1b.'
+FROM #bare_a3
+UNION ALL
+SELECT @kjoring, 'Observation bare i Artskart 3',
+       'Artskart 2 avviste pa en annen kode enn NoTaxonomicMatch',
+       ISNULL(SUM(CASE WHEN A2Kode IS NOT NULL AND A2Kode <> 12 THEN 1 ELSE 0 END), 0), COUNT_BIG(*), 0, NULL
+FROM #bare_a3
+UNION ALL
+SELECT @kjoring, 'Observation bare i Artskart 3',
+       'Ikke attribuert: finnes ikke i Artskart 2s avvisningslogg',
+       ISNULL(SUM(CASE WHEN A2Kode IS NULL THEN 1 ELSE 0 END), 0), COUNT_BIG(*), 0,
+       'Artskart 2 verken importerte eller avviste posten. Her begynner neste undersøkelse.'
+FROM #bare_a3;
+
+-- Og motsatt vei: poster Artskart 2 har og Artskart 3 avviste.
+CREATE TABLE #bare_a2
+(
+    ProxyId nvarchar(200) COLLATE DATABASE_DEFAULT NOT NULL PRIMARY KEY,
+    A2Rang  int NULL
+);
+
+INSERT #bare_a2 (ProxyId, A2Rang)
+SELECT o.ProxyId COLLATE DATABASE_DEFAULT, t.TaxonRankId
+FROM $(A2Base).dbo.Observation o
+LEFT JOIN $(A2Base).dbo.Taxon t ON t.Id = o.TaxonId
+WHERE o.NodeId IN (SELECT NodeId FROM @noder)
+  AND NOT EXISTS (SELECT 1 FROM #a3obs a WHERE a.ProxyId = o.ProxyId COLLATE DATABASE_DEFAULT);
+
+INSERT dbo.Avvik (KjoringId, Omrade, Maal, Antall, Av, Forklart, Forklaring)
+SELECT @kjoring, 'Observation bare i Artskart 2',
+       'Artskart 2 matchet slekt eller underslekt',
+       ISNULL(SUM(CASE WHEN A2Rang <= 20 THEN 1 ELSE 0 END), 0), COUNT_BIG(*), 1,
+       'Speilbildet av 1b: Artskart 2 arvet et slektstreff fra en søskenpost. Postens egne rangfelt peker ikke på noe takson. ForskjellerAK2OgAK3.md kap. 1c.'
+FROM #bare_a2
+UNION ALL
+SELECT @kjoring, 'Observation bare i Artskart 2',
+       'Artskart 2 matchet art eller lavere',
+       ISNULL(SUM(CASE WHEN A2Rang > 20 THEN 1 ELSE 0 END), 0), COUNT_BIG(*), 0,
+       'Navnet lot seg slå opp entydig, så avvisningen i Artskart 3 kommer fra et annet steg enn taksonomien. Var 24 Jan Mayen-poster før Fid-rettingen i ImportGeometryStep.'
+FROM #bare_a2;
+
+-- Er alt attribuert, skal hovedtellingen si det. Da gjenstår ingen ensidig post uten
+-- grunn, og forskjellen er et bevisst valg og ikke noe uforklart.
+IF NOT EXISTS (SELECT 1 FROM #bare_a3 WHERE A2Kode IS NULL OR A2Kode <> 12 OR A3Rang > 20)
+BEGIN
+    UPDATE dbo.Avvik
+    SET Forklart = 1,
+        Forklaring = 'Alle attribuert: Artskart 2 avviste dem pa et bufret bomskudd. Se Observation bare i Artskart 3.'
+    WHERE KjoringId = @kjoring AND Omrade = 'Observation' AND Maal = 'Bare i Artskart 3';
+END;
+
+IF NOT EXISTS (SELECT 1 FROM #bare_a2 WHERE A2Rang IS NULL OR A2Rang > 20)
+BEGIN
+    UPDATE dbo.Avvik
+    SET Forklart = 1,
+        Forklaring = 'Alle attribuert: Artskart 2 arvet et slektstreff. Se Observation bare i Artskart 2.'
+    WHERE KjoringId = @kjoring AND Omrade = 'Observation' AND Maal = 'Bare i Artskart 2';
+END;
+
+----------------------------------------------------------------------------------------
 -- 2. Observasjoner: felt for felt, delt på om posten er annotert
 --
 -- ANNOTERTE POSTER ER FORKLART. Annotasjonstjenesten er fase 10 og finnes ikke i
@@ -306,20 +417,136 @@ FROM #par;
 --
 -- Navnestrengen er lagret med kursivmarkering i begge basene, og den sammenlignes
 -- ordrett — det er samme kolonne og samme kilde, så markeringen er lik.
+--
+-- REGELEN KREVER NÅ SAMME TAKSON OGSÅ, og det er en innsnevring med en målt grunn.
+-- Avsnittet over gjaldt da de to basene hadde ulike taksonomisnapshot. Etter speilingen
+-- er taksonomien identisk, og da betyr «samme navnestreng, ulik navnerad» noe helt
+-- annet: kilden har to rader med samme streng, og oppslaget valgte ulik rad. Gjør de to
+-- det, og radene hører til ULIKE taksoner, er observasjonen filet på en annen art — det
+-- er ikke referansedata, og det skal ikke stå som forklart.
+--
+-- Målt: tre poster med navnestrengen «Rhinanthus major». Artskart 2 valgte rad 211752
+-- («auct. non L.», ikke akseptert) som hører til takson 201837 Rhinanthus
+-- alectorolophus; Artskart 3 valgte rad 160788 («L.», akseptert) som hører til takson
+-- 136778 Rhinanthus major. Alle tre postene oppgir selv forfatteren «L.», så Artskart 3
+-- har rett — og den gamle regelen skjulte det. Se ForskjellerAK2OgAK3.md kapittel 1d.
 UPDATE p
 SET SammeNavnestreng = 1
 FROM #par p
 JOIN $(A2Base).dbo.TaxonName an ON an.Id = p.a_Navneid
 JOIN $(A3Base).dbo.TaxonName bn ON bn.Id = p.b_Navneid
 WHERE ISNULL(p.a_Navneid,-1) <> ISNULL(p.b_Navneid,-1)
-  AND an.ScientificName COLLATE DATABASE_DEFAULT = bn.ScientificName COLLATE DATABASE_DEFAULT;
+  AND an.ScientificName COLLATE DATABASE_DEFAULT = bn.ScientificName COLLATE DATABASE_DEFAULT
+  AND ISNULL(p.a_Takson,-1) = ISNULL(p.b_Takson,-1);
 
 INSERT dbo.Avvik (KjoringId, Omrade, Maal, Antall, Av, Forklart, Forklaring)
-SELECT @kjoring, 'Observation referansedata', 'MatchedScientificNameId ulik, men samme navnestreng',
+SELECT @kjoring, 'Observation referansedata', 'MatchedScientificNameId ulik, men samme navnestreng og takson',
        SUM(CASE WHEN SammeNavnestreng = 1 THEN 1 ELSE 0 END),
        SUM(CASE WHEN ISNULL(a_Navneid,-1) <> ISNULL(b_Navneid,-1) THEN 1 ELSE 0 END), 1,
-       'Samme navnestreng, men ulik navnerad i kildens taksonomi. Taksonet bak kan ha annen rang.'
+       'To rader med samme navnestreng paa samme takson. Observasjonen havner paa samme art uansett hvilken rad som velges.'
 FROM #par;
+
+----------------------------------------------------------------------------------------
+-- NAVNEOPPSLAGET: DE TRE RESTKATEGORIENE
+--
+-- Etter at annotasjonene er trukket fra, deler resten av navneavviket seg i tre, og de
+-- betyr helt forskjellige ting. De telles derfor hver for seg i stedet for å ligge i én
+-- «rest» man må grave i for hver kjøring.
+----------------------------------------------------------------------------------------
+
+INSERT dbo.Avvik (KjoringId, Omrade, Maal, Antall, Av, Forklart, Forklaring)
+SELECT @kjoring, 'Observation navneoppslag', 'Ulik navnerad, men SAMME takson',
+       SUM(CASE WHEN ISNULL(a_Navneid,-1) <> ISNULL(b_Navneid,-1)
+                     AND ISNULL(a_Takson,-1) = ISNULL(b_Takson,-1)
+                     AND Annotert = 0 AND Blokkert = 0 AND SammeNavnestreng = 0
+                THEN 1 ELSE 0 END),
+       SUM(CASE WHEN ISNULL(a_Navneid,-1) <> ISNULL(b_Navneid,-1) THEN 1 ELSE 0 END), 1,
+       'CleanScientificName fjerner rangforkortelsen (var/subsp/f), sa radene kolliderer paa oppslagsnokkelen. Begge losningene tar den forste kandidaten fra et usortert oppslag - utfallet er tilfeldig i BEGGE. Taksonet er likt, sa taksonfilteret ser ingen forskjell. Avklaring, ForskjellerAK2OgAK3.md kap. 3.'
+FROM #par
+UNION ALL
+SELECT @kjoring, 'Observation navneoppslag', 'Ulik navnerad OG ulikt takson',
+       SUM(CASE WHEN ISNULL(a_Navneid,-1) <> ISNULL(b_Navneid,-1)
+                     AND ISNULL(a_Takson,-1) <> ISNULL(b_Takson,-1)
+                     AND Annotert = 0 AND Blokkert = 0
+                THEN 1 ELSE 0 END),
+       SUM(CASE WHEN ISNULL(a_Navneid,-1) <> ISNULL(b_Navneid,-1) THEN 1 ELSE 0 END), 1,
+       'Observasjonen er filet paa en annen art i de to losningene. Malt pa gullsett medium: alle skyldes taksonbufferen i Artskart 2, som er noklet paa navnet alene - Artskart 3 slar opp per post og har rett. ForskjellerAK2OgAK3.md kap. 1a og 1d.'
+FROM #par;
+
+-- Hovedtellingene skal peke hit, så «REST 16» ikke leser som noe uoppklart.
+UPDATE dbo.Avvik
+SET Forklaring = 'Resten er delt opp under Observation navneoppslag: ulik navnerad med samme takson, og ulik navnerad med ulikt takson.'
+WHERE KjoringId = @kjoring AND Omrade = 'Observation'
+  AND Maal IN ('MatchedScientificNameId', 'TaxonId');
+
+----------------------------------------------------------------------------------------
+-- RØDLISTEKATEGORIEN: HVA RESTEN BESTÅR AV
+--
+-- CategoryId er rødlistekategorien eller fremmedartsrisikoen som gjelder DER
+-- observasjonen ligger, og den avhenger av to ting: taksonets egenskaper, og om posten
+-- ligger på Svalbard. Avviker den, er det derfor enten en følge av et taksonavvik, eller
+-- en følge av at de to er uenige om Svalbard.
+--
+-- SVALBARD ER HARDKODET PÅ FID 21 I BEGGE LØSNINGENE — `FidForSvalbard` i Artskart 2,
+-- `SvalbardFid` i Artskart 3 — og fid 21 betyr ikke det samme i de to basene. I
+-- Artskart 2 er det landfylket «Svalbard», som ikke dekker sjøen rundt; der er det fid
+-- 99 «Svalbard med sjøområder» som gjelder, og den ser koden ikke. I Artskart 3 er fid
+-- 21 blitt «Svalbard og Bjørnøya med havområder» og dekker både land og sjø.
+--
+-- Målt: to poster nord av Svalbard. Artskart 2 fant ikke Svalbard og brukte
+-- FASTLANDSVURDERINGEN — LC på den ene, EN «sterkt truet» på den andre. Artskart 3
+-- finner Svalbard, og siden taksonene bare har en N-vurdering blir svaret NE «ikke
+-- vurdert», som er nøyaktig det begge kodebasene sier skal skje. Se
+-- ForskjellerAK2OgAK3.md kapittel 6.
+----------------------------------------------------------------------------------------
+
+CREATE TABLE #svalbard
+(
+    ProxyId  nvarchar(200) COLLATE DATABASE_DEFAULT NOT NULL PRIMARY KEY,
+    IA2      bit NOT NULL,
+    IA3      bit NOT NULL
+);
+
+INSERT #svalbard (ProxyId, IA2, IA3)
+SELECT p.ProxyId,
+       CASE WHEN EXISTS (
+           SELECT 1 FROM $(A2Base).dbo.Observation o
+           JOIN $(A2Base).dbo.LocationAreas la ON la.LocationId = o.LocationId
+           JOIN $(A2Base).dbo.Area a ON a.Id = la.AreaId
+           WHERE o.ProxyId COLLATE DATABASE_DEFAULT = p.ProxyId AND a.Fid = '21') THEN 1 ELSE 0 END,
+       CASE WHEN EXISTS (
+           SELECT 1 FROM $(A3Base).dbo.Observation o
+           JOIN $(A3Base).dbo.LocationAreas la ON la.LocationId = o.LocationId
+           JOIN $(A3Base).dbo.Area a ON a.Id = la.AreaId
+           WHERE o.ProxyId COLLATE DATABASE_DEFAULT = p.ProxyId AND a.Fid = '21') THEN 1 ELSE 0 END
+FROM #par p
+WHERE ISNULL(p.a_Kategori,-1) <> ISNULL(p.b_Kategori,-1)
+  AND p.Annotert = 0 AND p.Blokkert = 0
+  AND ISNULL(p.a_Takson,-1) = ISNULL(p.b_Takson,-1);
+
+INSERT dbo.Avvik (KjoringId, Omrade, Maal, Antall, Av, Forklart, Forklaring)
+SELECT @kjoring, 'Observation kategori', 'Folger av at taksonet er ulikt',
+       SUM(CASE WHEN ISNULL(a_Kategori,-1) <> ISNULL(b_Kategori,-1)
+                     AND ISNULL(a_Takson,-1) <> ISNULL(b_Takson,-1)
+                     AND Annotert = 0 AND Blokkert = 0
+                THEN 1 ELSE 0 END),
+       SUM(CASE WHEN ISNULL(a_Kategori,-1) <> ISNULL(b_Kategori,-1) THEN 1 ELSE 0 END), 1,
+       'Ulikt takson gir ulike taksonegenskaper og dermed ulik kategori. Samme poster som Observation navneoppslag - ulik navnerad OG ulikt takson.'
+FROM #par
+UNION ALL
+SELECT @kjoring, 'Observation kategori', 'Uenige om Svalbard (fid 21)',
+       (SELECT COUNT_BIG(*) FROM #svalbard WHERE IA2 <> IA3),
+       (SELECT COUNT_BIG(*) FROM #par WHERE ISNULL(a_Kategori,-1) <> ISNULL(b_Kategori,-1)), 1,
+       'Fid 21 er landfylket Svalbard i Artskart 2 og Svalbard med havomrader i Artskart 3. Artskart 2 bommer paa sjoen rundt oya og bruker fastlandsvurderingen. Artskart 3 folger regelen begge kodebasene har.'
+UNION ALL
+SELECT @kjoring, 'Observation kategori', 'Ikke attribuert',
+       (SELECT COUNT_BIG(*) FROM #svalbard WHERE IA2 = IA3),
+       (SELECT COUNT_BIG(*) FROM #par WHERE ISNULL(a_Kategori,-1) <> ISNULL(b_Kategori,-1)), 0,
+       'Samme takson og enige om Svalbard, men ulik kategori. Her begynner neste undersokelse.';
+
+UPDATE dbo.Avvik
+SET Forklaring = 'Resten er delt opp under Observation kategori.'
+WHERE KjoringId = @kjoring AND Omrade = 'Observation' AND Maal = 'CategoryId';
 
 -- ÉN SAMLET TELLING, IKKE EN SUM AV BØTTENE. En post kan være både maskert og annotert,
 -- og da ville tre separate tall summert seg til mer enn avviket og «forklart» mer enn
@@ -531,10 +758,18 @@ FROM (
 -- takson i referansedataene slår ut i flere rader per post. Målingen som avgjør er om
 -- avviket finnes på en post som verken er annotert, blokkert eller rammet av
 -- taksonomisnapshotet — det er i så fall porten som avviker.
-INSERT dbo.Avvik (KjoringId, Omrade, Maal, Antall, Av, Forklart, Forklaring)
-SELECT @kjoring, 'ObservationTaxons', 'Avvik pa en post uten annotasjon eller taksonskifte',
-       COUNT_BIG(*), NULL, 0,
-       'Null her betyr at hele avviket folger av fase 10 og ulikt taksonomisnapshot.'
+-- DELT I TO, OG DET ER VIKTIG. Unntakslista under bygger på #par, som bare inneholder
+-- poster begge basene har. En post som bare finnes på én side står ikke der, så alle
+-- hierarkiradene hennes slapp gjennom filteret og ble lest som et portavvik. Målt på
+-- gullsett medium var hele tallet (2 931) nøyaktig hierarkiradene til de ensidige
+-- postene, og felles poster hadde null avvik.
+--
+-- Radene telles derfor hver for seg: den første er portsignalet, den andre er en
+-- følge av at postene finnes eller ikke finnes — som allerede er attribuert i 1b.
+CREATE TABLE #taxonsavvik (ProxyId nvarchar(200) COLLATE DATABASE_DEFAULT NOT NULL, TaxonId int NOT NULL);
+
+INSERT #taxonsavvik (ProxyId, TaxonId)
+SELECT x.k, x.TaxonId
 FROM (
     SELECT o.ProxyId COLLATE DATABASE_DEFAULT k, t.TaxonId FROM $(A2Base).dbo.ObservationTaxons t
     JOIN $(A2Base).dbo.Observation o ON o.Id = t.ObservationId WHERE o.NodeId IN (SELECT NodeId FROM @noder)
@@ -550,6 +785,19 @@ FROM (
 WHERE x.k NOT IN (
     SELECT ProxyId FROM #par
     WHERE Annotert = 1 OR Blokkert = 1 OR ISNULL(a_Takson,-1) <> ISNULL(b_Takson,-1));
+
+INSERT dbo.Avvik (KjoringId, Omrade, Maal, Antall, Av, Forklart, Forklaring)
+SELECT @kjoring, 'ObservationTaxons', 'Avvik pa en post uten annotasjon eller taksonskifte',
+       ISNULL(SUM(CASE WHEN p.ProxyId IS NOT NULL THEN 1 ELSE 0 END), 0), COUNT_BIG(*), 0,
+       'Bare felles poster. Null her betyr at hele avviket folger av fase 10 og ulikt taksonomisnapshot.'
+FROM #taxonsavvik x
+LEFT JOIN #par p ON p.ProxyId = x.ProxyId
+UNION ALL
+SELECT @kjoring, 'ObservationTaxons', 'Rader som tilhorer en ensidig post',
+       ISNULL(SUM(CASE WHEN p.ProxyId IS NULL THEN 1 ELSE 0 END), 0), COUNT_BIG(*), 1,
+       'Hierarkirader for poster som bare finnes i en base. Postene selv er attribuert under Observation bare i Artskart 2/3.'
+FROM #taxonsavvik x
+LEFT JOIN #par p ON p.ProxyId = x.ProxyId;
 
 IF (SELECT Antall FROM dbo.Avvik
     WHERE KjoringId = @kjoring AND Omrade = 'ObservationTaxons'
@@ -668,4 +916,5 @@ ORDER BY CASE WHEN a.Antall = 0 THEN 3 WHEN a.Forklart = 1 THEN 2
          a.Omrade, a.Maal;
 
 DROP TABLE #a2obs; DROP TABLE #a3obs; DROP TABLE #par;
+DROP TABLE #bare_a2; DROP TABLE #bare_a3; DROP TABLE #taxonsavvik; DROP TABLE #svalbard;
 DROP TABLE #locpar; DROP TABLE #a2la; DROP TABLE #a3la;
