@@ -2384,6 +2384,9 @@ namespace Artskart3.Infrastructure.Migrations
                     b.Property<double>("Longitude")
                         .HasColumnType("float");
 
+                    b.Property<string>("MaskedProperties")
+                        .HasColumnType("nvarchar(max)");
+
                     b.Property<int>("North")
                         .HasColumnType("int");
 

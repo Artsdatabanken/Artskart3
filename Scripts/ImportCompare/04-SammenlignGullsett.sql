@@ -11,8 +11,8 @@
     hver spørring uleselig:
 
       sqlcmd -S localhost -E -d ImportCompare -b
-        -v Sett="lite-uten-39" -v Noder="43;135;194"
-        -v A2Base="Artskart2Index_GullsettLite" -v A3Base="Artskart3Index_GullsettLite"
+        -v Sett="medium-maskering" -v Noder="135;194;43;39;59;23;101"
+        -v A2Base="Artskart2Index_GullsettMedium" -v A3Base="Artskart3Index_GullsettMedium"
         -i Scripts/ImportCompare/04-SammenlignGullsett.sql
 
     FORUTSETNINGER
@@ -36,8 +36,15 @@ SET NOCOUNT ON;
 -- Nodene i settet, fra -v Noder. SEMIKOLON, IKKE KOMMA: sqlcmd leser komma i -v som
 -- skilletegn mellom variabler, og "43,135,194" blir avvist som ugyldig argument.
 --
--- Er node 39 med, vil 742 poster avvike pa maskeringen: Artskart 2 maskerte dem, og
--- Artskart 3 har ikke fase 8.
+-- Nodene 39 og 59 har sensitive funn, 750 til sammen. Begge losningene maskerer dem na,
+-- sa de malene skal gi 0 -- se blokka "Maskering" nedenfor.
+--
+-- NODE 23 ER DEDUPLISERINGSTESTEN: 133 poster per lokalitetsrad, mot 62 for node 101 og
+-- 4 for node 59. Star Location-feltavviket pa 0 med node 23 inne, holder regelen.
+-- LITE-SETTET ER 135;194;43;39 -- fire noder, og node 39 har 2 342 skrubbede
+-- sensitive funn. Artskart 2s lite-fasit er bygget med alle fire (85 413
+-- observasjoner), sa kjores lite med en annen nodeliste, teller de manglende nodene
+-- som ensidige poster.
 DECLARE @noder TABLE (NodeId int PRIMARY KEY);
 INSERT @noder SELECT CAST(value AS int) FROM STRING_SPLIT('$(Noder)', ';');
 
@@ -79,7 +86,7 @@ END;
 
 INSERT dbo.Kjoring (Gullsett, Noder, A2Base, A3Base, Merknad)
 VALUES ('$(Sett)', @nodetekst, '$(A2Base)', '$(A3Base)',
-        'Maskeringen (fase 8) og annotasjonene (fase 10) finnes ikke i Artskart 3.');
+        'Annotasjonene (fase 10) finnes ikke i Artskart 3. Maskeringen (fase 8) finnes i begge.');
 
 DECLARE @kjoring int = SCOPE_IDENTITY();
 
@@ -233,11 +240,15 @@ CREATE TABLE #par
     -- fase 10, og begge ma med for at delingen skal bli riktig.
     Annotert bit NOT NULL,
     Blokkert bit NOT NULL,
-    -- Maskert er Tag 10. Artskart 2 grovner da koordinaten til en rutenettcelle og
-    -- setter presisjonen til halve diagonalen (malt: 2 828 for 4 km, 35 355 for 50 km),
-    -- og den grovner datoen. Fase 8 finnes ikke i Artskart 3, som skriver kildens
-    -- eksakte verdier. Uten denne delingen framstar det som koordinatfeil.
+    -- Maskert er Tag 10, satt av maskeringen i hver sin losning: koordinaten grovnes
+    -- til en rutenettcelle, presisjonen settes til halve diagonalen (2 828 m for 4 km,
+    -- 35 355 for 50 km) og datoen til den 1. i maneden.
+    --
+    -- BEGGE SIDER MASKERER NA (fase 8 er portert), sa de to flaggene skal vaere like for
+    -- hver post. Er de ulike, har losningene tatt ulik avgjorelse om samme funn, og det
+    -- er ikke lenger en forklaring -- det er et avvik. Derfor to kolonner.
     Maskert bit NOT NULL,
+    A3Maskert bit NOT NULL,
     -- Settes etter innsettingen: ulik navne-Id, men samme navnestreng. Krever en join
     -- mot begge basenes TaxonName, og hoerer derfor ikke i INSERT-en.
     SammeNavnestreng bit NOT NULL DEFAULT 0,
@@ -271,8 +282,23 @@ SELECT a.ProxyId COLLATE DATABASE_DEFAULT, a.NodeId, a.HasAnnotations,
                          WHERE t.ObservationId = a.Id AND t.TagId = 7) THEN 1 ELSE 0 END,
        CASE WHEN EXISTS (SELECT 1 FROM $(A2Base).dbo.ObservationTags t
                          WHERE t.ObservationId = a.Id AND t.TagId = 10) THEN 1 ELSE 0 END,
+       CASE WHEN EXISTS (SELECT 1 FROM $(A3Base).dbo.ObservationTags t
+                         WHERE t.ObservationId = b.Id AND t.TagId = 10) THEN 1 ELSE 0 END,
        0,
-       a.East, b.East, a.North, b.North, a.Latitude, b.Latitude, a.Longitude, b.Longitude,
+       a.East, b.East, a.North, b.North,
+       -- LAT/LON RUNDES TIL LAGRET PRESISJON HER, ikke ved hver sammenligning.
+       --
+       -- Begge losningene lagrer seks desimaler - malt paa alle 266 000 lokaliteter i
+       -- hver base - men de lander paa ULIKE double-bitmonstre for samme desimaltall:
+       -- A2 har 1.0184557999999999e+001 der A3 har 1.0184558000000001e+001. Begge er
+       -- 10,184558. Forskjellen er ~2e-15 grader, altsa under en nanometer.
+       --
+       -- Sammenlignet med <> rapporterte riggen 126 lokaliteter og 332
+       -- observasjonsrester som avvik der verdiene er identiske til seks desimaler.
+       -- Rundingen gjores ved innsetting slik at alle de elleve sammenligningsstedene
+       -- nedenfor folger automatisk; ellers maatte hvert av dem treffes for seg.
+       ROUND(a.Latitude, 6), ROUND(b.Latitude, 6),
+       ROUND(a.Longitude, 6), ROUND(b.Longitude, 6),
        a.CoordinatePrecisionInMeters, b.CoordinatePrecisionInMeters,
        a.TaxonId, b.TaxonId, a.TaxonGroupId, b.TaxonGroupId,
        a.MatchedScientificNameId, b.MatchedScientificNameId,
@@ -326,34 +352,144 @@ FROM (
            'Annotasjoner er fase 10 og finnes ikke i Artskart 3.' FROM #par
 ) m;
 
--- Maskeringen (fase 8) er sin egen forklaring, og den treffer koordinatkolonnene.
--- Målt på node 39: alle 742 maskerte poster avviker på lat, lon, presisjon og øst/nord,
--- og alle datoavvikene er maskerte poster.
+-- MASKERINGEN ER NA PORTERT, SA DEN ER IKKE LENGER EN FORKLARING. Blokka nedenfor er
+-- derfor en paritetssjekk, ikke en attribusjon: tallene skal vaere 0. Var de for
+-- forklart = 1 fordi fase 8 manglet i Artskart 3, og alle 750 maskerte poster avvek pa
+-- lat, lon, presisjon, ost/nord og de to datoene.
+--
+-- SUM OVER ET TOMT SETT ER NULL, OG Avvik.Antall ER NOT NULL. Alle de nye malene
+-- nedenfor har derfor ISNULL(..., 0) i det ytterste leddet. Kjores et sett uten
+-- maskerte poster -- lite uten node 39, eller en enkelt node -- er #sens og de
+-- maskeringsfiltrerte summene tomme, og uten vernet feiler INSERT-en. Den typen feil
+-- dukker opp i den minste kjoringen og aldri i den store.
+--
+-- MASKERT/IKKE MASKERT KOMMER FORST. Er de to flaggene ulike for en post, har losningene
+-- tatt ulik avgjorelse om samme funn, og da er feltsammenligningen for den posten uten
+-- mening.
 INSERT dbo.Avvik (KjoringId, Omrade, Maal, Antall, Av, Forklart, Forklaring)
-SELECT @kjoring, 'Observation maskert', m.Maal, m.Antall, m.Totalt, 1,
-       'Avvik pa poster Artskart 2 har maskert (Tag 10). Fase 8 mangler i Artskart 3.'
+SELECT @kjoring, 'Maskering', m.Maal, ISNULL(m.Antall, 0), m.Totalt, 0, m.Forklaring
+FROM (
+    SELECT 'Maskert bare i Artskart 2' AS Maal,
+           SUM(CASE WHEN Maskert = 1 AND A3Maskert = 0 THEN 1 ELSE 0 END) AS Antall,
+           SUM(CASE WHEN Maskert = 1 THEN 1 ELSE 0 END) AS Totalt,
+           CAST('Artskart 2 maskerte, Artskart 3 ikke. Reglene traff ulikt.' AS nvarchar(300)) AS Forklaring
+    FROM #par
+    UNION ALL SELECT 'Maskert bare i Artskart 3',
+           SUM(CASE WHEN A3Maskert = 1 AND Maskert = 0 THEN 1 ELSE 0 END),
+           SUM(CASE WHEN A3Maskert = 1 THEN 1 ELSE 0 END),
+           'Artskart 3 maskerte, Artskart 2 ikke. Reglene traff ulikt.' FROM #par
+) m;
+
+-- Feltene maskeringen rorer, malt BARE pa postene begge sider har maskert. De
+-- alminnelige Observation-malene over teller alle poster; dette er for a se om
+-- maskeringen lander pa samme rute, samme presisjon og samme grovnede dato.
+INSERT dbo.Avvik (KjoringId, Omrade, Maal, Antall, Av, Forklart, Forklaring)
+SELECT @kjoring, 'Maskering felt', m.Maal, ISNULL(m.Antall, 0), m.Totalt, 0,
+       'Avvik pa poster BEGGE sider har maskert. Skal vaere 0.'
 FROM (
     SELECT 'Latitude' AS Maal,
-           SUM(CASE WHEN ISNULL(a_Lat,-999) <> ISNULL(b_Lat,-999) AND Maskert = 1 THEN 1 ELSE 0 END) AS Antall,
-           SUM(CASE WHEN ISNULL(a_Lat,-999) <> ISNULL(b_Lat,-999) THEN 1 ELSE 0 END) AS Totalt FROM #par
+           SUM(CASE WHEN ISNULL(a_Lat,-999) <> ISNULL(b_Lat,-999) AND Maskert = 1 AND A3Maskert = 1 THEN 1 ELSE 0 END) AS Antall,
+           SUM(CASE WHEN Maskert = 1 AND A3Maskert = 1 THEN 1 ELSE 0 END) AS Totalt FROM #par
     UNION ALL SELECT 'Longitude',
-           SUM(CASE WHEN ISNULL(a_Lon,-999) <> ISNULL(b_Lon,-999) AND Maskert = 1 THEN 1 ELSE 0 END),
-           SUM(CASE WHEN ISNULL(a_Lon,-999) <> ISNULL(b_Lon,-999) THEN 1 ELSE 0 END) FROM #par
+           SUM(CASE WHEN ISNULL(a_Lon,-999) <> ISNULL(b_Lon,-999) AND Maskert = 1 AND A3Maskert = 1 THEN 1 ELSE 0 END),
+           SUM(CASE WHEN Maskert = 1 AND A3Maskert = 1 THEN 1 ELSE 0 END) FROM #par
     UNION ALL SELECT 'CoordinatePrecisionInMeters',
-           SUM(CASE WHEN ISNULL(a_Presisjon,-1) <> ISNULL(b_Presisjon,-1) AND Maskert = 1 THEN 1 ELSE 0 END),
-           SUM(CASE WHEN ISNULL(a_Presisjon,-1) <> ISNULL(b_Presisjon,-1) THEN 1 ELSE 0 END) FROM #par
+           SUM(CASE WHEN ISNULL(a_Presisjon,-1) <> ISNULL(b_Presisjon,-1) AND Maskert = 1 AND A3Maskert = 1 THEN 1 ELSE 0 END),
+           SUM(CASE WHEN Maskert = 1 AND A3Maskert = 1 THEN 1 ELSE 0 END) FROM #par
     UNION ALL SELECT 'DateTimeCollected',
-           SUM(CASE WHEN ISNULL(a_Samlet,'1753-01-01') <> ISNULL(b_Samlet,'1753-01-01') AND Maskert = 1 THEN 1 ELSE 0 END),
-           SUM(CASE WHEN ISNULL(a_Samlet,'1753-01-01') <> ISNULL(b_Samlet,'1753-01-01') THEN 1 ELSE 0 END) FROM #par
+           SUM(CASE WHEN ISNULL(a_Samlet,'1753-01-01') <> ISNULL(b_Samlet,'1753-01-01') AND Maskert = 1 AND A3Maskert = 1 THEN 1 ELSE 0 END),
+           SUM(CASE WHEN Maskert = 1 AND A3Maskert = 1 THEN 1 ELSE 0 END) FROM #par
     UNION ALL SELECT 'DatetimeIdentified',
-           SUM(CASE WHEN ISNULL(a_Bestemt,'1753-01-01') <> ISNULL(b_Bestemt,'1753-01-01') AND Maskert = 1 THEN 1 ELSE 0 END),
-           SUM(CASE WHEN ISNULL(a_Bestemt,'1753-01-01') <> ISNULL(b_Bestemt,'1753-01-01') THEN 1 ELSE 0 END) FROM #par
+           SUM(CASE WHEN ISNULL(a_Bestemt,'1753-01-01') <> ISNULL(b_Bestemt,'1753-01-01') AND Maskert = 1 AND A3Maskert = 1 THEN 1 ELSE 0 END),
+           SUM(CASE WHEN Maskert = 1 AND A3Maskert = 1 THEN 1 ELSE 0 END) FROM #par
     UNION ALL SELECT 'East',
-           SUM(CASE WHEN ISNULL(a_East,-2147483648) <> ISNULL(b_East,-2147483648) AND Maskert = 1 THEN 1 ELSE 0 END),
-           SUM(CASE WHEN ISNULL(a_East,-2147483648) <> ISNULL(b_East,-2147483648) THEN 1 ELSE 0 END) FROM #par
+           SUM(CASE WHEN ISNULL(a_East,-2147483648) <> ISNULL(b_East,-2147483648) AND Maskert = 1 AND A3Maskert = 1 THEN 1 ELSE 0 END),
+           SUM(CASE WHEN Maskert = 1 AND A3Maskert = 1 THEN 1 ELSE 0 END) FROM #par
     UNION ALL SELECT 'North',
-           SUM(CASE WHEN ISNULL(a_North,-2147483648) <> ISNULL(b_North,-2147483648) AND Maskert = 1 THEN 1 ELSE 0 END),
-           SUM(CASE WHEN ISNULL(a_North,-2147483648) <> ISNULL(b_North,-2147483648) THEN 1 ELSE 0 END) FROM #par
+           SUM(CASE WHEN ISNULL(a_North,-2147483648) <> ISNULL(b_North,-2147483648) AND Maskert = 1 AND A3Maskert = 1 THEN 1 ELSE 0 END),
+           SUM(CASE WHEN Maskert = 1 AND A3Maskert = 1 THEN 1 ELSE 0 END) FROM #par
+) m;
+
+-- BESTEMMELSESDATOEN ER DET ENE FELTET SOM SKAL AVVIKE, og den attribueres derfor.
+-- Artskart 2 grovner DatetimeIdentified bare nar den er samme DAG som
+-- innsamlingsdatoen; er de ulike, star den eksakte bestemmelsesdatoen igjen i indeksen.
+-- Artskart 3 grovner alltid. Malt for fase 8: 25 av 750 poster slipper unna i Artskart 2.
+-- Beslutningen i plan 4.10.2 er at de 25 skal rettes, ikke gjenskapes -- sa dette er et
+-- bevisst avvik i den trygge retningen, ikke en paritetsfeil.
+UPDATE dbo.Avvik
+SET Forklart = 1,
+    Forklaring = N'Artskart 3 grovner alltid bestemmelsesdatoen; Artskart 2 bare nar den er samme dag som innsamlingsdatoen. Bevisst avvik, plan 4.10.2.'
+WHERE KjoringId = @kjoring AND Omrade = 'Maskering felt' AND Maal = 'DatetimeIdentified';
+
+-- SensitiveObservationData: originalen maskeringen la til side. Radantallet forst, og
+-- deretter hvert felt paa de postene begge sider har en rad for.
+--
+-- MaskedProperties er JSON sortert paa nokkel i begge losningene, nettopp for at den
+-- skal kunne sammenlignes som tekst.
+DECLARE @a2sens bigint = (
+    SELECT COUNT_BIG(*) FROM $(A2Base).dbo.SensitiveObservationData s
+    JOIN $(A2Base).dbo.Observation o ON o.Id = s.ObservationId
+    WHERE o.NodeId IN (SELECT NodeId FROM @noder));
+
+DECLARE @a3sens bigint = (
+    SELECT COUNT_BIG(*) FROM $(A3Base).dbo.SensitiveObservationData s
+    JOIN $(A3Base).dbo.Observation o ON o.Id = s.ObservationId
+    WHERE o.NodeId IN (SELECT NodeId FROM @noder));
+
+INSERT dbo.Avvik (KjoringId, Omrade, Maal, Antall, Av, Forklart, Forklaring)
+VALUES (@kjoring, 'SensitiveObservationData', 'Radantall',
+        ABS(@a2sens - @a3sens), @a2sens, 0,
+        N'Differansen i antall sensitivrader. Skal vaere 0.');
+
+CREATE TABLE #sens
+(
+    ProxyId nvarchar(200) COLLATE DATABASE_DEFAULT NOT NULL PRIMARY KEY,
+    a_Lat float NULL, b_Lat float NULL,
+    a_Lon float NULL, b_Lon float NULL,
+    a_East int NULL, b_East int NULL,
+    a_North int NULL, b_North int NULL,
+    a_Presisjon int NULL, b_Presisjon int NULL,
+    a_Lokalitet nvarchar(1000) COLLATE DATABASE_DEFAULT NULL, b_Lokalitet nvarchar(1000) COLLATE DATABASE_DEFAULT NULL,
+    a_Merknad nvarchar(max) COLLATE DATABASE_DEFAULT NULL, b_Merknad nvarchar(max) COLLATE DATABASE_DEFAULT NULL,
+    a_Samlet datetime2(7) NULL, b_Samlet datetime2(7) NULL,
+    a_Maskert nvarchar(max) COLLATE DATABASE_DEFAULT NULL, b_Maskert nvarchar(max) COLLATE DATABASE_DEFAULT NULL,
+    a_Wkb varbinary(max) NULL, b_Wkb varbinary(max) NULL
+);
+
+INSERT #sens
+SELECT oa.ProxyId COLLATE DATABASE_DEFAULT,
+       ROUND(sa.Latitude, 6), ROUND(sb.Latitude, 6),
+       ROUND(sa.Longitude, 6), ROUND(sb.Longitude, 6),
+       sa.East, sb.East, sa.North, sb.North,
+       sa.CoordinatePrecisionInMeters, sb.CoordinatePrecisionInMeters,
+       sa.Locality COLLATE DATABASE_DEFAULT, sb.Locality COLLATE DATABASE_DEFAULT,
+       sa.Notes COLLATE DATABASE_DEFAULT, sb.Notes COLLATE DATABASE_DEFAULT,
+       sa.DateTimeCollected, sb.DateTimeCollected,
+       sa.MaskedProperties COLLATE DATABASE_DEFAULT, sb.MaskedProperties COLLATE DATABASE_DEFAULT,
+       sa.Geometry.STAsBinary(), sb.Geometry.STAsBinary()
+FROM $(A2Base).dbo.SensitiveObservationData sa
+JOIN $(A2Base).dbo.Observation oa ON oa.Id = sa.ObservationId
+JOIN $(A3Base).dbo.Observation ob
+  ON ob.ProxyId COLLATE DATABASE_DEFAULT = oa.ProxyId COLLATE DATABASE_DEFAULT
+JOIN $(A3Base).dbo.SensitiveObservationData sb ON sb.ObservationId = ob.Id
+WHERE oa.NodeId IN (SELECT NodeId FROM @noder);
+
+DECLARE @sensfelles bigint = (SELECT COUNT_BIG(*) FROM #sens);
+
+INSERT dbo.Avvik (KjoringId, Omrade, Maal, Antall, Av, Forklart, Forklaring)
+SELECT @kjoring, 'SensitiveObservationData', m.Maal, ISNULL(m.Antall, 0), @sensfelles, 0,
+       'Originalen maskeringen la til side. Skal vaere 0.'
+FROM (
+    SELECT 'Latitude' AS Maal, SUM(CASE WHEN ISNULL(a_Lat,-999) <> ISNULL(b_Lat,-999) THEN 1 ELSE 0 END) AS Antall FROM #sens
+    UNION ALL SELECT 'Longitude', SUM(CASE WHEN ISNULL(a_Lon,-999) <> ISNULL(b_Lon,-999) THEN 1 ELSE 0 END) FROM #sens
+    UNION ALL SELECT 'East', SUM(CASE WHEN ISNULL(a_East,-2147483648) <> ISNULL(b_East,-2147483648) THEN 1 ELSE 0 END) FROM #sens
+    UNION ALL SELECT 'North', SUM(CASE WHEN ISNULL(a_North,-2147483648) <> ISNULL(b_North,-2147483648) THEN 1 ELSE 0 END) FROM #sens
+    UNION ALL SELECT 'CoordinatePrecisionInMeters', SUM(CASE WHEN ISNULL(a_Presisjon,-1) <> ISNULL(b_Presisjon,-1) THEN 1 ELSE 0 END) FROM #sens
+    UNION ALL SELECT 'Locality', SUM(CASE WHEN ISNULL(a_Lokalitet,'') <> ISNULL(b_Lokalitet,'') THEN 1 ELSE 0 END) FROM #sens
+    UNION ALL SELECT 'Notes', SUM(CASE WHEN ISNULL(a_Merknad,'') <> ISNULL(b_Merknad,'') THEN 1 ELSE 0 END) FROM #sens
+    UNION ALL SELECT 'DateTimeCollected', SUM(CASE WHEN ISNULL(a_Samlet,'1753-01-01') <> ISNULL(b_Samlet,'1753-01-01') THEN 1 ELSE 0 END) FROM #sens
+    UNION ALL SELECT 'MaskedProperties', SUM(CASE WHEN ISNULL(a_Maskert,'') <> ISNULL(b_Maskert,'') THEN 1 ELSE 0 END) FROM #sens
+    UNION ALL SELECT 'Geometry (WKB)', SUM(CASE WHEN ISNULL(a_Wkb,0x) <> ISNULL(b_Wkb,0x) THEN 1 ELSE 0 END) FROM #sens
 ) m;
 
 -- Hvor mye av avviket som ligger på annoterte poster. Er de to tallene like, er
@@ -548,7 +684,28 @@ UPDATE dbo.Avvik
 SET Forklaring = 'Resten er delt opp under Observation kategori.'
 WHERE KjoringId = @kjoring AND Omrade = 'Observation' AND Maal = 'CategoryId';
 
--- ÉN SAMLET TELLING, IKKE EN SUM AV BØTTENE. En post kan være både maskert og annotert,
+-- OBSERVATIONQUALITYTYPEID ER IKKE IMPLEMENTERT I ARTSKART 3. Kolonnen star NULL paa
+-- hver eneste post der, mens Artskart 2 setter den fra annotasjonstjenesten
+-- (`Artskart.Annotation`) - altsa fase 10. Malt pa gullsett medium: 345 poster med
+-- verdi 3 «Quality Issue - Hidden», som er eksakt de 345 med tag 7 `Blocked`, og 5 med
+-- verdi 2 «Quality Issue», som har tag 8 `QualityIssue`.
+--
+-- DE 5 BLE STAENDE UFORKLART fordi tag 8 ikke er blant annotasjonssporene riggen leser
+-- (den leser HasAnnotations, tag 7 og tag 10). Men a utvide den globale
+-- «forklart»-regelen med tag 8 ville vaert galt: taggen star paa 13 331 poster, og da
+-- ville ETHVERT avvik paa dem blitt forklart. Her attribueres derfor kolonnen som helhet.
+--
+-- BETINGET, SA DEN INVALIDERER SEG SELV. Implementeres kolonnen i Artskart 3, slutter
+-- betingelsen a slaa til og avviket blir synlig igjen.
+IF NOT EXISTS (SELECT 1 FROM $(A3Base).dbo.Observation WHERE ObservationQualityTypeId IS NOT NULL)
+BEGIN
+    UPDATE dbo.Avvik
+    SET Forklart = 1,
+        Forklaring = 'Kolonnen er ikke implementert i Artskart 3 - NULL paa alle poster. Artskart 2 setter den fra annotasjonstjenesten (fase 10): verdi 3 folger tag 7 Blocked, verdi 2 folger tag 8 QualityIssue.'
+    WHERE KjoringId = @kjoring AND Omrade = 'Observation' AND Maal = 'ObservationQualityTypeId';
+END;
+
+-- ÉN SAMLET TELLING, IKKE EN SUM AV BØTTENE. En post kan ha flere forklaringer,
 -- og da ville tre separate tall summert seg til mer enn avviket og «forklart» mer enn
 -- det faktisk finnes. Her er forklaringen ett predikat per post, så hver post telles én
 -- gang uansett hvor mange grunner den har.
@@ -557,51 +714,51 @@ WHERE KjoringId = @kjoring AND Omrade = 'Observation' AND Maal = 'CategoryId';
 -- sier bare om det er noe igjen å undersøke.
 INSERT dbo.Avvik (KjoringId, Omrade, Maal, Antall, Av, Forklart, Forklaring)
 SELECT @kjoring, 'Observation forklart', m.Maal, m.Antall, m.Totalt, 1,
-       'Poster som er maskerte (fase 8), annoterte/blokkerte (fase 10) eller rammet av taksonomisnapshotet.'
+       'Poster som er annoterte/blokkerte (fase 10) eller rammet av taksonomisnapshotet.'
 FROM (
     SELECT 'Latitude' AS Maal,
            SUM(CASE WHEN ISNULL(a_Lat,-999) <> ISNULL(b_Lat,-999) AND Forklart = 1 THEN 1 ELSE 0 END) AS Antall,
            SUM(CASE WHEN ISNULL(a_Lat,-999) <> ISNULL(b_Lat,-999) THEN 1 ELSE 0 END) AS Totalt
-    FROM (SELECT *, CAST(CASE WHEN Annotert = 1 OR Blokkert = 1 OR Maskert = 1 THEN 1 ELSE 0 END AS bit) Forklart FROM #par) p
+    FROM (SELECT *, CAST(CASE WHEN Annotert = 1 OR Blokkert = 1 THEN 1 ELSE 0 END AS bit) Forklart FROM #par) p
     UNION ALL SELECT 'Longitude',
            SUM(CASE WHEN ISNULL(a_Lon,-999) <> ISNULL(b_Lon,-999) AND Forklart = 1 THEN 1 ELSE 0 END),
            SUM(CASE WHEN ISNULL(a_Lon,-999) <> ISNULL(b_Lon,-999) THEN 1 ELSE 0 END)
-    FROM (SELECT *, CAST(CASE WHEN Annotert = 1 OR Blokkert = 1 OR Maskert = 1 THEN 1 ELSE 0 END AS bit) Forklart FROM #par) p
+    FROM (SELECT *, CAST(CASE WHEN Annotert = 1 OR Blokkert = 1 THEN 1 ELSE 0 END AS bit) Forklart FROM #par) p
     UNION ALL SELECT 'CoordinatePrecisionInMeters',
            SUM(CASE WHEN ISNULL(a_Presisjon,-1) <> ISNULL(b_Presisjon,-1) AND Forklart = 1 THEN 1 ELSE 0 END),
            SUM(CASE WHEN ISNULL(a_Presisjon,-1) <> ISNULL(b_Presisjon,-1) THEN 1 ELSE 0 END)
-    FROM (SELECT *, CAST(CASE WHEN Annotert = 1 OR Blokkert = 1 OR Maskert = 1 THEN 1 ELSE 0 END AS bit) Forklart FROM #par) p
+    FROM (SELECT *, CAST(CASE WHEN Annotert = 1 OR Blokkert = 1 THEN 1 ELSE 0 END AS bit) Forklart FROM #par) p
     UNION ALL SELECT 'DateTimeCollected',
            SUM(CASE WHEN ISNULL(a_Samlet,'1753-01-01') <> ISNULL(b_Samlet,'1753-01-01') AND Forklart = 1 THEN 1 ELSE 0 END),
            SUM(CASE WHEN ISNULL(a_Samlet,'1753-01-01') <> ISNULL(b_Samlet,'1753-01-01') THEN 1 ELSE 0 END)
-    FROM (SELECT *, CAST(CASE WHEN Annotert = 1 OR Blokkert = 1 OR Maskert = 1 THEN 1 ELSE 0 END AS bit) Forklart FROM #par) p
+    FROM (SELECT *, CAST(CASE WHEN Annotert = 1 OR Blokkert = 1 THEN 1 ELSE 0 END AS bit) Forklart FROM #par) p
     UNION ALL SELECT 'DatetimeIdentified',
            SUM(CASE WHEN ISNULL(a_Bestemt,'1753-01-01') <> ISNULL(b_Bestemt,'1753-01-01') AND Forklart = 1 THEN 1 ELSE 0 END),
            SUM(CASE WHEN ISNULL(a_Bestemt,'1753-01-01') <> ISNULL(b_Bestemt,'1753-01-01') THEN 1 ELSE 0 END)
-    FROM (SELECT *, CAST(CASE WHEN Annotert = 1 OR Blokkert = 1 OR Maskert = 1 THEN 1 ELSE 0 END AS bit) Forklart FROM #par) p
+    FROM (SELECT *, CAST(CASE WHEN Annotert = 1 OR Blokkert = 1 THEN 1 ELSE 0 END AS bit) Forklart FROM #par) p
     UNION ALL SELECT 'CategoryId',
            SUM(CASE WHEN ISNULL(a_Kategori,-1) <> ISNULL(b_Kategori,-1) AND Forklart = 1 THEN 1 ELSE 0 END),
            SUM(CASE WHEN ISNULL(a_Kategori,-1) <> ISNULL(b_Kategori,-1) THEN 1 ELSE 0 END)
-    FROM (SELECT *, CAST(CASE WHEN Annotert = 1 OR Blokkert = 1 OR Maskert = 1 THEN 1 ELSE 0 END AS bit) Forklart FROM #par) p
+    FROM (SELECT *, CAST(CASE WHEN Annotert = 1 OR Blokkert = 1 THEN 1 ELSE 0 END AS bit) Forklart FROM #par) p
     UNION ALL SELECT 'HashCode',
            SUM(CASE WHEN ISNULL(a_Hash,-1) <> ISNULL(b_Hash,-1) AND Forklart = 1 THEN 1 ELSE 0 END),
            SUM(CASE WHEN ISNULL(a_Hash,-1) <> ISNULL(b_Hash,-1) THEN 1 ELSE 0 END)
-    FROM (SELECT *, CAST(CASE WHEN Annotert = 1 OR Blokkert = 1 OR Maskert = 1 THEN 1 ELSE 0 END AS bit) Forklart FROM #par) p
+    FROM (SELECT *, CAST(CASE WHEN Annotert = 1 OR Blokkert = 1 THEN 1 ELSE 0 END AS bit) Forklart FROM #par) p
     UNION ALL SELECT 'ObservationQualityTypeId',
            SUM(CASE WHEN ISNULL(a_Kvalitet,-1) <> ISNULL(b_Kvalitet,-1) AND Forklart = 1 THEN 1 ELSE 0 END),
            SUM(CASE WHEN ISNULL(a_Kvalitet,-1) <> ISNULL(b_Kvalitet,-1) THEN 1 ELSE 0 END)
-    FROM (SELECT *, CAST(CASE WHEN Annotert = 1 OR Blokkert = 1 OR Maskert = 1 THEN 1 ELSE 0 END AS bit) Forklart FROM #par) p
+    FROM (SELECT *, CAST(CASE WHEN Annotert = 1 OR Blokkert = 1 THEN 1 ELSE 0 END AS bit) Forklart FROM #par) p
     -- Taksonkolonnene har en forklaring mer: samme navneoppslag, nytt takson.
     UNION ALL SELECT 'TaxonId',
            SUM(CASE WHEN ISNULL(a_Takson,-1) <> ISNULL(b_Takson,-1) AND Forklart = 1 THEN 1 ELSE 0 END),
            SUM(CASE WHEN ISNULL(a_Takson,-1) <> ISNULL(b_Takson,-1) THEN 1 ELSE 0 END)
-    FROM (SELECT *, CAST(CASE WHEN Annotert = 1 OR Blokkert = 1 OR Maskert = 1
+    FROM (SELECT *, CAST(CASE WHEN Annotert = 1 OR Blokkert = 1
                                    OR ISNULL(a_Navneid,-1) = ISNULL(b_Navneid,-1) 
                                    OR SammeNavnestreng = 1 THEN 1 ELSE 0 END AS bit) Forklart FROM #par) p
     UNION ALL SELECT 'MatchedScientificNameId',
            SUM(CASE WHEN ISNULL(a_Navneid,-1) <> ISNULL(b_Navneid,-1) AND Forklart = 1 THEN 1 ELSE 0 END),
            SUM(CASE WHEN ISNULL(a_Navneid,-1) <> ISNULL(b_Navneid,-1) THEN 1 ELSE 0 END)
-    FROM (SELECT *, CAST(CASE WHEN Annotert = 1 OR Blokkert = 1 OR Maskert = 1
+    FROM (SELECT *, CAST(CASE WHEN Annotert = 1 OR Blokkert = 1
                                    OR SammeNavnestreng = 1 THEN 1 ELSE 0 END AS bit) Forklart FROM #par) p
 ) m;
 
@@ -610,7 +767,7 @@ FROM (
 -- må den tolkes for hånd hver gang.
 UPDATE a
 SET Forklart = 1,
-    Forklaring = 'Hele avviket ligger pa poster som er maskerte, annoterte/blokkerte eller rammet av taksonomisnapshotet.'
+    Forklaring = 'Hele avviket ligger pa poster som er annoterte/blokkerte eller rammet av taksonomisnapshotet.'
 FROM dbo.Avvik a
 JOIN dbo.Avvik samlet
   ON samlet.KjoringId = a.KjoringId AND samlet.Omrade = 'Observation forklart' AND samlet.Maal = a.Maal
@@ -632,7 +789,9 @@ CREATE TABLE #locpar
     A3Gyldig bit NOT NULL,
     A3GyldigEtterMakeValidLikA2 bit NOT NULL,
     FeltUlik bit NOT NULL,
-    A3ErPunktA2ErOmriss bit NOT NULL
+    A3ErPunktA2ErOmriss bit NOT NULL,
+    A2ErPunktA3ErOmriss bit NOT NULL,
+    HjornerUlik bit NOT NULL
 );
 
 -- TRE PASS, IKKE ETT. STGeometryType og MakeValid kaster på en ugyldig instans, og en
@@ -642,18 +801,21 @@ CREATE TABLE #locpar
 --
 -- Det er også det billige: medium har 266 356 lokaliteter, og MakeValid på alle ville
 -- vært arbeid for ingenting. Her kalles den bare på de ugyldige.
-INSERT #locpar (LookupId, WkbUlik, A3Gyldig, A3GyldigEtterMakeValidLikA2, FeltUlik, A3ErPunktA2ErOmriss)
+INSERT #locpar (LookupId, WkbUlik, A3Gyldig, A3GyldigEtterMakeValidLikA2, FeltUlik,
+                A3ErPunktA2ErOmriss, A2ErPunktA3ErOmriss, HjornerUlik)
 SELECT a.LookupId COLLATE DATABASE_DEFAULT,
        CASE WHEN a.Geometry.STAsBinary() = b.Geometry.STAsBinary() THEN 0 ELSE 1 END,
        b.Geometry.STIsValid(),
        0,
-       CASE WHEN a.East = b.East AND a.North = b.North AND a.Latitude = b.Latitude
-                 AND a.Longitude = b.Longitude
+       -- Lat/lon paa lagret presisjon, av samme grunn som i #par over.
+       CASE WHEN a.East = b.East AND a.North = b.North
+                 AND ROUND(a.Latitude, 6) = ROUND(b.Latitude, 6)
+                 AND ROUND(a.Longitude, 6) = ROUND(b.Longitude, 6)
                  AND ISNULL(a.CoordinatePrecision,-1) = ISNULL(b.CoordinatePrecision,-1)
                  AND ISNULL(a.Locality,'') COLLATE DATABASE_DEFAULT = ISNULL(b.Locality,'') COLLATE DATABASE_DEFAULT
                  AND ISNULL(a.LocationId,'') COLLATE DATABASE_DEFAULT = ISNULL(b.LocationId,'') COLLATE DATABASE_DEFAULT
             THEN 0 ELSE 1 END,
-       0
+       0, 0, 0
 FROM $(A2Base).dbo.Location a
 JOIN $(A3Base).dbo.Location b
   ON b.LookupId COLLATE DATABASE_DEFAULT = a.LookupId COLLATE DATABASE_DEFAULT
@@ -679,6 +841,36 @@ JOIN $(A2Base).dbo.Location a ON a.LookupId COLLATE DATABASE_DEFAULT = p.LookupI
 JOIN $(A3Base).dbo.Location b ON b.LookupId COLLATE DATABASE_DEFAULT = p.LookupId
 WHERE p.A3Gyldig = 1 AND p.WkbUlik = 1
   AND b.Geometry.STGeometryType() = 'Point' AND a.Geometry.STGeometryType() <> 'Point';
+
+-- SPEILBILDET, OG DET MANGLET. Artskart 2 endte med et punkt der Artskart 3 har et
+-- polygon: omrisset er tapt i ARTSKART 2, ikke i porten. Malt 30. oktober 2026 pa
+-- gullsett medium: 1 lokalitet, der kilden har 7 233 hjorner over 3,8 km2 og
+-- Artskart 2 lagret et punkt. Uten dette malet er den usynlig - den ligger inne i
+-- de 62 WKB-avvikene, og hadde det vart 37 i stedet for 1 ville ingen sett det.
+UPDATE p
+SET A2ErPunktA3ErOmriss = 1
+FROM #locpar p
+JOIN $(A2Base).dbo.Location a ON a.LookupId COLLATE DATABASE_DEFAULT = p.LookupId
+JOIN $(A3Base).dbo.Location b ON b.LookupId COLLATE DATABASE_DEFAULT = p.LookupId
+WHERE p.A3Gyldig = 1 AND p.WkbUlik = 1
+  AND a.Geometry.STGeometryType() = 'Point' AND b.Geometry.STGeometryType() <> 'Point';
+
+-- OMRISSET HAR ULIK FORM. Samme geometritype pa begge sider, men ulikt antall
+-- hjorner. Malt til 11 lokaliteter, med opptil 22,5 m sentroidforskyvning og 4,8 %
+-- arealforskjell. Begge verdiene er gyldige kildeomriss: lokaliteten deles av flere
+-- observasjoner med ulike FootprintWkt, og de to basene plukker ulikt.
+--
+-- PAVIRKER IKKE LocationAreas. Omradene slas opp fra punktet East/North
+-- (ImportGeometryStep.cs:505), ikke fra Location.Geometry, og East/North er del av
+-- LookupId. Avviket slar ut i det lagrede omrisset og i utsnittsfilteret.
+UPDATE p
+SET HjornerUlik = 1
+FROM #locpar p
+JOIN $(A2Base).dbo.Location a ON a.LookupId COLLATE DATABASE_DEFAULT = p.LookupId
+JOIN $(A3Base).dbo.Location b ON b.LookupId COLLATE DATABASE_DEFAULT = p.LookupId
+WHERE p.A3Gyldig = 1 AND p.WkbUlik = 1
+  AND a.Geometry.STGeometryType() = b.Geometry.STGeometryType()
+  AND a.Geometry.STNumPoints() <> b.Geometry.STNumPoints();
 
 DECLARE @lokfelles bigint = (SELECT COUNT_BIG(*) FROM #locpar);
 
@@ -711,7 +903,15 @@ SELECT @kjoring, 'Location', 'Ugyldig i Artskart 3, lik Artskart 2 etter MakeVal
 UNION ALL
 SELECT @kjoring, 'Location', 'Artskart 3 lagret punkt der Artskart 2 lagret omriss',
        (SELECT COUNT_BIG(*) FROM #locpar WHERE A3ErPunktA2ErOmriss = 1), @lokfelles, 0,
-       'Omrisset er tapt. TryTolk avviser pa NTS sin IsValid der Artskart 2 reparerer og beholder polygonet.';
+       'Omrisset er tapt. TryTolk avviser pa NTS sin IsValid der Artskart 2 reparerer og beholder polygonet.'
+UNION ALL
+SELECT @kjoring, 'Location', 'Artskart 2 lagret punkt der Artskart 3 lagret omriss',
+       (SELECT COUNT_BIG(*) FROM #locpar WHERE A2ErPunktA3ErOmriss = 1), @lokfelles, 0,
+       'Omrisset er tapt i ARTSKART 2. Speilbildet av raden over - her er porten den som bevarer kildens omriss.'
+UNION ALL
+SELECT @kjoring, 'Location', 'Omriss med ulikt antall hjorner',
+       (SELECT COUNT_BIG(*) FROM #locpar WHERE HjornerUlik = 1), @lokfelles, 0,
+       'Samme geometritype, ulik form. Begge er gyldige kildeomriss - lokaliteten deles av poster med ulike FootprintWkt. Paavirker ikke LocationAreas.';
 
 ----------------------------------------------------------------------------------------
 -- 4. Koblingstabeller, på forretningsnøkkel
@@ -892,6 +1092,267 @@ BEGIN
       AND Maal IN ('Gjeldende koblinger bare i Artskart 2', 'Gjeldende koblinger bare i Artskart 3');
 END;
 
+
+----------------------------------------------------------------------------------------
+-- 9. ObservationDetails
+--
+-- HER LIGGER FELTENE MASKERINGEN RORER, og tabellen var ikke sammenlignet i det hele
+-- tatt for 3. november 2026. Locality, Notes, Habitat, GeoreferenceRemarks,
+-- DateTimeCollectedStr, EventTime, AssociatedReferences og DynamicProperties er alle
+-- her, og fase 8 skriver til hver av dem. Koordinatmalene over kan vaere null mens
+-- maskeringen likevel har glippet pa et tekstfelt.
+--
+-- EN SCANNING, IKKE 26. Monsteret ellers i skriptet er UNION ALL over #par, der hver
+-- linje er sin egen scanning. Det gar bra pa et par heltallskolonner, men her er
+-- DynamicProperties nvarchar(max) over 2,6 millioner rader. Derfor beregnes alle
+-- summene i ett gjennomlop, og CROSS APPLY (VALUES ...) gjor dem om til rader.
+--
+-- JOINEN: ObservationDetails.Id ER Observation.Id i begge basene (1:1, verifisert:
+-- 0 detaljrader uten observasjon), men Id-ene er identiteter og kan ikke matche pa
+-- tvers. Derfor gar koblingen om ProxyId, som ellers i skriptet.
+--
+-- IsDeleted/CreatedAt/UpdatedAt/DeletedAt finnes bare i Artskart 3 og sammenlignes
+-- ikke -- det er revisjonskolonner, ikke importerte verdier.
+----------------------------------------------------------------------------------------
+
+WITH d AS (
+    SELECT
+        da.DatasetName COLLATE DATABASE_DEFAULT AS a_DatasetName, db2.DatasetName COLLATE DATABASE_DEFAULT AS b_DatasetName,
+        da.DatasetId COLLATE DATABASE_DEFAULT AS a_DatasetId, db2.DatasetId COLLATE DATABASE_DEFAULT AS b_DatasetId,
+        da.Collector COLLATE DATABASE_DEFAULT AS a_Collector, db2.Collector COLLATE DATABASE_DEFAULT AS b_Collector,
+        da.IndividualCount COLLATE DATABASE_DEFAULT AS a_IndividualCount, db2.IndividualCount COLLATE DATABASE_DEFAULT AS b_IndividualCount,
+        da.Notes COLLATE DATABASE_DEFAULT AS a_Notes, db2.Notes COLLATE DATABASE_DEFAULT AS b_Notes,
+        da.IdentifiedBy COLLATE DATABASE_DEFAULT AS a_IdentifiedBy, db2.IdentifiedBy COLLATE DATABASE_DEFAULT AS b_IdentifiedBy,
+        da.Locality COLLATE DATABASE_DEFAULT AS a_Locality, db2.Locality COLLATE DATABASE_DEFAULT AS b_Locality,
+        da.Habitat COLLATE DATABASE_DEFAULT AS a_Habitat, db2.Habitat COLLATE DATABASE_DEFAULT AS b_Habitat,
+        da.Sex COLLATE DATABASE_DEFAULT AS a_Sex, db2.Sex COLLATE DATABASE_DEFAULT AS b_Sex,
+        da.DateTimeCollectedStr COLLATE DATABASE_DEFAULT AS a_DatoStr, db2.DateTimeCollectedStr COLLATE DATABASE_DEFAULT AS b_DatoStr,
+        da.AssociatedReferences COLLATE DATABASE_DEFAULT AS a_Referanser, db2.AssociatedReferences COLLATE DATABASE_DEFAULT AS b_Referanser,
+        da.CollectingMethod COLLATE DATABASE_DEFAULT AS a_Metode, db2.CollectingMethod COLLATE DATABASE_DEFAULT AS b_Metode,
+        da.RecordNumber COLLATE DATABASE_DEFAULT AS a_RecordNumber, db2.RecordNumber COLLATE DATABASE_DEFAULT AS b_RecordNumber,
+        da.FieldNumber COLLATE DATABASE_DEFAULT AS a_FieldNumber, db2.FieldNumber COLLATE DATABASE_DEFAULT AS b_FieldNumber,
+        da.MeasurementMethod COLLATE DATABASE_DEFAULT AS a_MaaleMetode, db2.MeasurementMethod COLLATE DATABASE_DEFAULT AS b_MaaleMetode,
+        da.GeoreferenceRemarks COLLATE DATABASE_DEFAULT AS a_GeoMerknad, db2.GeoreferenceRemarks COLLATE DATABASE_DEFAULT AS b_GeoMerknad,
+        da.Preparations COLLATE DATABASE_DEFAULT AS a_Preparations, db2.Preparations COLLATE DATABASE_DEFAULT AS b_Preparations,
+        da.OtherCatalogNumbers COLLATE DATABASE_DEFAULT AS a_AndreKatalognr, db2.OtherCatalogNumbers COLLATE DATABASE_DEFAULT AS b_AndreKatalognr,
+        da.RelatedResourceId COLLATE DATABASE_DEFAULT AS a_RelatertId, db2.RelatedResourceId COLLATE DATABASE_DEFAULT AS b_RelatertId,
+        da.RelationshipOfResource COLLATE DATABASE_DEFAULT AS a_Relasjon, db2.RelationshipOfResource COLLATE DATABASE_DEFAULT AS b_Relasjon,
+        da.TypeStatus COLLATE DATABASE_DEFAULT AS a_TypeStatus, db2.TypeStatus COLLATE DATABASE_DEFAULT AS b_TypeStatus,
+        da.EventTime COLLATE DATABASE_DEFAULT AS a_EventTime, db2.EventTime COLLATE DATABASE_DEFAULT AS b_EventTime,
+        da.VerbatimDepth COLLATE DATABASE_DEFAULT AS a_Dybde, db2.VerbatimDepth COLLATE DATABASE_DEFAULT AS b_Dybde,
+        da.DynamicProperties COLLATE DATABASE_DEFAULT AS a_Dynamiske, db2.DynamicProperties COLLATE DATABASE_DEFAULT AS b_Dynamiske,
+        da.MaximumElevationInMeters AS a_MaksHoyde, db2.MaximumElevationInMeters AS b_MaksHoyde,
+        da.MinimumElevationInMeters AS a_MinHoyde, db2.MinimumElevationInMeters AS b_MinHoyde
+    FROM #par p
+    JOIN $(A2Base).dbo.Observation oa ON oa.ProxyId COLLATE DATABASE_DEFAULT = p.ProxyId
+    JOIN $(A2Base).dbo.ObservationDetails da ON da.Id = oa.Id
+    JOIN $(A3Base).dbo.Observation ob ON ob.ProxyId COLLATE DATABASE_DEFAULT = p.ProxyId
+    JOIN $(A3Base).dbo.ObservationDetails db2 ON db2.Id = ob.Id
+),
+t AS (
+    SELECT
+        COUNT_BIG(*) AS Felles,
+        SUM(CASE WHEN ISNULL(a_DatasetName,'') <> ISNULL(b_DatasetName,'') THEN 1 ELSE 0 END) AS DatasetName,
+        SUM(CASE WHEN ISNULL(a_DatasetId,'') <> ISNULL(b_DatasetId,'') THEN 1 ELSE 0 END) AS DatasetId,
+        SUM(CASE WHEN ISNULL(a_Collector,'') <> ISNULL(b_Collector,'') THEN 1 ELSE 0 END) AS Collector,
+        SUM(CASE WHEN ISNULL(a_IndividualCount,'') <> ISNULL(b_IndividualCount,'') THEN 1 ELSE 0 END) AS IndividualCount,
+        SUM(CASE WHEN ISNULL(a_Notes,'') <> ISNULL(b_Notes,'') THEN 1 ELSE 0 END) AS Notes,
+        SUM(CASE WHEN ISNULL(a_IdentifiedBy,'') <> ISNULL(b_IdentifiedBy,'') THEN 1 ELSE 0 END) AS IdentifiedBy,
+        SUM(CASE WHEN ISNULL(a_Locality,'') <> ISNULL(b_Locality,'') THEN 1 ELSE 0 END) AS Locality,
+        SUM(CASE WHEN ISNULL(a_Habitat,'') <> ISNULL(b_Habitat,'') THEN 1 ELSE 0 END) AS Habitat,
+        SUM(CASE WHEN ISNULL(a_Sex,'') <> ISNULL(b_Sex,'') THEN 1 ELSE 0 END) AS Sex,
+        SUM(CASE WHEN ISNULL(a_DatoStr,'') <> ISNULL(b_DatoStr,'') THEN 1 ELSE 0 END) AS DateTimeCollectedStr,
+        SUM(CASE WHEN ISNULL(a_Referanser,'') <> ISNULL(b_Referanser,'') THEN 1 ELSE 0 END) AS AssociatedReferences,
+        SUM(CASE WHEN ISNULL(a_Metode,'') <> ISNULL(b_Metode,'') THEN 1 ELSE 0 END) AS CollectingMethod,
+        SUM(CASE WHEN ISNULL(a_RecordNumber,'') <> ISNULL(b_RecordNumber,'') THEN 1 ELSE 0 END) AS RecordNumber,
+        SUM(CASE WHEN ISNULL(a_FieldNumber,'') <> ISNULL(b_FieldNumber,'') THEN 1 ELSE 0 END) AS FieldNumber,
+        SUM(CASE WHEN ISNULL(a_MaaleMetode,'') <> ISNULL(b_MaaleMetode,'') THEN 1 ELSE 0 END) AS MeasurementMethod,
+        SUM(CASE WHEN ISNULL(a_GeoMerknad,'') <> ISNULL(b_GeoMerknad,'') THEN 1 ELSE 0 END) AS GeoreferenceRemarks,
+        SUM(CASE WHEN ISNULL(a_Preparations,'') <> ISNULL(b_Preparations,'') THEN 1 ELSE 0 END) AS Preparations,
+        SUM(CASE WHEN ISNULL(a_AndreKatalognr,'') <> ISNULL(b_AndreKatalognr,'') THEN 1 ELSE 0 END) AS OtherCatalogNumbers,
+        SUM(CASE WHEN ISNULL(a_RelatertId,'') <> ISNULL(b_RelatertId,'') THEN 1 ELSE 0 END) AS RelatedResourceId,
+        SUM(CASE WHEN ISNULL(a_Relasjon,'') <> ISNULL(b_Relasjon,'') THEN 1 ELSE 0 END) AS RelationshipOfResource,
+        SUM(CASE WHEN ISNULL(a_TypeStatus,'') <> ISNULL(b_TypeStatus,'') THEN 1 ELSE 0 END) AS TypeStatus,
+        SUM(CASE WHEN ISNULL(a_EventTime,'') <> ISNULL(b_EventTime,'') THEN 1 ELSE 0 END) AS EventTime,
+        SUM(CASE WHEN ISNULL(a_Dybde,'') <> ISNULL(b_Dybde,'') THEN 1 ELSE 0 END) AS VerbatimDepth,
+        SUM(CASE WHEN ISNULL(a_Dynamiske,'') <> ISNULL(b_Dynamiske,'') THEN 1 ELSE 0 END) AS DynamicProperties,
+        SUM(CASE WHEN ISNULL(a_MaksHoyde,-2147483648) <> ISNULL(b_MaksHoyde,-2147483648) THEN 1 ELSE 0 END) AS MaximumElevationInMeters,
+        SUM(CASE WHEN ISNULL(a_MinHoyde,-2147483648) <> ISNULL(b_MinHoyde,-2147483648) THEN 1 ELSE 0 END) AS MinimumElevationInMeters
+    FROM d
+)
+INSERT dbo.Avvik (KjoringId, Omrade, Maal, Antall, Av, Forklart, Forklaring)
+SELECT @kjoring, 'ObservationDetails', v.Maal, ISNULL(v.Antall, 0), t.Felles, 0, NULL
+FROM t
+CROSS APPLY (VALUES
+    ('DatasetName', t.DatasetName), ('DatasetId', t.DatasetId),
+    ('Collector', t.Collector), ('IndividualCount', t.IndividualCount),
+    ('Notes', t.Notes), ('IdentifiedBy', t.IdentifiedBy),
+    ('Locality', t.Locality), ('Habitat', t.Habitat), ('Sex', t.Sex),
+    ('DateTimeCollectedStr', t.DateTimeCollectedStr),
+    ('AssociatedReferences', t.AssociatedReferences),
+    ('CollectingMethod', t.CollectingMethod), ('RecordNumber', t.RecordNumber),
+    ('FieldNumber', t.FieldNumber), ('MeasurementMethod', t.MeasurementMethod),
+    ('GeoreferenceRemarks', t.GeoreferenceRemarks), ('Preparations', t.Preparations),
+    ('OtherCatalogNumbers', t.OtherCatalogNumbers),
+    ('RelatedResourceId', t.RelatedResourceId),
+    ('RelationshipOfResource', t.RelationshipOfResource),
+    ('TypeStatus', t.TypeStatus), ('EventTime', t.EventTime),
+    ('VerbatimDepth', t.VerbatimDepth), ('DynamicProperties', t.DynamicProperties),
+    ('MaximumElevationInMeters', t.MaximumElevationInMeters),
+    ('MinimumElevationInMeters', t.MinimumElevationInMeters)
+) v(Maal, Antall);
+
+-- Maskeringens egne tekstfelt, malt BARE pa postene begge sider har maskert. De skal
+-- vaere like, og de er de eneste radene i ObservationDetails der en forskjell betyr at
+-- maskeringen har glippet og ikke at tolkningen avviker.
+INSERT dbo.Avvik (KjoringId, Omrade, Maal, Antall, Av, Forklart, Forklaring)
+SELECT @kjoring, 'Maskering detaljer', v.Maal, ISNULL(v.Antall, 0), t.Felles, 0,
+       'Tekstfeltene maskeringen rorer, pa poster BEGGE sider har maskert. Skal vaere 0.'
+FROM (
+    SELECT
+        COUNT_BIG(*) AS Felles,
+        SUM(CASE WHEN ISNULL(da.Locality COLLATE DATABASE_DEFAULT,'') <> ISNULL(db2.Locality COLLATE DATABASE_DEFAULT,'') THEN 1 ELSE 0 END) AS Locality,
+        SUM(CASE WHEN ISNULL(da.Notes COLLATE DATABASE_DEFAULT,'') <> ISNULL(db2.Notes COLLATE DATABASE_DEFAULT,'') THEN 1 ELSE 0 END) AS Notes,
+        SUM(CASE WHEN ISNULL(da.Habitat COLLATE DATABASE_DEFAULT,'') <> ISNULL(db2.Habitat COLLATE DATABASE_DEFAULT,'') THEN 1 ELSE 0 END) AS Habitat,
+        SUM(CASE WHEN ISNULL(da.GeoreferenceRemarks COLLATE DATABASE_DEFAULT,'') <> ISNULL(db2.GeoreferenceRemarks COLLATE DATABASE_DEFAULT,'') THEN 1 ELSE 0 END) AS GeoreferenceRemarks,
+        SUM(CASE WHEN ISNULL(da.DateTimeCollectedStr COLLATE DATABASE_DEFAULT,'') <> ISNULL(db2.DateTimeCollectedStr COLLATE DATABASE_DEFAULT,'') THEN 1 ELSE 0 END) AS DateTimeCollectedStr,
+        SUM(CASE WHEN ISNULL(da.EventTime COLLATE DATABASE_DEFAULT,'') <> ISNULL(db2.EventTime COLLATE DATABASE_DEFAULT,'') THEN 1 ELSE 0 END) AS EventTime,
+        SUM(CASE WHEN ISNULL(da.AssociatedReferences COLLATE DATABASE_DEFAULT,'') <> ISNULL(db2.AssociatedReferences COLLATE DATABASE_DEFAULT,'') THEN 1 ELSE 0 END) AS AssociatedReferences,
+        SUM(CASE WHEN ISNULL(da.DynamicProperties COLLATE DATABASE_DEFAULT,'') <> ISNULL(db2.DynamicProperties COLLATE DATABASE_DEFAULT,'') THEN 1 ELSE 0 END) AS DynamicProperties
+    FROM #par p
+    JOIN $(A2Base).dbo.Observation oa ON oa.ProxyId COLLATE DATABASE_DEFAULT = p.ProxyId
+    JOIN $(A2Base).dbo.ObservationDetails da ON da.Id = oa.Id
+    JOIN $(A3Base).dbo.Observation ob ON ob.ProxyId COLLATE DATABASE_DEFAULT = p.ProxyId
+    JOIN $(A3Base).dbo.ObservationDetails db2 ON db2.Id = ob.Id
+    WHERE p.Maskert = 1 AND p.A3Maskert = 1
+) t
+CROSS APPLY (VALUES
+    ('Locality', t.Locality), ('Notes', t.Notes), ('Habitat', t.Habitat),
+    ('GeoreferenceRemarks', t.GeoreferenceRemarks),
+    ('DateTimeCollectedStr', t.DateTimeCollectedStr), ('EventTime', t.EventTime),
+    ('AssociatedReferences', t.AssociatedReferences),
+    ('DynamicProperties', t.DynamicProperties)
+) v(Maal, Antall);
+
+----------------------------------------------------------------------------------------
+-- 10. MediaFile
+--
+-- MASKERINGEN TOMMER MEDIELISTA, og rekkefolgen er ulik: Artskart 2 tommer den FOR
+-- mediesteget har fylt den, Artskart 3 etter. Blir det forskjell, er det her den vises.
+--
+-- NOKKEL: ProxyId + Origin. Id-ene er identiteter og kan ikke matche pa tvers. Malt:
+-- maks EN mediefil per observasjon i begge basene og ingen duplikate Origin per
+-- observasjon -- men Origin er med i nokkelen likevel, sa malingen ikke stilner om det
+-- endrer seg. Origin er NOT NULL i begge, sa den kan bruke som nokkel.
+--
+-- FINNES-FLAGG, IKKE "ER Size NULL". Size er NOT NULL i dag, men a utlede radens
+-- eksistens fra en verdikolonne gir feil svar den dagen den blir nullbar.
+--
+-- Image og Downloaded sammenlignes ikke: 0 av 4 687 rader har bilde eller er lastet ned
+-- i noen av basene. Nedlastingen er en egen jobb, ikke importen.
+----------------------------------------------------------------------------------------
+
+CREATE TABLE #media
+(
+    ProxyId nvarchar(200) COLLATE DATABASE_DEFAULT NOT NULL,
+    Origin nvarchar(2000) COLLATE DATABASE_DEFAULT NOT NULL,
+    a_Finnes bit NOT NULL,
+    b_Finnes bit NOT NULL,
+    a_Size int NULL, b_Size int NULL,
+    a_Type int NULL, b_Type int NULL,
+    a_Lisens nvarchar(1000) COLLATE DATABASE_DEFAULT NULL, b_Lisens nvarchar(1000) COLLATE DATABASE_DEFAULT NULL,
+    a_Rettighet nvarchar(1000) COLLATE DATABASE_DEFAULT NULL, b_Rettighet nvarchar(1000) COLLATE DATABASE_DEFAULT NULL,
+    a_Beskrivelse nvarchar(1000) COLLATE DATABASE_DEFAULT NULL, b_Beskrivelse nvarchar(1000) COLLATE DATABASE_DEFAULT NULL
+);
+
+-- Nokkelsettet er UNIONEN av begge sider, slik at en fil bare den ene har blir en rad
+-- med finnes-flagget av. Et FULL OUTER JOIN midt i en kjede av inner joins ville gitt
+-- rader der ProxyId selv er NULL.
+INSERT #media (ProxyId, Origin, a_Finnes, b_Finnes, a_Size, b_Size, a_Type, b_Type,
+               a_Lisens, b_Lisens, a_Rettighet, b_Rettighet, a_Beskrivelse, b_Beskrivelse)
+SELECT k.ProxyId, k.Origin,
+       CASE WHEN ma.Id IS NULL THEN 0 ELSE 1 END,
+       CASE WHEN mb.Id IS NULL THEN 0 ELSE 1 END,
+       ma.Size, mb.Size, ma.MediaFileTypeId, mb.MediaFileTypeId,
+       ma.License COLLATE DATABASE_DEFAULT, mb.License COLLATE DATABASE_DEFAULT,
+       ma.RightsHolder COLLATE DATABASE_DEFAULT, mb.RightsHolder COLLATE DATABASE_DEFAULT,
+       ma.Description COLLATE DATABASE_DEFAULT, mb.Description COLLATE DATABASE_DEFAULT
+FROM (
+    SELECT p.ProxyId, ma.Origin COLLATE DATABASE_DEFAULT AS Origin
+    FROM #par p
+    JOIN $(A2Base).dbo.Observation oa ON oa.ProxyId COLLATE DATABASE_DEFAULT = p.ProxyId
+    JOIN $(A2Base).dbo.MediaFile ma ON ma.Observation_Id = oa.Id
+    UNION
+    SELECT p.ProxyId, mb.Origin COLLATE DATABASE_DEFAULT
+    FROM #par p
+    JOIN $(A3Base).dbo.Observation ob ON ob.ProxyId COLLATE DATABASE_DEFAULT = p.ProxyId
+    JOIN $(A3Base).dbo.MediaFile mb ON mb.Observation_Id = ob.Id
+) k
+LEFT JOIN $(A2Base).dbo.Observation oa2 ON oa2.ProxyId COLLATE DATABASE_DEFAULT = k.ProxyId
+LEFT JOIN $(A2Base).dbo.MediaFile ma
+       ON ma.Observation_Id = oa2.Id AND ma.Origin COLLATE DATABASE_DEFAULT = k.Origin
+LEFT JOIN $(A3Base).dbo.Observation ob2 ON ob2.ProxyId COLLATE DATABASE_DEFAULT = k.ProxyId
+LEFT JOIN $(A3Base).dbo.MediaFile mb
+       ON mb.Observation_Id = ob2.Id AND mb.Origin COLLATE DATABASE_DEFAULT = k.Origin;
+
+DECLARE @a2media bigint = (
+    SELECT COUNT_BIG(*) FROM $(A2Base).dbo.MediaFile ma
+    JOIN $(A2Base).dbo.Observation oa ON oa.Id = ma.Observation_Id
+    WHERE oa.NodeId IN (SELECT NodeId FROM @noder));
+
+DECLARE @a3media bigint = (
+    SELECT COUNT_BIG(*) FROM $(A3Base).dbo.MediaFile mb
+    JOIN $(A3Base).dbo.Observation ob ON ob.Id = mb.Observation_Id
+    WHERE ob.NodeId IN (SELECT NodeId FROM @noder));
+
+INSERT dbo.Avvik (KjoringId, Omrade, Maal, Antall, Av, Forklart, Forklaring)
+VALUES (@kjoring, 'MediaFile', 'Radantall',
+        ABS(@a2media - @a3media), @a2media, 0,
+        N'Differansen i antall mediefiler. Skal vaere 0.');
+
+INSERT dbo.Avvik (KjoringId, Omrade, Maal, Antall, Av, Forklart, Forklaring)
+SELECT @kjoring, 'MediaFile', v.Maal, ISNULL(v.Antall, 0), t.Felles, 0, NULL
+FROM (
+    SELECT
+        COUNT_BIG(*) AS Felles,
+        SUM(CASE WHEN a_Finnes = 1 AND b_Finnes = 0 THEN 1 ELSE 0 END) AS BareIA2,
+        SUM(CASE WHEN a_Finnes = 0 AND b_Finnes = 1 THEN 1 ELSE 0 END) AS BareIA3,
+        SUM(CASE WHEN a_Finnes = 1 AND b_Finnes = 1 AND ISNULL(a_Size,-1) <> ISNULL(b_Size,-1) THEN 1 ELSE 0 END) AS Size,
+        SUM(CASE WHEN a_Finnes = 1 AND b_Finnes = 1 AND ISNULL(a_Type,-1) <> ISNULL(b_Type,-1) THEN 1 ELSE 0 END) AS MediaFileTypeId,
+        SUM(CASE WHEN a_Finnes = 1 AND b_Finnes = 1 AND ISNULL(a_Lisens,'') <> ISNULL(b_Lisens,'') THEN 1 ELSE 0 END) AS License,
+        SUM(CASE WHEN a_Finnes = 1 AND b_Finnes = 1 AND ISNULL(a_Rettighet,'') <> ISNULL(b_Rettighet,'') THEN 1 ELSE 0 END) AS RightsHolder,
+        SUM(CASE WHEN a_Finnes = 1 AND b_Finnes = 1 AND ISNULL(a_Beskrivelse,'') <> ISNULL(b_Beskrivelse,'') THEN 1 ELSE 0 END) AS Description
+    FROM #media
+) t
+CROSS APPLY (VALUES
+    ('Bare i Artskart 2', t.BareIA2), ('Bare i Artskart 3', t.BareIA3),
+    ('Size', t.Size), ('MediaFileTypeId', t.MediaFileTypeId),
+    ('License', t.License), ('RightsHolder', t.RightsHolder),
+    ('Description', t.Description)
+) v(Maal, Antall);
+
+-- MEDIEFILER PA MASKERTE POSTER SKAL IKKE FINNES. Begge losningene tommer lista; at
+-- Artskart 2 gjor det for mediesteget har fylt den er en rekkefolgefeil der, men
+-- utfallet skal vaere det samme: null mediefiler.
+INSERT dbo.Avvik (KjoringId, Omrade, Maal, Antall, Av, Forklart, Forklaring)
+SELECT @kjoring, 'Maskering medier', v.Maal, ISNULL(v.Antall, 0),
+       (SELECT COUNT_BIG(*) FROM #par WHERE Maskert = 1 OR A3Maskert = 1), 0,
+       'Mediefiler pa maskerte poster. Skal vaere 0 i begge.'
+FROM (
+    SELECT
+        (SELECT COUNT_BIG(*) FROM #par p
+         JOIN $(A2Base).dbo.Observation oa ON oa.ProxyId COLLATE DATABASE_DEFAULT = p.ProxyId
+         JOIN $(A2Base).dbo.MediaFile ma ON ma.Observation_Id = oa.Id
+         WHERE p.Maskert = 1) AS IA2,
+        (SELECT COUNT_BIG(*) FROM #par p
+         JOIN $(A3Base).dbo.Observation ob ON ob.ProxyId COLLATE DATABASE_DEFAULT = p.ProxyId
+         JOIN $(A3Base).dbo.MediaFile mb ON mb.Observation_Id = ob.Id
+         WHERE p.A3Maskert = 1) AS IA3
+) t
+CROSS APPLY (VALUES
+    ('Mediefiler pa maskert post i Artskart 2', t.IA2),
+    ('Mediefiler pa maskert post i Artskart 3', t.IA3)
+) v(Maal, Antall);
 ----------------------------------------------------------------------------------------
 -- Rapport
 ----------------------------------------------------------------------------------------
@@ -918,3 +1379,4 @@ ORDER BY CASE WHEN a.Antall = 0 THEN 3 WHEN a.Forklart = 1 THEN 2
 DROP TABLE #a2obs; DROP TABLE #a3obs; DROP TABLE #par;
 DROP TABLE #bare_a2; DROP TABLE #bare_a3; DROP TABLE #taxonsavvik; DROP TABLE #svalbard;
 DROP TABLE #locpar; DROP TABLE #a2la; DROP TABLE #a3la;
+DROP TABLE #sens; DROP TABLE #media;

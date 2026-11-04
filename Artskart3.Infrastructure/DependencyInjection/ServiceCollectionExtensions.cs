@@ -1,4 +1,5 @@
 using Artskart3.Core.Application.Import;
+using Artskart3.Core.Application.Import.Sensitivity;
 using Artskart3.Core.Application.Import.Writing;
 using Artskart3.Core.Application.Maintenance;
 using Artskart3.Core.Application.Services;
@@ -107,6 +108,17 @@ public static class ServiceCollectionExtensions
 
         // 15 rader, lastet ved første bruk.
         services.AddSingleton<ICategoryLookup, EfCategoryLookup>();
+
+        // Sensitive arter (fase 8, plan 4.10). Rutenettjenesten holder opptil 118 128
+        // rutegeometrier i minnet og er singleton av samme grunn som geografitjenesten.
+        //
+        // STEGET ER IKKE I KJEDEN ENNÅ. Tjenestene registreres her slik at de er
+        // oppløsbare, men `ImportStepChainFactory` tar ikke inn
+        // `ImportSensitiveSpeciesStep` — se merknaden der for hva som mangler før
+        // maskeringen kan slås på.
+        services.AddSingleton<ISensitiveSpeciesRules, SensitiveSpeciesRules>();
+        services.AddSingleton<IMaskingGridSource, EfMaskingGridSource>();
+        services.AddSingleton<IMaskingGridService, MaskingGridService>();
 
         // Organisasjonsregisteret er 25 943 rader og slås opp per post. Singleton av
         // samme grunn som de to over.

@@ -107,6 +107,11 @@ public static class ImportStagingSchema
         // LookupId i publiseringen.
         ("LocationId", "int", x => x.LocationId),
         ("LookupId", "nvarchar(50)", x => x.Location?.LookupId),
+        // IKKE EN KOLONNE I dbo.Observation. Avgjorelsen fra sensitivitetssteget
+        // folger med til staging bare for at kontrollene for commit skal kunne se den —
+        // mekanisme 3 i kontrakten, plan 4.10.5. Ekskluderes fra INSERT-en slik
+        // LookupId er.
+        ("SensitivityAction", "int", x => (int)x.Sensitivity.Action),
 
         ("HashCode", "int", x => x.HashCode),
         ("ProcessEngineId", "int", x => x.ProcessEngineId),
@@ -262,6 +267,7 @@ public static class ImportStagingSchema
         ("Locality", "nvarchar(100)", x => x.Data.Locality),
         ("Notes", "nvarchar(3500)", x => x.Data.Notes),
         ("DateTimeCollected", "datetime2", x => x.Data.DateTimeCollected),
+        ("MaskedProperties", "nvarchar(max)", x => x.Data.MaskedProperties),
         ("GeometryWkb", "varbinary(max)", x => TilWkb(x.Data.Geometry)));
 
     /// <summary>

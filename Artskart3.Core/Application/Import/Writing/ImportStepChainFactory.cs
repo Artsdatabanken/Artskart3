@@ -1,4 +1,5 @@
 using Artskart3.Core.Application.Import.Steps;
+using Artskart3.Core.Application.Import.Sensitivity;
 
 namespace Artskart3.Core.Application.Import.Writing;
 
@@ -25,9 +26,13 @@ namespace Artskart3.Core.Application.Import.Writing;
 /// sett, og <c>ImportRecordIdStep</c> husker organisasjonene det har opprettet. Begge
 /// hører til én nodekjøring.
 ///
-/// TO STEG MANGLER ENNÅ: <c>ImportCheckSensitiveSpecies</c> (fase 8) og
-/// <c>ImportLocationStore</c>, som er erstattet av at <see cref="ImportBatchProcessor"/>
-/// skriver lokalitetene som del av runden.
+/// <c>ImportLocationStore</c> MANGLER, og er erstattet av at
+/// <see cref="ImportBatchProcessor"/> skriver lokalitetene som del av runden.
+///
+/// MASKERINGEN LIGGER MELLOM MEDIE- OG REGIONSTEGET. Etter medieryddingen fordi den
+/// tømmer medielisten, og før regionstatus fordi den leser områdene maskeringen regner
+/// om. Artskart 2 har maskeringen før mediesteget og tømmer en liste som ennå er tom —
+/// se merknaden i <see cref="ImportSensitiveSpeciesStep"/>.
 /// </summary>
 public class ImportStepChainFactory
 {
@@ -37,6 +42,8 @@ public class ImportStepChainFactory
     private readonly IGeographyService _geografi;
     private readonly ICoordinateTransformer _transformator;
     private readonly ICategoryLookup _kategorier;
+    private readonly ISensitiveSpeciesRules _sensitiveArter;
+    private readonly IMaskingGridService _rutenett;
     private readonly TimeProvider _klokke;
 
     public ImportStepChainFactory(
@@ -46,6 +53,8 @@ public class ImportStepChainFactory
         IGeographyService geografi,
         ICoordinateTransformer transformator,
         ICategoryLookup kategorier,
+        ISensitiveSpeciesRules sensitiveArter,
+        IMaskingGridService rutenett,
         TimeProvider? klokke = null)
     {
         _organisasjoner = organisasjoner;
@@ -54,6 +63,8 @@ public class ImportStepChainFactory
         _geografi = geografi;
         _transformator = transformator;
         _kategorier = kategorier;
+        _sensitiveArter = sensitiveArter;
+        _rutenett = rutenett;
         _klokke = klokke ?? TimeProvider.System;
     }
 
@@ -81,6 +92,8 @@ public class ImportStepChainFactory
             new ImportGeometryStep(_geografi, _transformator),
             new ImportSimplePropertiesStep(),
             new ImportMediaStep(),
+            new ImportSensitiveSpeciesStep(
+                _sensitiveArter, _rutenett, _geografi, _transformator),
             new ImportStatusForRegionStep(_kategorier),
             new ImportCheckValidDatesStep(_klokke)
         ]);

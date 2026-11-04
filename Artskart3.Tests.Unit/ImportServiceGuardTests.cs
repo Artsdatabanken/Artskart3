@@ -1,6 +1,7 @@
 extern alias workers;
 
 using Artskart3.Core.Application.Import;
+using Artskart3.Core.Application.Import.Sensitivity;
 using Artskart3.Core.Application.Import.Models;
 using Artskart3.Core.Application.Import.Writing;
 using Artskart3.Core.Application.Persistence;
@@ -14,8 +15,8 @@ using ImportService = workers::Artskart3.Workers.Import.ImportService;
 namespace Artskart3.Tests.Unit;
 
 /// <summary>
-/// Sperrene i <see cref="ImportService"/>: maskeringen som ikke finnes ennå, noden som
-/// ikke står i registeret, og prosessmotor-Id-en som må finnes.
+/// Sperrene i <see cref="ImportService"/>: noden som ikke står i registeret, og
+/// prosessmotor-Id-en som må finnes.
 ///
 /// TESTPROSJEKTET REFERERER WORKERS MED ET EXTERN ALIAS, fordi både Api og Workers har
 /// en <c>Program</c>-klasse fra toppnivåsetninger. Integrasjonsprosjektet gjør det
@@ -93,7 +94,9 @@ public class ImportServiceGuardTests
                 Mock.Of<ITaxonNameResolver>(),
                 Mock.Of<IGeographyService>(),
                 Mock.Of<ICoordinateTransformer>(),
-                Mock.Of<ICategoryLookup>()),
+                Mock.Of<ICategoryLookup>(),
+                Mock.Of<ISensitiveSpeciesRules>(),
+                Mock.Of<IMaskingGridService>()),
             _skriver.Object,
             Mock.Of<IOrganizationCreator>(),
             Mock.Of<IReferenceVariantWriter>(),
@@ -104,31 +107,17 @@ public class ImportServiceGuardTests
             NullLogger<ImportBatchProcessor>.Instance);
 
     /// <summary>
-    /// Maskeringen av sensitive arter er fase 8. Uten den skriver importen eksakte
-    /// koordinater for arter som skal maskeres, og planen gjør det til en sperre for
-    /// produksjonssetting.
+    /// Fase 8 er på plass, så importen krever ingen flagg for å kjøre. Testen står igjen
+    /// som grensen mot det som var: tidligere nektet tjenesten å starte uten
+    /// <c>AllowImportWithoutMasking</c>, og maskeringen gjorde den sperren unødvendig.
     /// </summary>
     [Fact]
-    public async Task Nekter_a_kjore_uten_maskering()
+    public async Task Kjorer_uten_noe_maskeringsflagg()
     {
         _register.Setup(x => x.ByNodeIdAsync(43, It.IsAny<CancellationToken>()))
             .ReturnsAsync(Konfig());
 
         var tjeneste = Tjeneste(new ImportOptions());
-
-        var handling = async () => await tjeneste.ImportNodeAsync(43, null, CancellationToken.None);
-
-        await handling.Should().ThrowAsync<InvalidOperationException>()
-            .WithMessage("*AllowImportWithoutMasking*");
-    }
-
-    [Fact]
-    public async Task Kjorer_nar_sperren_er_slatt_av_med_vilje()
-    {
-        _register.Setup(x => x.ByNodeIdAsync(43, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(Konfig());
-
-        var tjeneste = Tjeneste(new ImportOptions { AllowImportWithoutMasking = true });
 
         var resultat = await tjeneste.ImportNodeAsync(43, null, CancellationToken.None);
 
@@ -137,21 +126,22 @@ public class ImportServiceGuardTests
     }
 
     /// <summary>
-    /// For en node der hele datasettet er sensitivt hjelper ikke flaggen: da er det
-    /// ikke enkeltarter som skal maskeres, det er alt.
+    /// EN SENSITIV NODE KJØRER NÅ. Før fase 8 ble den nektet, fordi hele datasettet
+    /// skulle maskeres og ingenting maskerte. Flagget <c>IsSensitive</c> følger med inn i
+    /// <c>ImportRunSettings.IsDatasetSensitive</c>, og er det maskeringssteget leser for
+    /// å maskere alt i noden.
     /// </summary>
     [Fact]
-    public async Task Nekter_alltid_a_kjore_en_sensitiv_node()
+    public async Task Kjorer_en_sensitiv_node_og_sender_flagget_videre()
     {
         _register.Setup(x => x.ByNodeIdAsync(43, It.IsAny<CancellationToken>()))
             .ReturnsAsync(Konfig(sensitiv: true));
 
-        var tjeneste = Tjeneste(new ImportOptions { AllowImportWithoutMasking = true });
+        var tjeneste = Tjeneste(new ImportOptions());
 
-        var handling = async () => await tjeneste.ImportNodeAsync(43, null, CancellationToken.None);
+        var resultat = await tjeneste.ImportNodeAsync(43, null, CancellationToken.None);
 
-        await handling.Should().ThrowAsync<InvalidOperationException>()
-            .WithMessage("*merket sensitiv*");
+        resultat.NodeId.Should().Be(43);
     }
 
     [Fact]
@@ -160,7 +150,7 @@ public class ImportServiceGuardTests
         _register.Setup(x => x.ByNodeIdAsync(99, It.IsAny<CancellationToken>()))
             .ReturnsAsync((DataSourceConfig?)null);
 
-        var tjeneste = Tjeneste(new ImportOptions { AllowImportWithoutMasking = true });
+        var tjeneste = Tjeneste(new ImportOptions());
 
         var handling = async () => await tjeneste.ImportNodeAsync(99, null, CancellationToken.None);
 
@@ -179,7 +169,7 @@ public class ImportServiceGuardTests
             .ReturnsAsync(Konfig());
 
         var tjeneste = Tjeneste(
-            new ImportOptions { AllowImportWithoutMasking = true },
+            new ImportOptions(),
             Kontekst(medProsessmotor: false));
 
         var handling = async () => await tjeneste.ImportNodeAsync(43, null, CancellationToken.None);
@@ -213,11 +203,7 @@ public class ImportServiceGuardTests
         _register.Setup(x => x.ByNodeIdAsync(3, It.IsAny<CancellationToken>()))
             .ReturnsAsync(Konfig());
 
-        var tjeneste = Tjeneste(new ImportOptions
-        {
-            AllowImportWithoutMasking = true,
-            Nodes = [1, 2, 3]
-        });
+        var tjeneste = Tjeneste(new ImportOptions { Nodes = [1, 2, 3] });
 
         var resultat = await tjeneste.ImportActiveNodesAsync(CancellationToken.None);
 

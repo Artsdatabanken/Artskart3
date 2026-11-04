@@ -1,4 +1,5 @@
 using Artskart3.Core.Application.Import.Models;
+using NetTopologySuite.Geometries;
 
 namespace Artskart3.Core.Application.Import.Writing;
 
@@ -62,11 +63,100 @@ public class ImportBatch
             return;
         }
 
-        // Første observasjon med denne nøkkelen eier lokalitetsraden. De neste peker på
-        // den samme, og de kan ha ulike områdelister bare hvis geografitjenesten har
-        // svart forskjellig på samme koordinat — noe den ikke gjør.
-        _locations.TryAdd(location.LookupId, location);
+        if (!_locations.TryGetValue(location.LookupId, out var stående)
+            || Foretrekkes(location, stående))
+        {
+            _locations[location.LookupId] = location;
+        }
     }
+
+    /// <summary>
+    /// Skal kandidaten overta lokalitetsraden fra den stående?
+    ///
+    /// NØKKELEN ER GROVERE ENN DATAENE. En lokalitet nøkles på node, øst, nord og
+    /// presisjon — øst og nord som hele meter — så poster som ligger centimetere fra
+    /// hverandre deler én rad. Men raden bærer <c>Locality</c>, <c>LocationId</c>,
+    /// lat/lon og <c>Geometry</c>, som ikke følger av nøkkelen og kan være ulike på de
+    /// postene. Uten en regel her avgjør rekkefølgen, og rekkefølgen er ikke en egenskap
+    /// ved dataene: den avhenger av cache-lesingen og av <c>BatchSize</c>. En reimport
+    /// kunne bytte navn, id og omriss på en lokalitet uten at kilden hadde endret seg.
+    /// Målt på gullsett medium: 251 lokaliteter med ulik id, 101 med ulikt navn, 11 med
+    /// ulikt omriss.
+    ///
+    /// REGELEN ER «MEST INFORMASJON VINNER», og rekkefølgen avgjør aldri. Kriteriene
+    /// under er ordnet, og første som skiller avgjør.
+    ///
+    /// ÉN POST VINNER ALT, feltene flettes ikke. Kildene er selvmotsigende — målt: et
+    /// <c>footprintWKT</c>-punkt og postens egne lat/lon kan ligge 0,9 m fra hverandre —
+    /// og en fletting ville kombinert motsetninger fra flere poster i én rad. Raden skal
+    /// beskrive ett sted slik én kilde beskrev det.
+    /// </summary>
+    private static bool Foretrekkes(ImportedLocation kandidat, ImportedLocation stående)
+    {
+        // 1. Omriss slår punkt. Et omriss bærer utstrekning et punkt ikke har.
+        var kandidatOmriss = ErOmriss(kandidat.Geometry);
+
+        if (kandidatOmriss != ErOmriss(stående.Geometry)) return kandidatOmriss;
+
+        // 2. Blant omriss: flest hjørner. Flere hjørner er aldri mindre informasjon —
+        // 471 hjørner kan forenkles til 32, men de 439 kan ikke gjenskapes.
+        //
+        // IKKE STØRST AREAL, og det er en systematisk feil, ikke en tilfeldig. Når et
+        // omriss forenkles kuttes hjørnene UTOVER, så tilnærmingen omslutter originalen
+        // og får større areal. En arealregel ville derfor foretrukket det GROVESTE
+        // omrisset hver gang.
+        //
+        // Målt på lokalitet 39_260821_6642812_257, der kilden har to omriss: 32 hjørner
+        // over 37 602 m² og 471 hjørner over 35 802 m² — og 99 % av det detaljerte
+        // arealet ligger inne i det grove. Alle 11 slike lokaliteter på gullsett medium
+        // har over 99 % overlapp, så omrissene beskriver samme sted i ulik oppløsning.
+        if (kandidatOmriss)
+        {
+            var kandidatHjørner = kandidat.Geometry!.NumPoints;
+            var ståendeHjørner = stående.Geometry!.NumPoints;
+
+            if (kandidatHjørner != ståendeHjørner) return kandidatHjørner > ståendeHjørner;
+        }
+
+        // 3. og 4. Har verdien framfor å mangle den. Utløses sjelden — navnløse poster
+        // konkurrerer med navngitte i 7 lokaliteter på gullsett medium, og for
+        // LocationId i ingen — men en regel som kan velge tomt når kilden har en verdi
+        // er feil uansett hvor sjelden den slår til.
+        var kandidatNavn = !string.IsNullOrWhiteSpace(kandidat.Locality);
+
+        if (kandidatNavn != !string.IsNullOrWhiteSpace(stående.Locality)) return kandidatNavn;
+
+        var kandidatId = !string.IsNullOrWhiteSpace(kandidat.LocationId);
+
+        if (kandidatId != !string.IsNullOrWhiteSpace(stående.LocationId)) return kandidatId;
+
+        // 5. Verdiene selv, i fast rekkefølge. Her finnes ingen faglig riktig vinner —
+        // «Store Heggsjøen» og «Lille Heggsjøen» er to steder i samme meterrute, og
+        // kilden sier ikke hvilket raden skal hete. Kriteriet er bare til for at
+        // utfallet skal være forutsigbart.
+        //
+        // SAMMENLIGNES PÅ VERDI, IKKE PÅ ProxyId. Det er et krav, ikke en preferanse:
+        // Artskart 2 avgjør det samme i `StoreLocation` mot raden som alt står i basen,
+        // og den raden har ingen ProxyId. Et tie-break på postens identitet kunne derfor
+        // ikke reproduseres der, og de to løsningene ville fortsatt valgt ulikt. Alt her
+        // kan leses av lokalitetsraden alene.
+        var navn = string.CompareOrdinal(kandidat.Locality, stående.Locality);
+
+        if (navn != 0) return navn < 0;
+
+        var id = string.CompareOrdinal(kandidat.LocationId, stående.LocationId);
+
+        if (id != 0) return id < 0;
+
+        var bredde = Nullable.Compare(kandidat.Latitude, stående.Latitude);
+
+        if (bredde != 0) return bredde < 0;
+
+        return Nullable.Compare(kandidat.Longitude, stående.Longitude) < 0;
+    }
+
+    private static bool ErOmriss(Geometry? geometri) =>
+        geometri is not null && geometri.NumPoints > 1;
 
     public void Clear()
     {

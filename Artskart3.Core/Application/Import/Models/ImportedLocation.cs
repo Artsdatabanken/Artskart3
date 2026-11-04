@@ -1,3 +1,4 @@
+using Artskart3.Core.Application.Import.Helpers;
 using NetTopologySuite.Geometries;
 
 namespace Artskart3.Core.Application.Import.Models;
@@ -15,6 +16,31 @@ public class ImportedLocation
     /// egne lokalitetsrader for samme sted (plan 4 i bugdokumentet).
     /// </summary>
     public string? LookupId { get; set; }
+
+    /// <summary>
+    /// Bygger <see cref="LookupId"/>. Port av <c>Location.GenerateId</c>.
+    ///
+    /// NODE 1010 NØKLES PÅ <paramref name="locationId"/>, ikke på koordinat — et
+    /// dokumentert designvalg med en målt følge: 143 455 overskuddsrader i
+    /// <c>Location</c>, fordi samme sted rapportert to ganger får to nøkler.
+    ///
+    /// MASKERINGEN KALLER DEN MED RUTESTØRRELSEN i presisjonsleddet, slik Artskart 2s
+    /// <c>GenerateIdForSensitiveObservation</c> gjør, og legger til <c>_sensitiv</c>. Den
+    /// deler altså 1010-regelen, og det er grunnen til at nøkkelen bygges på ett sted.
+    /// </summary>
+    public static string LagNøkkel(int nodeId, int east, int north, int? precision, string? locationId)
+    {
+        if (nodeId == 1010 && !string.IsNullOrWhiteSpace(locationId))
+        {
+            return ImportValueHelper.Left(
+                "1010_" + locationId.Trim().ToLowerInvariant().Replace(" ", string.Empty), 50)!;
+        }
+
+        var presisjon = precision?.ToString(System.Globalization.CultureInfo.InvariantCulture)
+                        ?? string.Empty;
+
+        return $"{nodeId}_{east}_{north}_{presisjon}";
+    }
 
     /// <summary>Kildens <c>locationID</c>, trunkert til 50 tegn.</summary>
     public string? LocationId { get; set; }

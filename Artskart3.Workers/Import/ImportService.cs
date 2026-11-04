@@ -148,8 +148,6 @@ public class ImportService
                          $"Node {nodeId} finnes ikke i DataSource. Registeret fylles av speilingen "
                          + "fra Artskart 2 (plan 4.9.2).");
 
-        KrevAtMaskeringenErForsvarlig(konfig);
-
         var motorId = await HentProsessmotorId(cancellationToken);
         var nå = _klokke.GetUtcNow().UtcDateTime;
 
@@ -198,29 +196,6 @@ public class ImportService
         _kjedefabrikk.Create(
             _innstillinger.CreateMissingOrganizations ? _organisasjonsoppretter : null,
             _innstillinger.RecordUnrecognisedVariants ? _variantskriver : null);
-
-    /// <summary>
-    /// SPERREN FRA PLANEN. Maskeringen av sensitive arter er fase 8 og finnes ikke
-    /// ennå, så en kjøring mot ekte data ville skrevet eksakte koordinater for arter
-    /// som skal maskeres. Den må slås av med vilje, og aldri for en node som er merket
-    /// sensitiv i sin helhet.
-    /// </summary>
-    private void KrevAtMaskeringenErForsvarlig(DataSourceConfig konfig)
-    {
-        if (konfig.IsSensitive)
-        {
-            throw new InvalidOperationException(
-                $"Node {konfig.NodeId} er merket sensitiv, og maskeringen (fase 8) er ikke implementert. "
-                + "Importen ville skrevet eksakte koordinater for hele datasettet.");
-        }
-
-        if (_innstillinger.AllowImportWithoutMasking) return;
-
-        throw new InvalidOperationException(
-            "Maskeringen av sensitive arter (fase 8) er ikke implementert, så importen skriver "
-            + "eksakte koordinater også for sensitive arter. Sett Import:AllowImportWithoutMasking "
-            + "for å kjøre mot testdata.");
-    }
 
     /// <summary>
     /// <c>CurrentProcessEngineId</c> er <c>MAX(Id)</c> fra <c>ProsessEngineHistory</c>,

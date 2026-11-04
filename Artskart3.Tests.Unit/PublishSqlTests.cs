@@ -57,18 +57,22 @@ public class PublishSqlTests
     }
 
     /// <summary>
-    /// En parameter skriveren ikke setter gir en kjøretidsfeil midt i en runde. Finnes
-    /// det bare to, er det to å huske.
+    /// En parameter skriveren ikke setter gir en kjøretidsfeil midt i en runde. Lista
+    /// her er hele kontrakten mellom skriptet og <c>ObservationWriter</c>.
     /// </summary>
     [Fact]
-    public void Bruker_bare_de_to_parameterne_skriveren_setter()
+    public void Bruker_bare_parameterne_skriveren_setter()
     {
         var parametere = Regex.Matches(PublishSql.FullScript, @"@\w+")
             .Select(x => x.Value)
             .Distinct()
             .ToList();
 
-        parametere.Should().BeEquivalentTo([PublishSql.NowParameter, PublishSql.SridParameter]);
+        parametere.Should().BeEquivalentTo([
+            PublishSql.NowParameter,
+            PublishSql.SridParameter,
+            PublishSql.MaskingRequiredParameter
+        ]);
     }
 
     [Fact]

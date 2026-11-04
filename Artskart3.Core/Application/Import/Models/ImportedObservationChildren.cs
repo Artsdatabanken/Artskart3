@@ -70,5 +70,17 @@ public class ImportedSensitiveData
 
     public DateTime? DateTimeCollected { get; set; }
 
+    /// <summary>
+    /// De maskerte feltene som JSON, sortert på nøkkel. Bærer den ordrette
+    /// datostrengen, bestemmelsesdatoen og de dynamiske egenskapene som ellers ville
+    /// gått tapt.
+    ///
+    /// UTEN EN KOLONNE Å LAGRE DEN I ER MASKERINGEN IRREVERSIBEL. Artskart 2 har
+    /// `SensitiveObservationData.MaskedProperties`; Artskart 3s tabell har de samme ti
+    /// andre kolonnene men ikke denne. Feltet finnes her slik at steget er komplett —
+    /// persisteringen krever skjemaendringen plan 4.10.2 beskriver.
+    /// </summary>
+    public string? MaskedProperties { get; set; }
+
     public Geometry? Geometry { get; set; }
 }

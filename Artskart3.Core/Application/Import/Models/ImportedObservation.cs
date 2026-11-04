@@ -1,3 +1,4 @@
+using Artskart3.Core.Application.Import.Sensitivity;
 using Artskart3.Core.Domain.Enums;
 
 namespace Artskart3.Core.Application.Import.Models;
@@ -221,6 +222,16 @@ public class ImportedObservation
 
     /// <summary>De umaskerte verdiene for en sensitiv observasjon.</summary>
     public ImportedSensitiveData? SensitiveData { get; set; }
+
+    /// <summary>
+    /// Sensitivitetsavgjørelsen for posten.
+    ///
+    /// MEKANISME 1 AV TRE I KONTRAKTEN (plan 4.10.5): ingen rad skal kunne nå
+    /// <c>Observation</c> uten at en avgjørelse er beregnet. Standardverdien er
+    /// <c>Uavklart</c>, og skrivesiden avviser den — har sensitivitetssteget ikke
+    /// kjørt, stopper publiseringen i stedet for å slippe gjennom en umaskert post.
+    /// </summary>
+    public SensitivityVerdict Sensitivity { get; set; }
 
     // --- Hjelpere stegene bruker -------------------------------------------
 

@@ -37,6 +37,12 @@ public static class PublishSql
     public const string SridParameter = "@srid";
 
     /// <summary>
+    /// Om sensitivitetskontrollene skal handheves. 0 bare for tester som skriver rader
+    /// uten a kjore stegkjeden — se <c>ObservationWriterOptions.EnforceSensitivityContract</c>.
+    /// </summary>
+    public const string MaskingRequiredParameter = "@maskeringKreves";
+
+    /// <summary>
     /// Kolonner i kartet som ikke er kolonner i måltabellen — publiseringen gjør dem om
     /// til noe annet.
     /// </summary>
@@ -45,6 +51,9 @@ public static class PublishSql
     private const string LinkedProxyId = "LinkedProxyId";
 
     private const string LookupId = "LookupId";
+
+    /// <summary>Folger med staging for kontrollene, men er ingen kolonne i dbo.Observation.</summary>
+    private const string SensitivityAction = "SensitivityAction";
 
     private const string GeometryWkb = "GeometryWkb";
 
@@ -92,6 +101,73 @@ public static class PublishSql
         IF EXISTS (SELECT LookupId FROM #stg_Location GROUP BY LookupId HAVING COUNT(*) > 1)
         BEGIN
             THROW 50003, 'Staging inneholder samme LookupId mer enn en gang.', 1;
+        END;
+
+        -- SENSITIVITETSKONTRAKTEN, mekanisme 3 av tre (plan 4.10.5): «Ingen rad skal
+        -- kunne na dbo.Observation uten at et SensitivityVerdict er beregnet for den, og
+        -- ingen rad med Tag 10 skal kunne na dbo.Observation uten at koordinat,
+        -- presisjon, dato og lokalitet er redigert. Brytes kontrakten, rulles
+        -- publiseringen tilbake.»
+        --
+        -- De to andre mekanismene er typen (SensitivityVerdict er et pakrevd felt med
+        -- Uavklart som standardverdi) og steget som utforer redigeringen. Denne er den
+        -- siste linjen: databasen nekter a ta imot.
+        --
+        -- SPERREN ER BETINGET av @maskeringKreves, som folger
+        -- ObservationWriterOptions.EnforceSensitivityContract. Den er pa som standard.
+        -- Flagget finnes for tester som skriver rader uten a kjore stegkjeden: da star
+        -- hver rad som Uavklart, og kontrollen ville stoppet alt.
+        IF @maskeringKreves = 1
+        BEGIN
+            IF EXISTS (SELECT 1 FROM #stg_Observation WHERE SensitivityAction = 0)
+            BEGIN
+                THROW 50004, 'Staging inneholder observasjoner uten sensitivitetsvurdering. Sensitivitetssteget har ikke kjort.', 1;
+            END;
+
+            -- EN REDIGERT RAD MA HA EN RAD I SensitiveObservationData — det er der
+            -- originalen ligger. Mangler den, er maskeringen irreversibel.
+            --
+            -- BADE 2 OG 3. Skjul (3) utfores som maskering med 50 km-rute, slik Artskart
+            -- 2 gjor det, sa den har samme krav som Masker (2). Et tidligere utkast
+            -- avviste skjulte poster i steget, og da sto det en egen kontroll her som
+            -- nektet a publisere dem i det hele tatt (THROW 50007). Den var feil da
+            -- steget begynte a maskere dem: den avviste nettopp de radene som skulle
+            -- skrives. Kostet en halv gullsettkjoring.
+            IF EXISTS (
+                SELECT 1 FROM #stg_Observation o
+                WHERE o.SensitivityAction IN (2, 3)
+                  AND NOT EXISTS (SELECT 1 FROM #stg_SensitiveObservationData s
+                                  WHERE s.ProxyId = o.ProxyId))
+            BEGIN
+                THROW 50005, 'Staging inneholder maskerte observasjoner uten originaldata i SensitiveObservationData.', 1;
+            END;
+
+            -- Og den MA vaere merket. Uten Tag 10 ser raden umaskert ut for alt som
+            -- leser indeksen.
+            IF EXISTS (
+                SELECT 1 FROM #stg_Observation o
+                WHERE o.SensitivityAction IN (2, 3)
+                  AND NOT EXISTS (SELECT 1 FROM #stg_ObservationTags t
+                                  WHERE t.ProxyId = o.ProxyId AND t.TagId = 10))
+            BEGIN
+                THROW 50006, 'Staging inneholder maskerte observasjoner uten Tag 10.', 1;
+            END;
+
+            -- EN REDIGERT RAD SKAL IKKE HA SAMME KOORDINAT SOM ORIGINALEN. Det er den
+            -- eneste kontrollen som faktisk ser etter lekkasjen, og ikke bare etter at
+            -- bokforingen stemmer: er ost/nord uendret, har grovningen ikke skjedd.
+            --
+            -- Unntaket er posten uten koordinat. Den nullstilles til (0, 0) i begge
+            -- kolonnene, og da ER de like — uten at noe lekker.
+            IF EXISTS (
+                SELECT 1 FROM #stg_Observation o
+                JOIN #stg_SensitiveObservationData s ON s.ProxyId = o.ProxyId
+                WHERE o.SensitivityAction IN (2, 3)
+                  AND o.East = s.East AND o.North = s.North
+                  AND NOT (o.East = 0 AND o.North = 0))
+            BEGIN
+                THROW 50007, 'Staging inneholder maskerte observasjoner med originalkoordinaten i behold.', 1;
+            END;
         END;
         """;
 
@@ -173,20 +249,20 @@ public static class PublishSql
         $"""
          MERGE dbo.Observation WITH (HOLDLOCK) AS t
          USING (
-             SELECT {Prefikset(ImportStagingSchema.Observation, "stg", LookupId, "LocationId")},
+             SELECT {Prefikset(ImportStagingSchema.Observation, "stg", LookupId, "LocationId", SensitivityAction)},
                     LocationId = COALESCE(stg.LocationId, l.Id)
              FROM #stg_Observation stg
              LEFT JOIN dbo.Location l ON l.LookupId = stg.LookupId
          ) AS s ON t.ProxyId = s.ProxyId
          WHEN MATCHED THEN UPDATE SET
-             {Tilordninger(ImportStagingSchema.Observation, ProxyId, LookupId)},
+             {Tilordninger(ImportStagingSchema.Observation, ProxyId, LookupId, SensitivityAction)},
              t.UpdatedAt = {NowParameter},
              t.IsDeleted = 0,
              t.DeletedAt = NULL
          WHEN NOT MATCHED THEN INSERT (
-             {Kolonner(ImportStagingSchema.Observation, LookupId)}, CreatedAt, UpdatedAt, IsDeleted
+             {Kolonner(ImportStagingSchema.Observation, LookupId, SensitivityAction)}, CreatedAt, UpdatedAt, IsDeleted
          ) VALUES (
-             {Prefikset(ImportStagingSchema.Observation, "s", LookupId)},
+             {Prefikset(ImportStagingSchema.Observation, "s", LookupId, SensitivityAction)},
              {NowParameter}, {NowParameter}, 0
          );
          """;

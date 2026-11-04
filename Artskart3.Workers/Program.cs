@@ -2,6 +2,7 @@ using System.Text;
 using Azure.Identity;
 using Hangfire;
 using Hangfire.SqlServer;
+using Hangfire.Storage;
 using Microsoft.EntityFrameworkCore;
 using Artskart3.Infrastructure.Data;
 using Artskart3.Core.Application.Persistence;
@@ -17,6 +18,8 @@ using Artskart3.Infrastructure.Maintenance;
 using Artskart3.Workers.Maintenance;
 using Artskart3.Workers.Taxonomy;
 using Artskart3.Core.Application.Taxonomy;
+using Artskart3.Workers.Areas;
+using Artskart3.Core.Application.Areas;
 
 Encoding.RegisterProvider(CodePagesEncodingProvider.Instance);
 
@@ -91,14 +94,6 @@ builder.Services.AddSingleton(
     builder.Configuration.GetSection(MaintenanceOptions.SectionName).Get<MaintenanceOptions>()
     ?? new MaintenanceOptions { ConnectionString = workerConnectionString ?? string.Empty });
 
-if (importOptions.AllowImportWithoutMasking)
-{
-    logger.LogWarning(
-        "Import:AllowImportWithoutMasking er satt. Importen skriver eksakte koordinater også for "
-        + "sensitive arter, fordi maskeringen (fase 8) ikke er implementert. Dette skal bare være "
-        + "satt mot testdata.");
-}
-
 // Hangfire
 builder.Services.AddHangfire(config => config
     .SetDataCompatibilityLevel(CompatibilityLevel.Version_180)
@@ -143,6 +138,21 @@ builder.Services.AddHttpClient<ITaxonomySource, RavenTaxonomySource>((sp, klient
 });
 builder.Services.AddScoped<TaxonomyRefreshService>();
 builder.Services.AddScoped<TaxonomyRefreshJob>();
+
+// Verneområder fra Miljødirektoratet. IKKE midlertidig, i motsetning til speilingen
+// over: dette er den varige kilden, og Artskart 2 henter fra samme tjeneste. Se
+// plan 4.12.10 for målingene bak sidestørrelsen og den daglige frekvensen.
+builder.Services.AddSingleton(
+    builder.Configuration.GetSection("ProtectedAreas").Get<ProtectedAreaOptions>()
+    ?? new ProtectedAreaOptions());
+builder.Services.AddHttpClient<IProtectedAreaSource, ArcGisProtectedAreaSource>((sp, klient) =>
+{
+    // Tidsavbruddet settes også i kilden, men HttpClient-fabrikken er stedet som
+    // gjelder for selve klienten. En enkelt side kan være 18 MB.
+    klient.Timeout = sp.GetRequiredService<ProtectedAreaOptions>().RequestTimeout;
+});
+builder.Services.AddScoped<ProtectedAreaRefreshService>();
+builder.Services.AddScoped<ProtectedAreaRefreshJob>();
 builder.Services.AddSingleton<Artskart3.Core.Application.Services.ExportColumnRegistry>();
 
 // Taksonhierarki. Workeren trenger dette fordi taksonfilteret må utvides hierarkisk
@@ -180,6 +190,10 @@ app.MapHealthChecks("/health");
 RegisterRecurringJobs(
     app.Services.GetRequiredService<IRecurringJobManager>(),
     app.Services.GetRequiredService<IConfiguration>());
+
+// Verneområdene hentes med en gang hvis de aldri er hentet, eller hvis forrige
+// henting er for gammel. Se ProtectedAreaSchedule.
+KjørVerneområderVedOppstartOmNødvendig(app.Services, logger);
 
 logger.LogInformation("Artskart3.Workers - Started successfully");
 
@@ -220,5 +234,60 @@ void RegisterRecurringJobs(IRecurringJobManager recurringJobManager, IConfigurat
         job => job.ExecuteAsync(CancellationToken.None),
         cleanupCron);
 
+    // Verneområder fra Miljødirektoratet. REKKEFØLGE: referansedata før harvest.
+    // Planen (4.6) sier at harvest, import og vedlikehold skal kjøres som en kjede,
+    // og at referansedata — taksonomi og områder — hører før harvest i den kjeden.
+    // Når kjeden finnes, skal denne jobben inn som første ledd i stedet for å stå
+    // som en egen cron. Inntil da ligger den på 00:30, mellom vedlikeholdet (00:00)
+    // og harvest (01:00).
+    var verneområderCron = schedules["ProtectedAreaRefresh"] ?? ProtectedAreaSchedule.DefaultCron;
+    recurringJobManager.AddOrUpdate<ProtectedAreaRefreshJob>(
+        ProtectedAreaSchedule.RecurringJobId,
+        job => job.RunAsync(CancellationToken.None),
+        verneområderCron);
+
     // Fremtidige jobber (harvest, import, vedlikehold) registreres her
+}
+
+// Legger verneområdejobben i kø med en gang hvis forrige kjøring er ukjent eller for
+// gammel. Hangfires egen cron starter aldri en jobb ved oppstart, og en ny base ville
+// derfor stått uten verneområder fram til første nattlige kjøring.
+//
+// Kaster ikke. Er ikke Hangfire-lageret tilgjengelig ennå, er det ikke en grunn til at
+// workeren ikke skal starte — den nattlige kjøringen tar det.
+void KjørVerneområderVedOppstartOmNødvendig(IServiceProvider services, ILogger startupLogger)
+{
+    try
+    {
+        var oppsett = services.GetRequiredService<ProtectedAreaOptions>();
+
+        using var tilkobling = services.GetRequiredService<JobStorage>().GetConnection();
+
+        var jobb = tilkobling.GetRecurringJobs()
+            .FirstOrDefault(x => x.Id == ProtectedAreaSchedule.RecurringJobId);
+
+        if (!ProtectedAreaSchedule.TrengerKjøringNå(
+                jobb?.LastExecution, jobb?.LastJobState, DateTime.UtcNow, oppsett.CatchUpInterval))
+        {
+            startupLogger.LogInformation(
+                "Verneområder: forrige kjøring {Tidspunkt:u} er fersk nok. Venter på nattlig kjøring.",
+                jobb!.LastExecution!.Value);
+            return;
+        }
+
+        services.GetRequiredService<IBackgroundJobClient>()
+            .Enqueue<ProtectedAreaRefreshJob>(job => job.RunAsync(CancellationToken.None));
+
+        startupLogger.LogInformation(
+            "Verneområder: forrige kjøring er {Tilstand}. Henter nå.",
+            jobb?.LastExecution is null
+                ? "ukjent"
+                : $"fra {jobb.LastExecution.Value:u} (tilstand {jobb.LastJobState})");
+    }
+    catch (Exception ex)
+    {
+        startupLogger.LogWarning(ex,
+            "Verneområder: kunne ikke avgjøre om hentingen må kjøres nå. "
+            + "Den nattlige kjøringen er uberørt.");
+    }
 }

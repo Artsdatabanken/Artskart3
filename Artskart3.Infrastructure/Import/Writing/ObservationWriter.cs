@@ -28,6 +28,15 @@ public class ObservationWriterOptions
 
     /// <summary>Tidsavbrudd for én publiseringssetning, i sekunder.</summary>
     public int CommandTimeoutSeconds { get; set; } = 1800;
+
+    /// <summary>
+    /// Handhev sensitivitetskontrollene for commit (plan 4.10.5, mekanisme 3).
+    ///
+    /// PA SOM STANDARD. Settes den false, kan en observasjon na indeksen uten at en
+    /// sensitivitetsvurdering er beregnet for den. Den finnes bare for tester som
+    /// skriver rader uten a kjore stegkjeden.
+    /// </summary>
+    public bool EnforceSensitivityContract { get; set; } = true;
 }
 
 /// <summary>
@@ -197,6 +206,8 @@ public class ObservationWriter : IObservationWriter
 
         command.Parameters.Add(PublishSql.NowParameter, SqlDbType.DateTime2).Value = nå;
         command.Parameters.Add(PublishSql.SridParameter, SqlDbType.Int).Value = ImportStagingSchema.Srid;
+        command.Parameters.Add(PublishSql.MaskingRequiredParameter, SqlDbType.Bit).Value =
+            _innstillinger.EnforceSensitivityContract;
 
         try
         {

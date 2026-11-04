@@ -529,27 +529,16 @@ public class ImportGeometryStep : IImportStep
     }
 
     /// <summary>
-    /// Nøkkelen lokaliteter deles på. Port av <c>Location.GenerateId</c>.
-    ///
-    /// NODE 1010 NØKLES PÅ <c>locationID</c>, ikke på koordinat. Det er et dokumentert
-    /// designvalg med en målt følge: 143 455 overskuddsrader i <c>Location</c>, fordi
-    /// samme sted rapportert to ganger får to nøkler. Se kapittel 4 i bugdokumentet.
+    /// Nøkkelen lokaliteter deles på — se <see cref="ImportedLocation.LagNøkkel"/>, som
+    /// maskeringssteget deler med dette.
     /// </summary>
-    private static string LagLokalitetsnøkkel(CacheRecord record, ImportedObservation observation)
-    {
-        var locationId = record.LocationID ?? string.Empty;
-
-        if (record.NodeDatabaseID == 1010 && !string.IsNullOrWhiteSpace(locationId))
-        {
-            return ImportValueHelper.Left(
-                "1010_" + locationId.Trim().ToLowerInvariant().Replace(" ", string.Empty), 50)!;
-        }
-
-        var presisjon = observation.CoordinatePrecisionInMeters?.ToString(CultureInfo.InvariantCulture)
-                        ?? string.Empty;
-
-        return $"{record.NodeDatabaseID}_{observation.East}_{observation.North}_{presisjon}";
-    }
+    private static string LagLokalitetsnøkkel(CacheRecord record, ImportedObservation observation) =>
+        ImportedLocation.LagNøkkel(
+            record.NodeDatabaseID,
+            observation.East,
+            observation.North,
+            observation.CoordinatePrecisionInMeters,
+            record.LocationID);
 
     private static Point Punkt(int east, int north) =>
         new(new Coordinate(east, north)) { SRID = CoordinateSystems.Etrs89UtmZone33N };

@@ -28,11 +28,20 @@ namespace Artskart3.Tests.Integration.Tests;
 ///
 ///   $env:ARTSKART_CACHE_CONNECTION    = "...initial catalog=Artskart2Cache-2026-9-22-14-36..."
 ///   $env:ARTSKART_GULLSETT_CONNECTION = "...initial catalog=Artskart3Index_GullsettMedium..."
-///   $env:ARTSKART_GULLSETT_NODES      = "135,194,43,39,59,101"
+///   $env:ARTSKART_GULLSETT_NODES      = "135,194,43,39,59,23,101"
 ///   dotnet test Artskart3.Tests.Integration --filter "FullyQualifiedName~ImportGullsett"
 ///
 /// MINSTE NODE FØRST er verdt å holde på: en konfigurasjonsfeil viser seg da på sekunder
 /// i stedet for etter at node 101 har brukt åtte minutter på å lese 1,85 millioner poster.
+///
+/// NODE 23 ER DEDUPLISERINGSTESTEN. «Vascular Plants, Field notes, Oslo (O) UiO» har
+/// 1 490 967 cacheposter fordelt på 11 160 lokaliteter — 133 poster per lokalitetsrad,
+/// mot 62 for node 101 og 4 for node 59. Feltnotater har fritekst stedsnavn per post, så
+/// det er 133 sjanser per rad for at <c>Locality</c>, <c>LocationId</c> eller lat/lon er
+/// ulike på postene som deler nøkkelen. Det er nettopp avgjørelsen
+/// <c>ImportBatch.Foretrekkes</c> tar, og ingen annen node i settet presser den like
+/// hardt. Noden har 0 rader i <c>_ScrubTargets</c> — ingen funn av de 27 sensitive
+/// artene — så den krever ingen skrubbing.
 ///
 /// EGET GJERDE: markørtabellen <c>__Gullsett</c>. Gullbasen skal med vilje <i>ikke</i>
 /// ha <c>__ImportWriteTest</c> — da kan ingen rundturstest tømme den, og denne testen
@@ -43,11 +52,17 @@ namespace Artskart3.Tests.Integration.Tests;
 /// <c>ProsessEngineHistory</c>. Registeret fylles ellers av speilingen fra Artskart 2
 /// (plan 4.9.2, åpent spørsmål 2e).
 ///
-/// NODE 39 GIR ET KJENT AVVIK. Artskart 2 maskerte 742 poster der, og maskeringen er
-/// fase 8, som ikke finnes — så Artskart 3 skriver dem umaskert. Det er målt og
-/// navngitt i paritetsrapporten, ikke en overraskelse, og cache-kopien er skrubbet, så
-/// ingen ekte koordinat lekker. Vil man måle uten den støyen, er lite uten node 39
-/// (<c>43,135,194</c>) settet som gir 0 avvik på maskering.
+/// NODE 39 OG 59 HAR DE SENSITIVE FUNNENE, 750 til sammen. Begge løsningene maskerer dem
+/// nå (fase 8 er portert), så maskeringsmålene i riggen skal gi 0 — se områdene
+/// <c>Maskering</c>, <c>Maskering felt</c>, <c>Maskering detaljer</c>,
+/// <c>Maskering medier</c> og <c>SensitiveObservationData</c> i
+/// <c>04-SammenlignGullsett.sql</c>. Cache-kopien er dessuten skrubbet, så det er falske
+/// koordinater som maskeres — riktig mekanisme, feil sted, som er hele poenget med
+/// riggen.
+///
+/// LITE-SETTET ER FIRE NODER: <c>135,194,43,39</c>, 161 586 cacheposter. Begge sider er
+/// bygget med alle fire — A2 85 413 observasjoner, A3 85 411 — og node 39 bærer settets
+/// eneste maskeringsdekning: 742 maskerte poster, samme antall i begge.
 /// </summary>
 public class ImportGullsettTests
 {
@@ -190,19 +205,58 @@ public class ImportGullsettTests
         "ObservationTaxonHierarchy", "ObservationEntityIndex"
     ];
 
-    private static ServiceProvider Bygg(string cache, string gullbase, int[] noder)
+    /// <summary>
+    /// Sender loggen til testutskriften.
+    ///
+    /// UTEN DEN FORSVINNER ÅRSAKEN. <c>ImportActiveNodesAsync</c> fanger en feilende node,
+    /// logger den og går videre til neste — slik den skal i drift. Men uten en
+    /// loggmottaker i testen sto det bare at én node manglet i resultatlista, uten ett ord
+    /// om hvorfor. Det kostet en halv gullsettkjøring å finne ut.
+    /// </summary>
+    private sealed class TestutskriftLogger(ITestOutputHelper output, string kategori) : ILogger
+    {
+        public IDisposable? BeginScope<TState>(TState state) where TState : notnull => null;
+
+        public bool IsEnabled(LogLevel logLevel) => logLevel >= LogLevel.Warning;
+
+        public void Log<TState>(
+            LogLevel logLevel, EventId eventId, TState state, Exception? exception,
+            Func<TState, Exception?, string> formatter)
+        {
+            if (!IsEnabled(logLevel)) return;
+
+            output.WriteLine($"[{logLevel}] {kategori}: {formatter(state, exception)}");
+
+            if (exception is not null) output.WriteLine(exception.ToString());
+        }
+    }
+
+    private sealed class TestutskriftProvider(ITestOutputHelper output) : ILoggerProvider
+    {
+        public ILogger CreateLogger(string categoryName) =>
+            new TestutskriftLogger(output, categoryName);
+
+        public void Dispose()
+        {
+        }
+    }
+
+    private ServiceProvider Bygg(string cache, string gullbase, int[] noder)
     {
         var services = new ServiceCollection();
 
-        services.AddLogging(x => x.SetMinimumLevel(LogLevel.Warning));
+        services.AddLogging(x =>
+        {
+            x.SetMinimumLevel(LogLevel.Warning);
+            x.AddProvider(new TestutskriftProvider(_output));
+        });
 
         services.AddScoped<ImportService>();
         services.AddScoped<ImportJob>();
         services.AddSingleton(new ImportOptions
         {
             Nodes = noder,
-            BatchSize = 2500,
-            AllowImportWithoutMasking = true
+            BatchSize = 2500
         });
 
         services.AddDbContext<ArtskartDbContext>(options =>
@@ -230,7 +284,8 @@ public class ImportGullsettTests
     /// <summary>
     /// Teller radene i skrivetabellene.
     ///
-    /// <c>Observation</c> OG <c>Location</c> TELLES PER NODE. Begge har <c>NodeId</c>, og
+    /// <c>Observation</c> OG <c>Location</c> TELLES PER NODE, pluss node 0 for de maskerte
+    /// lokalitetene. Begge har <c>NodeId</c>, og
     /// uten filteret sammenligner testen hele basens antall mot bare denne kjøringens
     /// sum. Kjører man én node inn i en base som alt har de andre, feiler påstanden med
     /// nøyaktig de andre nodenes rader — en feil i målingen, ikke i importen.
@@ -252,7 +307,12 @@ public class ImportGullsettTests
             "ObservationTaxonHierarchy", "ObservationEntityIndex"
         ];
 
-        var nodeliste = string.Join(", ", noder);
+        // NODE 0 MÅ MED FOR Location. En maskert observasjon får en egen lokalitetsrad
+        // med NodeId = 0 — det er Artskart 2s verdi for sensitive lokaliteter, og node 0
+        // i Location-tabellen er nettopp disse radene. Uten den her teller påstanden
+        // under alle lokalitetene UNNTATT de maskerte, og avviker med nøyaktig antallet
+        // maskeringsruter settet traff. Målt på lite: 506.
+        var nodeliste = string.Join(", ", noder.Append(0).Distinct());
         var resultat = new Dictionary<string, int>();
 
         await using var connection = new SqlConnection(connectionString);

@@ -185,7 +185,7 @@ public class ImportNodeEndToEndTests
 
     /// <summary>
     /// Samme node, men gjennom <c>ImportJob</c> — altså med oppslaget i
-    /// <c>DataSource</c>, prosessmotor-Id-en og maskeringssperren.
+    /// <c>DataSource</c> og prosessmotor-Id-en.
     ///
     /// FORSKJELLEN FRA TESTEN OVER er hvem som bestemmer. Der settes nodens
     /// innstillinger i testen; her kommer de fra registeret, slik de gjør i drift.
@@ -241,58 +241,25 @@ public class ImportNodeEndToEndTests
                           + $"ObservationEntityIndex {skrevet["ObservationEntityIndex"]}");
     }
 
-    /// <summary>
-    /// Sperren skal stå i veien når den ikke er slått av med vilje — også når jobben
-    /// kalles herfra.
-    /// </summary>
-    [Fact]
-    public async Task Jobben_nekter_a_kjore_uten_at_maskeringssperren_er_slatt_av()
-    {
-        var cache = Environment.GetEnvironmentVariable("ARTSKART_CACHE_CONNECTION");
-        var skrivebase = Environment.GetEnvironmentVariable("ARTSKART_WRITE_TEST_CONNECTION");
-        var node = Environment.GetEnvironmentVariable("ARTSKART_IMPORT_NODE");
-
-        if (string.IsNullOrWhiteSpace(cache) || string.IsNullOrWhiteSpace(skrivebase)
-            || !int.TryParse(node, out var nodeId))
-        {
-            _output.WriteLine("Miljøvariablene er ikke satt - testen gjør ingenting.");
-            return;
-        }
-
-        await using var leverandør = Bygg(cache, skrivebase, nodeId, tillatUtenMaskering: false);
-        using var scope = leverandør.CreateScope();
-
-        var jobb = scope.ServiceProvider.GetRequiredService<ImportJob>();
-
-        var handling = async () =>
-            await jobb.ImportNodeAsync(nodeId, changedAfter: null, CancellationToken.None);
-
-        await handling.Should().ThrowAsync<InvalidOperationException>()
-            .WithMessage("*AllowImportWithoutMasking*");
-    }
-
     private static string Kort(string tekst) => tekst.Length <= 110 ? tekst : tekst[..110] + "...";
 
     private static ServiceProvider Bygg(
         string cache,
         string skrivebase,
-        int? nodeId = null,
-        bool tillatUtenMaskering = true)
+        int? nodeId = null)
     {
         var services = new ServiceCollection();
 
         services.AddLogging(x => x.SetMinimumLevel(LogLevel.Warning));
 
         // Jobben og tjenesten bak den. Innstillingene settes her i stedet for fra
-        // konfigurasjonsfilen, slik at testen bestemmer hvilken node som kjøres og om
-        // maskeringssperren er slått av.
+        // konfigurasjonsfilen, slik at testen bestemmer hvilken node som kjøres.
         services.AddScoped<ImportService>();
         services.AddScoped<ImportJob>();
         services.AddSingleton(new ImportOptions
         {
             Nodes = nodeId is null ? [] : [nodeId.Value],
-            BatchSize = 2500,
-            AllowImportWithoutMasking = tillatUtenMaskering
+            BatchSize = 2500
         });
 
         services.AddDbContext<ArtskartDbContext>(options =>

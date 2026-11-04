@@ -1,4 +1,3 @@
-using System.Text.Json;
 using Artskart3.Core.Application.Import.Models;
 
 namespace Artskart3.Core.Application.Import;
@@ -87,15 +86,11 @@ public class ImportRecordProcessor
         }
 
         // Først her er alle steg ferdige, og de dynamiske egenskapene kan skrives.
-        // Sorteringen på nøkkel er Artskart 2s, og den gjør JSON-en sammenlignbar
-        // mellom to kjøringer.
+        // Sortering og tegnrømming er Artskart 2s — se DynamicPropertyJson for hvorfor
+        // begge måtte matches.
         if (context.DynamicProperties.Count > 0)
         {
-            var sortert = context.DynamicProperties
-                .OrderBy(x => x.Key, StringComparer.Ordinal)
-                .ToDictionary(x => x.Key, x => x.Value);
-
-            observation.DynamicProperties = JsonSerializer.Serialize(sortert);
+            observation.DynamicProperties = DynamicPropertyJson.Serialiser(context.DynamicProperties);
         }
 
         return Build(ImportRecordStatus.Imported, observation, errors, warnings);

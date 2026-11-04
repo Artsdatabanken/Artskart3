@@ -35,18 +35,4 @@ public class ImportOptions
     /// </summary>
     public bool RecordUnrecognisedVariants { get; set; } = true;
 
-    /// <summary>
-    /// MASKERINGEN AV SENSITIVE ARTER FINNES IKKE ENNÅ (fase 8), og uten den skriver
-    /// importen eksakte koordinater for arter som skal maskeres. Planen gjør derfor
-    /// fase 8 til en sperre for produksjonssetting, og denne flaggen er den sperren:
-    /// uten den nekter importen å kjøre.
-    ///
-    /// SETT DEN BARE FOR TESTDATA. Den finnes for at node-for-node-verifisering mot en
-    /// testbase skal være mulig før fase 8 er ferdig, og skal fjernes sammen med
-    /// sperren når maskeringen er på plass.
-    ///
-    /// EN NODE MERKET <c>IsSensitive</c> KJØRER IKKE UANSETT. For den er hele
-    /// datasettet sensitivt, og flaggen hjelper ikke.
-    /// </summary>
-    public bool AllowImportWithoutMasking { get; set; }
 }

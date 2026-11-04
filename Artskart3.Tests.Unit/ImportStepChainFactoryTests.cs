@@ -1,5 +1,6 @@
 using Artskart3.Core.Application.Import;
 using Artskart3.Core.Application.Import.Steps;
+using Artskart3.Core.Application.Import.Sensitivity;
 using Artskart3.Core.Application.Import.Writing;
 using FluentAssertions;
 using Moq;
@@ -14,7 +15,9 @@ public class ImportStepChainFactoryTests
         Mock.Of<ITaxonNameResolver>(),
         Mock.Of<IGeographyService>(),
         Mock.Of<ICoordinateTransformer>(),
-        Mock.Of<ICategoryLookup>());
+        Mock.Of<ICategoryLookup>(),
+        Mock.Of<ISensitiveSpeciesRules>(),
+        Mock.Of<IMaskingGridService>());
 
     /// <summary>
     /// Rekkefølgen er Artskart 2s listerekkefølge, og den er tolkning: flere steg leser
@@ -34,6 +37,7 @@ public class ImportStepChainFactoryTests
             typeof(ImportGeometryStep),
             typeof(ImportSimplePropertiesStep),
             typeof(ImportMediaStep),
+            typeof(ImportSensitiveSpeciesStep),
             typeof(ImportStatusForRegionStep),
             typeof(ImportCheckValidDatesStep));
     }
@@ -82,6 +86,6 @@ public class ImportStepChainFactoryTests
 
         kjede.Steps.Count(x => x.StepType == ImportStepType.Pre).Should().Be(5);
         kjede.Steps.Count(x => x.StepType == ImportStepType.Parallel).Should().Be(2);
-        kjede.Steps.Count(x => x.StepType == ImportStepType.Post).Should().Be(3);
+        kjede.Steps.Count(x => x.StepType == ImportStepType.Post).Should().Be(4);
     }
 }
