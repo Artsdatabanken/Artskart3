@@ -9,6 +9,7 @@ using Microsoft.Data.SqlClient;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
+using AssessmentCategory = Artskart3.Core.Domain.Entities.Category;
 
 namespace Artskart3.Infrastructure.Services;
 
@@ -105,6 +106,7 @@ public sealed class PolygonLocationStore : IPolygonLocationStore
         public bool[] Innfoert = [];
         public int[] Funntype = [];
         public int[] Kategori = [];           // Ingen = null
+        private HashSet<int> _fremmedartskategorier = [];
         public int[] Institusjon = [];        // Ingen = null
         public int[] Taksongruppe = [];
         public int[] Datasett_ = [];          // Ingen = null
@@ -191,6 +193,8 @@ public sealed class PolygonLocationStore : IPolygonLocationStore
         var d = _gjeldende;
 
         if (d is null || AvSlaatt) return null;
+
+        if (filter.CategoryIds?.Any(_fremmedartskategorier.Contains) == true) return null;
 
         // Matrikkelenhetene og det egendefinerte området slås opp til lokasjoner av
         // kalleren. Uten lokasjonene kan filteret ikke evalueres her.
@@ -639,6 +643,12 @@ public sealed class PolygonLocationStore : IPolygonLocationStore
         var context = scope.ServiceProvider.GetRequiredService<IArtsKartDbContext>();
 
         var lokIndeks = await LastLokasjonerAsync(d, context, cancellationToken);
+        _fremmedartskategorier = (await context.Set<AssessmentCategory>().AsNoTracking()
+            .Where(category => !category.IsDeleted && category.CategoryType.Name == "Fremmedart")
+            .Select(category => category.Id)
+            .ToListAsync(cancellationToken)).ToHashSet();
+
+        var lokIndeks = await LastLokasjonerAsync(context, cancellationToken);
         _logger.LogInformation("PolygonLocationStore: {Antall} lokasjoner etter {Sek}s",
             d.LocId.Length, klokke.Elapsed.TotalSeconds.ToString("F1"));
 

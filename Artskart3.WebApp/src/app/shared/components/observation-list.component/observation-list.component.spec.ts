@@ -163,6 +163,48 @@ describe('Observation grouping', () => {
     ]);
     expect(status.children[0].categorySummary).toBeUndefined();
   });
+  it('groups by the alien category without discarding a simultaneous red-list category', () => {
+    const groups = tree(
+      [
+        record(1, {
+          categoryCode: 'EN',
+          categoryTypeId: 1,
+          alienSpeciesCategoryId: 7,
+          alienSpeciesCategoryCode: 'HI',
+        }),
+      ],
+      'alienSpecies',
+    );
+
+    expect(groups.map((group) => group.id)).toEqual(['alienSpecies/HI']);
+    expect(groups[0].children[0].badges.map((badge) => badge.code)).toEqual(
+      expect.arrayContaining(['EN', 'HI']),
+    );
+  });
+
+  it('handles scientific and unknown values without losing observations', () => {
+    const species = tree([record(1, { displayName: '', preferredPopularName: null, collector: null, dateTimeCollected: 'invalid' })])[0]
+      .children[0].children[0];
+    expect(species.scientific).toBe(true);
+    expect(species.label).toBe('Lichen');
+    expect(species.children[0].label).toBe('unknownDate: unknownCollector');
+    expect(tree([record(1, { categoryCode: 'unexpected' })], 'redList')[0].label).toBe('NE');
+  });
+
+  it.each(['taxonGroup', 'location', 'redList', 'alienSpecies'] as const)(
+    'uses the backend display name for species under every registration status in %s',
+    (mode) => {
+      const groups = tree(
+        [
+          record(1, { displayName: ' Selected name ', preferredPopularName: null }),
+          record(2, { displayName: 'Selected name', preferredPopularName: 'Other name', registrationType: ['NotRecovered'] }),
+          record(3, { displayName: 'Selected name', registrationType: ['Absent'] }),
+        ],
+        mode,
+      );
+      expect(groups[0].children.map((status) => status.children[0].label)).toEqual(['Selected name', 'Selected name', 'Selected name']);
+    },
+  );
 
   it.each([
     { preferredPopularName: ' Popular name ', scientificName: 'Scientific name', expected: 'Popular name', scientific: false },

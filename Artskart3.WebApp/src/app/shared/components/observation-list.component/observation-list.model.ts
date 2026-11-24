@@ -85,6 +85,16 @@ const noObservations: SpeciesObservationLookup = () => ({ items: [], next: { pag
 const distinctSorted = <T extends number | null>(values: readonly T[]): T[] =>
   [...new Set(values)].sort((a, b) => (a ?? -Infinity) - (b ?? -Infinity));
 
+function categoryFor(
+  observation: ObservationListInfoDto,
+  mode: ObservationGrouping,
+): { code: string | null; typeId: number | null } {
+  if (mode === 'alienSpecies' && observation.alienSpeciesCategoryCode) {
+    return { code: observation.alienSpeciesCategoryCode, typeId: CATEGORY_TYPES.alienSpecies };
+  }
+  return { code: observation.categoryCode ?? null, typeId: observation.categoryTypeId ?? null };
+}
+
 export function buildObservationTree(
   rows: readonly ObservationSummaryRowDto[],
   mode: ObservationGrouping,
@@ -101,6 +111,15 @@ export function buildObservationTree(
   const badges = (records: readonly ObservationSummaryRowDto[]): CategoryBadge[] =>
     [...new Set(records.map((o) => o.categoryCode).filter((code): code is string => !!code))]
       .sort((a, b) => categoryRank(b) - categoryRank(a) || collator.compare(a, b))
+  // const badges = (records: readonly ObservationListInfoDto[]): CategoryBadge[] =>
+  //   [
+  //     ...new Set(
+  //       records
+  //         .flatMap((o) => [o.categoryCode, o.alienSpeciesCategoryCode])
+  //         .filter((code): code is string => !!code),
+  //     ),
+  //   ]
+  //     .sort((a, b) => categoryRank(a) - categoryRank(b) || collator.compare(a, b))
       .map((code) => ({
         code,
         label: CATEGORY_ORDER.includes(code) ? categoryLabel(code) : `${t('unknownCategory')} (${code})`,
@@ -129,8 +148,10 @@ export function buildObservationTree(
   const topKey = (o: ObservationSummaryRowDto): string => {
     if (mode === 'taxonGroup') return String(o.taxonGroupId ?? 'unknown');
     if (mode === 'location') return String(o.locationId ?? 'unknown');
-    return o.categoryCode && !hasUnknownCategory(o) && o.categoryTypeId === CATEGORY_TYPES[mode]
-      ? o.categoryCode
+    const category = categoryFor(o, mode);
+    return category.code && category.typeId === CATEGORY_TYPES[mode] &&
+      CATEGORY_ORDER.includes(category.code)
+      ? category.code
       : mode === 'redList'
         ? 'NE'
         : 'NR';

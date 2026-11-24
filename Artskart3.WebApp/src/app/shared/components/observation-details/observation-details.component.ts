@@ -16,6 +16,7 @@ import { TranslateModule, TranslateService } from '@ngx-translate/core';
 import { tap } from 'rxjs';
 import { ObservationAnnotationChangeDto, ObservationDetailDto } from '@shared/types/api.types';
 import { ObservationService } from '@shared/services/observation/observation.service';
+import { ObservationAssessmentDto, ObservationDetailDto } from '@shared/types/api.types';
 import { LocaleDatePipe } from '@shared/pipes/locale-date.pipe';
 import { LoggingService } from '@shared/logging.service';
 import { ViewPreferencesService } from '@shared/services/view-preferences/view-preferences.service';
@@ -141,6 +142,19 @@ export class ObservationDetailsComponent {
     return this.detail()?.popularName || this.detail()?.scientificName || this.translate.instant('observationDetails.title');
   });
   readonly originalLinkKey = computed(() => originalLinkKey(this.detail()?.originalUrl ?? ''));
+  readonly displayedAssessments = computed<ObservationAssessmentDto[]>(() => {
+    const detail = this.detail();
+    if (detail?.assessments?.length) return detail.assessments;
+    if (detail?.categoryId == null || !detail.categoryCode || detail.categoryTypeId == null) return [];
+    return [
+      {
+        categoryId: detail.categoryId,
+        categoryCode: detail.categoryCode,
+        categoryTypeId: detail.categoryTypeId,
+        assessmentUrl: detail.assessmentUrl,
+      },
+    ];
+  });
   readonly sections = computed(() => {
     const d = this.detail();
     const language = this.language()?.lang ?? this.translate.getCurrentLang();

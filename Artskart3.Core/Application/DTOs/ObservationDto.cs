@@ -32,6 +32,8 @@ public record ObservationDto
 
     public string? Collector { get; set; }
 
+    public int? AlienSpeciesCategoryId { get; set; }
+
     public DateTime? DateTimeCollected { get; set; }
 
     public int? CoordinatePrecisionInMeters { get; set; }
