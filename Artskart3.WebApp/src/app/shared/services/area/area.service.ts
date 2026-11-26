@@ -1,9 +1,22 @@
 import { HttpClient } from '@angular/common/http';
 import { Injectable, inject, computed } from '@angular/core';
 import { toSignal } from '@angular/core/rxjs-interop';
-import { catchError, of, shareReplay } from 'rxjs';
-import { AreaResponseDto, AreaDto } from '../../types/api.types';
+import { Observable, catchError, map, of, shareReplay } from 'rxjs';
+import { AreaTypeId } from '@shared/models/area/area-marker.model';
+import { AreaResponseDto, AreaDto, AreaSearchResultDto } from '../../types/api.types';
 import { FilterStateService } from '../filter-state/filter-state.service';
+
+const MAX_RESTRICTED_AREA_SUGGESTIONS = 50;
+
+/** Same limit as SearchConstants.MaxHistoricalAreaFilterSize in the API. */
+export const MAX_HISTORICAL_AREAS = 20;
+
+export type RestrictedArea = AreaDto & { fid: string };
+
+interface SearchableRestrictedArea {
+  area: RestrictedArea;
+  lowerCaseName: string;
+}
 
 export interface CountyGroup {
   county: AreaDto;
@@ -56,6 +69,38 @@ export class AreaService {
     if (!response?.svalbardBjørnøyaAndJanMayen) return [];
     return (response.svalbardBjørnøyaAndJanMayen.areas ?? []).filter((a): a is AreaDto & { fid: string } => !!a.fid && !!a.isCurrent);
   });
+
+  readonly restrictedAreas = computed(() => currentRestrictedAreas(this.areaResponse()));
+
+  // Undefined when the area list couldn't be loaded.
+  private readonly searchableRestrictedAreas$: Observable<SearchableRestrictedArea[] | undefined> = this.areas$.pipe(
+    map((response) =>
+      response
+        ? currentRestrictedAreas(response).map((area) => ({ area, lowerCaseName: (area.name ?? '').toLocaleLowerCase('nb') }))
+        : undefined,
+    ),
+    shareReplay(1),
+  );
+
+  private readonly restrictedAreaNamesByFid = computed(() => new Map(this.restrictedAreas().map((a) => [a.fid, a.name ?? ''])));
+
+  restrictedAreaName(fid: string): string | undefined {
+    return this.restrictedAreaNamesByFid().get(fid) || undefined;
+  }
+
+  /**
+   * Protected areas with every word of the term in their name, those starting with the first
+   * word first. Searched in the area list, which already has all of them. Fails when the list
+   * couldn't be loaded, so the field doesn't claim there are no matches.
+   */
+  searchRestrictedAreas(term: string): Observable<RestrictedArea[]> {
+    return this.searchableRestrictedAreas$.pipe(
+      map((areas) => {
+        if (!areas) throw new Error('The area list could not be loaded');
+        return matchByWords(areas, term).slice(0, MAX_RESTRICTED_AREA_SUGGESTIONS);
+      }),
+    );
+  }
 
   readonly oceanAreaGroup = computed<CountyGroup | null>(() => {
     const response = this.areaResponse();
@@ -134,21 +179,24 @@ export class AreaService {
     return { countyIds: selectedCounties, municipalityIds: [...selectedMunicipalities] };
   }
 
-  readonly mainlandSelectionCount = computed(() => {
+  /**
+   * The selected mainland areas without implicit selections: a county when all its
+   * municipalities are selected, otherwise the selected municipalities.
+   */
+  readonly mainlandSelectionNames = computed((): string[] => {
     const selectedMunicipalities = this.filterState.selectedMunicipalityIds();
     const selectedCounties = this.filterState.selectedCountyIds();
     const groups = this.countyGroups();
     if (groups.length === 0) {
-      return selectedMunicipalities.length + selectedCounties.length;
+      return [...selectedMunicipalities, ...selectedCounties];
     }
-    let count = 0;
+    const names: string[] = [];
     for (const group of groups) {
-      const municipalityFids = group.municipalities.map((m) => m.fid!);
-      const selected = municipalityFids.filter((fid) => selectedMunicipalities.includes(fid)).length;
-      if (selected > 0) {
-        count += selected === municipalityFids.length ? 1 : selected;
+      const selected = group.municipalities.filter((m) => selectedMunicipalities.includes(m.fid!));
+      if (selected.length > 0) {
+        names.push(...(selected.length === group.municipalities.length ? [group.county] : selected).map(areaName));
       } else if (group.county.fid && selectedCounties.includes(group.county.fid)) {
-        count += 1;
+        names.push(areaName(group.county));
       }
     }
 
@@ -158,9 +206,9 @@ export class AreaService {
       ...groups.map((g) => g.county.fid),
       ...this.svalbardBjornoyaAndJanMayenAreas().map((a) => a.fid),
     ]);
-    count += selectedCounties.filter((fid) => !knownCounties.has(fid)).length;
-    count += this.unknownMunicipalityIds(selectedMunicipalities).length;
-    return count;
+    names.push(...selectedCounties.filter((fid) => !knownCounties.has(fid)));
+    names.push(...this.unknownMunicipalityIds(selectedMunicipalities));
+    return names;
   });
 
   /** Valgte kommuner som ikke hører til noe fylke i dagens inndeling, og derfor ikke vises i panelet. */
@@ -169,10 +217,72 @@ export class AreaService {
     return selectedMunicipalities.filter((fid) => !known.has(fid));
   }
 
-  readonly svalbardBjornoyaAndJanMayenSelectionCount = computed(() => {
-    const areas = this.svalbardBjornoyaAndJanMayenAreas();
-    if (areas.length === 0) return 0;
-    const fids = new Set(areas.map((a) => a.fid));
-    return this.filterState.selectedCountyIds().filter((fid) => fids.has(fid)).length;
+  /** Counties, municipalities and ocean areas by name or number, including historical ones. */
+  searchAreas(search: string): Observable<AreaSearchResultDto[]> {
+    return this.http.get<AreaSearchResultDto[]>(`${this.endpoint}/Search`, { params: { search } });
+  }
+
+  getArea(id: number): Observable<AreaSearchResultDto> {
+    return this.http.get<AreaSearchResultDto>(`${this.endpoint}/${id}`);
+  }
+
+  /**
+   * Adds an area picked in the area search. A current area is ticked in the list below the
+   * field, where a county means all its municipalities. A historical area isn't in the list,
+   * so it gets a filter chip of its own.
+   */
+  addSearchedArea(area: AreaSearchResultDto): void {
+    if (!area.isCurrent) {
+      this.filterState.addHistoricalArea(area);
+      return;
+    }
+    if (!area.fid) return;
+
+    switch (area.areaTypeId) {
+      case AreaTypeId.Municipality:
+        this.filterState.addMunicipality(area.fid);
+        break;
+      case AreaTypeId.OceanArea:
+        this.filterState.addOceanArea(area.fid);
+        break;
+      default: {
+        const selection = this.toSelection([area.fid]);
+        selection.municipalityIds.forEach((fid) => this.filterState.addMunicipality(fid));
+        selection.countyIds.forEach((fid) => this.filterState.addCounty(fid));
+      }
+    }
+  }
+
+  readonly svalbardBjornoyaAndJanMayenSelectionNames = computed(() => {
+    const selected = this.filterState.selectedCountyIds();
+    return this.svalbardBjornoyaAndJanMayenAreas()
+      .filter((a) => selected.includes(a.fid))
+      .map(areaName);
   });
+
+  /** Selected ocean areas by name, or by fid until the area list has loaded. */
+  readonly oceanAreaSelectionNames = computed(() => {
+    const names = new Map((this.oceanAreaGroup()?.municipalities ?? []).map((a) => [a.fid, areaName(a)]));
+    return this.filterState.selectedOceanAreaIds().map((fid) => names.get(fid) ?? fid);
+  });
+}
+
+function areaName(area: AreaDto): string {
+  return area.name || area.fid || '';
+}
+
+function currentRestrictedAreas(response: AreaResponseDto | undefined): RestrictedArea[] {
+  return (response?.restrictedAreas?.areas ?? []).filter((a): a is RestrictedArea => !!a.fid && !!a.isCurrent);
+}
+
+function matchByWords(areas: SearchableRestrictedArea[], term: string): RestrictedArea[] {
+  const words = term.toLocaleLowerCase('nb').split(/\s+/).filter(Boolean);
+  if (words.length === 0) return [];
+  const startsWith: RestrictedArea[] = [];
+  const contains: RestrictedArea[] = [];
+  for (const { area, lowerCaseName } of areas) {
+    if (!words.every((word) => lowerCaseName.includes(word))) continue;
+    (lowerCaseName.startsWith(words[0]) ? startsWith : contains).push(area);
+  }
+  return [...startsWith, ...contains];
 }

@@ -49,6 +49,8 @@ public class TaxonHierarchyServiceTests
             taxonDataType.GetProperty("ParentTaxonId")!.SetValue(data, parentId);
             taxonDataType.GetProperty("TaxonRankId")!.SetValue(data, rankId);
             taxonDataType.GetProperty("ExistsInCountry")!.SetValue(data, true);
+            taxonDataType.GetProperty("ValidScientificName")!.SetValue(data, $"Taxon {id}");
+            taxonDataType.GetProperty("PreferredPopularName")!.SetValue(data, $"takson {id}");
             taxons[id] = data;
             ranks[id] = rankId;
 
@@ -110,6 +112,17 @@ public class TaxonHierarchyServiceTests
         result.Should().ContainSingle();
         result[0].Id.Should().Be(999);
         result[0].ParentIds.Should().BeEmpty();
+        result[0].ValidScientificName.Should().BeNull();
+        result[0].PreferredPopularName.Should().BeNull();
+    }
+
+    [Fact]
+    public void GetAncestries_ReturnererNavnene()
+    {
+        var result = _sut.GetAncestries([4]);
+
+        result[0].ValidScientificName.Should().Be("Taxon 4");
+        result[0].PreferredPopularName.Should().Be("takson 4");
     }
 
     [Fact]
@@ -120,20 +133,6 @@ public class TaxonHierarchyServiceTests
         result.Should().HaveCount(2);
         result.Single(a => a.Id == 4).ParentIds.Should().Equal(1, 2, 3);
         result.Single(a => a.Id == 5).ParentIds.Should().Equal(1);
-    }
-
-    [Fact]
-    public void GetAncestries_InkludererSynligeBarnPerNivaIKjeden()
-    {
-        var result = _sut.GetAncestries([4]);
-
-        // Kjeden 1 -> 2 -> 3 -> 4: nivåer for 1, 2, 3 og 4 selv
-        var levels = result[0].Levels;
-        levels.Select(l => l.ParentId).Should().Equal(1, 2, 3, 4);
-        levels.Single(l => l.ParentId == 1).ChildIds.Should().BeEquivalentTo([2, 5]);
-        levels.Single(l => l.ParentId == 2).ChildIds.Should().Equal(3);
-        levels.Single(l => l.ParentId == 3).ChildIds.Should().Equal(4);
-        levels.Single(l => l.ParentId == 4).ChildIds.Should().BeEmpty();
     }
 
     [Fact]

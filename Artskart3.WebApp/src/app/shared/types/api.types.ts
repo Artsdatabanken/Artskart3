@@ -5,6 +5,8 @@ export type ObservationDetailDto = components['schemas']['ObservationDetailDto']
 export type ObservationMediaDto = components['schemas']['ObservationMediaDto'];
 export type ObservationPointDto = components['schemas']['ObservationPointDto'];
 export type PagedObservationResponse = components['schemas']['PagedObservationResponseDto'];
+export type ObservationImageDto = components['schemas']['ObservationImageDto'];
+export type PagedObservationImageResponse = components['schemas']['PagedObservationImageResponseDto'];
 export type CategoryTypeDto = components['schemas']['CategoryTypeDto'];
 export type CategoryDto = components['schemas']['CategoryDto'];
 export type AreaResponseDto = components['schemas']['AreaResponseDto'];
@@ -14,6 +16,8 @@ export type AreaTypeDto = components['schemas']['AreaTypeDto'];
 export type AreaDto = components['schemas']['AreaDto'];
 export type CoordinatePrecisionDto = components['schemas']['CoordinatePrecisionDto'];
 export type InstitutionDto = components['schemas']['InstitutionDto'];
+export type OrganizationDto = components['schemas']['OrganizationDto'];
+export type CatalogNumberMatchDto = components['schemas']['CatalogNumberMatchDto'];
 export type BehaviorDto = components['schemas']['BehaviorDto'];
 export type BasisOfRecordDto = components['schemas']['BasisOfRecordDto'];
 export type TaxonGroupDto = components['schemas']['TaxonGroupDto'];
@@ -21,12 +25,17 @@ export type CsvExportJobDto = components['schemas']['CsvExportJobDto'];
 export type StartExportRequestDto = components['schemas']['StartExportRequestDto'];
 export type ExportSummaryDto = components['schemas']['ExportSummaryDto'];
 export type ObservationSearchFilter = components['schemas']['ObservationSearchFilterDto'];
-export type NotificationModel = components['schemas']['NotificationModel'];
+export type HiddenObservationFilter = components['schemas']['HiddenObservationFilter'];
+export type NotificationModel = components['schemas']['NotificationDto'];
 export type ObservationListInfoDto = components['schemas']['ObservationListInfoDto'];
 export type LocationCountResult = components['schemas']['LocationCountDto'];
 export type SavedFilterDto = components['schemas']['SavedFilterDto'];
 export type CreateSavedFilterRequestDto = components['schemas']['CreateSavedFilterRequestDto'];
 export type MapExtentDto = components['schemas']['MapExtentDto'];
+export type CadastralUnitDto = components['schemas']['CadastralUnitDto'];
+export type AreaSearchResultDto = components['schemas']['AreaSearchResultDto'];
+export type MapLayerDto = components['schemas']['MapLayerDto'];
+export type CustomAreaLookupDto = components['schemas']['CustomAreaLookupDto'];
 
 export type SpeciesDto = components['schemas']['SpeciesDto'];
 export type VernacularNameDto = components['schemas']['VernacularNameDto'];
@@ -56,4 +65,3 @@ export interface TaxonTreeNodeDto {
 
 /** Foreldrekjeden for et taxon, fra rotnivå til nærmeste forelder. */
 export type TaxonAncestryDto = components['schemas']['TaxonAncestryDto'];
-export type TaxonAncestryLevelDto = components['schemas']['TaxonAncestryLevelDto'];

@@ -1,10 +1,13 @@
 using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
+using Artskart3.Core.Application.Services.Interfaces;
+using Artskart3.Core.Constants;
 using Artskart3.Core.Domain.Entities;
 using Artskart3.Infrastructure.Data;
 using Artskart3.Tests.Integration.Fixtures;
 using FluentAssertions;
+using Microsoft.AspNetCore.TestHost;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 
@@ -56,6 +59,19 @@ public class LookupEndpointTests : IAsyncLifetime
     }
 
     // -----------------------------------------------------------------------
+    // GET /api/Lookup/CadastralUnit
+    // -----------------------------------------------------------------------
+
+    [Fact]
+    public async Task GetCadastralUnit_WithInvalidFormat_Returns400()
+    {
+        // Et ukjent navn på rate limit-policyen ville gitt 500 her.
+        var response = await _client.GetAsync("/api/Lookup/CadastralUnit?id=abc");
+
+        response.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+    }
+
+    // -----------------------------------------------------------------------
     // GET /api/Lookup/BasisOfRecords
     // -----------------------------------------------------------------------
 
@@ -70,6 +86,41 @@ public class LookupEndpointTests : IAsyncLifetime
         doc.RootElement.ValueKind.Should().Be(JsonValueKind.Array);
     }
 
+    [Fact]
+    public async Task GetBasisOfRecords_OmitsTypesWithoutObservations()
+    {
+        int[] ids = [930101, 930102, 930103];
+        using (var scope = _factory.Services.CreateScope())
+        {
+            var context = scope.ServiceProvider.GetRequiredService<ArtskartDbContext>();
+            context.Set<BasisOfRecord>().AddRange(
+                new BasisOfRecord { Id = ids[0], Name = "TestMedFunn", Variants = "TestMedFunn", ObservationCount = 5 },
+                new BasisOfRecord { Id = ids[1], Name = "TestNullFunn", Variants = "TestNullFunn", ObservationCount = null },
+                new BasisOfRecord { Id = ids[2], Name = "TestNullteFunn", Variants = "TestNullteFunn", ObservationCount = 0 });
+            await context.SaveChangesAsync();
+        }
+
+        try
+        {
+            var response = await _client.GetAsync("/api/Lookup/BasisOfRecords");
+
+            response.StatusCode.Should().Be(HttpStatusCode.OK);
+            var returnedIds = (await response.Content.ReadFromJsonAsync<JsonElement>())
+                .EnumerateArray().Select(e => e.GetProperty("id").GetInt32()).ToList();
+            returnedIds.Should().Contain(ids[0]);
+            returnedIds.Should().NotContain([ids[1], ids[2]]);
+        }
+        finally
+        {
+            using var scope = _factory.Services.CreateScope();
+            var context = scope.ServiceProvider.GetRequiredService<ArtskartDbContext>();
+            await context.Set<BasisOfRecord>().Where(b => ids.Contains(b.Id)).ExecuteDeleteAsync();
+        }
+    }
+    // -----------------------------------------------------------------------
+
+    // -----------------------------------------------------------------------
+    // GET /api/Lookup/Behaviors
     // -----------------------------------------------------------------------
     // GET /api/Lookup/Behaviors
     // -----------------------------------------------------------------------
@@ -390,6 +441,96 @@ public class LookupEndpointTests : IAsyncLifetime
     }
 
     // -----------------------------------------------------------------------
+    // GET /api/Lookup/CadastralUnit
+    // -----------------------------------------------------------------------
+
+    [Fact]
+    public async Task GetCadastralUnit_WithIncompleteNumber_Returns400()
+    {
+        var response = await _client.GetAsync("/api/Lookup/CadastralUnit?id=1101-1");
+
+        response.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+    }
+
+    /// <summary>
+    /// Kartverket byttes ut med en stub, så testen sjekker ruting, normalisering og
+    /// JSON-formen uten å være avhengig av nettverket.
+    /// </summary>
+    [Fact]
+    public async Task GetCadastralUnit_WithKnownNumber_ReturnsNormalizedIdAndOutline()
+    {
+        using var factory = _factory.WithWebHostBuilder(builder => builder.ConfigureTestServices(services =>
+            services.AddSingleton<ICadastralUnitService>(new StubCadastralUnitService(new() { ["1101-1/2"] = [1] }))));
+        using var client = factory.CreateClient();
+        client.DefaultRequestHeaders.Add("X-CSRF", "1");
+
+        var response = await client.GetAsync("/api/Lookup/CadastralUnit?id=1101-01%2F2");
+
+        response.StatusCode.Should().Be(HttpStatusCode.OK);
+        var doc = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
+        doc.RootElement.GetProperty("id").GetString().Should().Be("1101-1/2");
+        doc.RootElement.GetProperty("wktPolygon").GetString().Should().StartWith("MULTIPOLYGON");
+    }
+
+    [Fact]
+    public async Task GetCadastralUnit_WithUnknownNumber_Returns404()
+    {
+        using var factory = _factory.WithWebHostBuilder(builder => builder.ConfigureTestServices(services =>
+            services.AddSingleton<ICadastralUnitService>(new StubCadastralUnitService())));
+        using var client = factory.CreateClient();
+        client.DefaultRequestHeaders.Add("X-CSRF", "1");
+
+        var response = await client.GetAsync("/api/Lookup/CadastralUnit?id=1101-99999%2F1");
+
+        response.StatusCode.Should().Be(HttpStatusCode.NotFound);
+    }
+
+    // -----------------------------------------------------------------------
+    // POST /api/Lookup/CustomArea
+    // -----------------------------------------------------------------------
+
+    [Fact]
+    public async Task LookupCustomArea_WithInvalidPolygon_Returns400()
+    {
+        var response = await _client.PostAsJsonAsync("/api/Lookup/CustomArea", new { wkt = "POLYGON ((0 0, 10 0, 0 0))" });
+
+        response.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+    }
+
+    /// <summary>
+    /// Den ekte tjenesten mot testdatabasen, så også oppsettet i DI blir prøvd.
+    /// </summary>
+    [Fact]
+    public async Task LookupCustomArea_WithSmallArea_CanBeUsed()
+    {
+        var response = await _client.PostAsJsonAsync(
+            "/api/Lookup/CustomArea", new { wkt = "POLYGON ((262000 6650000, 263000 6650000, 263000 6651000, 262000 6650000))" });
+
+        response.StatusCode.Should().Be(HttpStatusCode.OK);
+        var doc = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
+        doc.RootElement.GetProperty("tooManyLocations").GetBoolean().Should().BeFalse();
+        doc.RootElement.GetProperty("maxLocationCount").GetInt32().Should().Be(SearchConstants.MaxCustomAreaLocations);
+    }
+
+    [Fact]
+    public async Task LookupCustomArea_WithTooManyLocations_SaysSo()
+    {
+        const string wkt = "POLYGON ((0 0, 1000 0, 1000 1000, 0 0))";
+        using var factory = _factory.WithWebHostBuilder(builder => builder.ConfigureTestServices(services =>
+            services.AddSingleton<ICustomAreaService>(new StubCustomAreaService(new() { [wkt] = null }))));
+        using var client = factory.CreateClient();
+        client.DefaultRequestHeaders.Add("X-CSRF", "1");
+
+        var response = await client.PostAsJsonAsync("/api/Lookup/CustomArea", new { wkt });
+        var search = await client.PostAsJsonAsync("/api/Search/LocationCount", new { customAreaWkt = wkt });
+
+        response.StatusCode.Should().Be(HttpStatusCode.OK);
+        JsonDocument.Parse(await response.Content.ReadAsStringAsync()).RootElement
+            .GetProperty("tooManyLocations").GetBoolean().Should().BeTrue();
+        search.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+    }
+
+    // -----------------------------------------------------------------------
     // Omvendte oppslag for lagrede filtre
     // -----------------------------------------------------------------------
 
@@ -424,6 +565,107 @@ public class LookupEndpointTests : IAsyncLifetime
         response.StatusCode.Should().Be(HttpStatusCode.OK);
         var doc = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
         doc.RootElement.GetProperty("name").GetString().Should().Be("Testprosjekt for lagrede filter");
+    }
+
+    // -----------------------------------------------------------------------
+    // GET /api/Lookup/Areas/Search og /api/Lookup/Areas/{id}
+    // -----------------------------------------------------------------------
+
+    /// <summary>
+    /// Et historisk område uten lokasjoner i HistoricalAreaLocation ville gitt et tomt
+    /// søk, så det skal ikke tilbys.
+    /// </summary>
+    [Fact]
+    public async Task SearchAreas_ReturnsHistoricalAreasOnlyWhenTheyHaveLocations()
+    {
+        var (linked, unlinked) = await SeedHistoricalAreasAsync("Arealsøk historisk");
+
+        try
+        {
+            var response = await _client.GetAsync("/api/Lookup/Areas/Search?search=Arealsøk%20historisk");
+
+            response.StatusCode.Should().Be(HttpStatusCode.OK);
+            var doc = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
+            var ids = doc.RootElement.EnumerateArray().Select(a => a.GetProperty("id").GetInt32()).ToList();
+            ids.Should().Contain(linked.Id).And.NotContain(unlinked.Id);
+
+            var area = doc.RootElement.EnumerateArray().Single(a => a.GetProperty("id").GetInt32() == linked.Id);
+            area.GetProperty("isCurrent").GetBoolean().Should().BeFalse();
+            area.GetProperty("endYear").GetInt32().Should().Be(2020);
+        }
+        finally
+        {
+            await RemoveAreasAsync(linked.Id, unlinked.Id);
+        }
+    }
+
+    [Fact]
+    public async Task SearchAreas_WithMaxCountOutOfRange_Returns400()
+    {
+        var response = await _client.GetAsync("/api/Lookup/Areas/Search?search=oslo&maxCount=0");
+
+        response.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+    }
+
+    [Fact]
+    public async Task GetAreaById_WithHistoricalArea_ReturnsIt()
+    {
+        var (linked, unlinked) = await SeedHistoricalAreasAsync("Arealoppslag historisk");
+
+        try
+        {
+            var response = await _client.GetAsync($"/api/Lookup/Areas/{unlinked.Id}");
+
+            response.StatusCode.Should().Be(HttpStatusCode.OK);
+            var doc = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
+            doc.RootElement.GetProperty("name").GetString().Should().Be(unlinked.Name);
+        }
+        finally
+        {
+            await RemoveAreasAsync(linked.Id, unlinked.Id);
+        }
+    }
+
+    [Fact]
+    public async Task GetAreaById_WithUnknownId_Returns404()
+    {
+        var response = await _client.GetAsync("/api/Lookup/Areas/2147483647");
+
+        response.StatusCode.Should().Be(HttpStatusCode.NotFound);
+    }
+
+    private async Task<(Area Linked, Area Unlinked)> SeedHistoricalAreasAsync(string name)
+    {
+        using var scope = _factory.Services.CreateScope();
+        var context = scope.ServiceProvider.GetRequiredService<ArtskartDbContext>();
+        var linked = HistoricalMunicipality($"{name} med lokasjoner");
+        var unlinked = HistoricalMunicipality($"{name} uten lokasjoner");
+        context.Set<Area>().AddRange(linked, unlinked);
+        await context.SaveChangesAsync();
+        context.Set<HistoricalAreaLocation>().Add(new HistoricalAreaLocation { AreaId = linked.Id, LocationId = 1 });
+        await context.SaveChangesAsync();
+        return (linked, unlinked);
+    }
+
+    private static Area HistoricalMunicipality(string name) => new()
+    {
+        DocumentId = Guid.NewGuid().ToString("N"),
+        Fid = "9902",
+        Name = name,
+        AreaTypeId = 1,
+        ParentFid = "99",
+        SyncDateTime = DateTime.UtcNow,
+        Bbox = "bbox",
+        TimeStamp = new DateTime(2019, 1, 29),
+        IsCurrent = false,
+    };
+
+    private async Task RemoveAreasAsync(params int[] areaIds)
+    {
+        using var scope = _factory.Services.CreateScope();
+        var context = scope.ServiceProvider.GetRequiredService<ArtskartDbContext>();
+        await context.Set<HistoricalAreaLocation>().Where(h => areaIds.Contains(h.AreaId)).ExecuteDeleteAsync();
+        await context.Set<Area>().Where(a => areaIds.Contains(a.Id)).ExecuteDeleteAsync();
     }
 
     [Fact]

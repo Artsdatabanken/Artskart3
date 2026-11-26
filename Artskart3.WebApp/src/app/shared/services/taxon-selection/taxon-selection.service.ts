@@ -6,6 +6,21 @@ import { TaxonTreeNodeDto } from '../../types/api.types';
 
 export type TaxonCheckboxState = 'checked' | 'indeterminate' | 'unchecked';
 
+export interface TaxonNames {
+  validScientificName?: string | null;
+  preferredPopularName?: string | null;
+}
+
+/** The most selected taxa that opening the taxon tree from the filter chip unfolds the tree down to. */
+export const MAX_REVEALED_TAXA = 20;
+
+/** The name as the taxon tree shows it, following its switch for scientific names. An empty name counts as missing. */
+export function taxonDisplayName(names: TaxonNames, showScientificNames: boolean): string | null | undefined {
+  return showScientificNames
+    ? names.validScientificName || names.preferredPopularName
+    : names.preferredPopularName || names.validScientificName;
+}
+
 /**
  * Avgjør checked/indeterminate-tilstand for avkrysningsboksene i taxon-treet.
  *
@@ -14,9 +29,12 @@ export type TaxonCheckboxState = 'checked' | 'indeterminate' | 'unchecked';
  * - En node er indeterminate om minst én etterkommer er valgt, uten at noden selv er checked.
  * - Avhaking av en arvet checked node materialiserer utvalget: den valgte forgjengeren
  *   erstattes med søsknene langs stien ned til noden.
- * - Når alle (kjente) barn av en forelder er valgt, kollapses utvalget tilbake til forelderens id.
+ * - En forelder blir aldri checked eller valgt bare fordi alle barna er valgt. Forelderen har
+ *   egne observasjoner (bestemt bare til forelderens nivå) som barna ikke dekker.
+ * - Uten underliggende taksa er hver node uavhengig: ingen arvet checked, og å velge en
+ *   forelder fjerner ikke valgte etterkommere.
  *
- * Treet mater inn forfedrekjeder og søskenlister for alt som rendres; det som ikke er
+ * Treet mater inn forfedrekjeder, søskenlister og navn for alt som rendres; det som ikke er
  * rendret (f.eks. taxa valgt via artsøk) hentes fra GET /api/Lookup/TaxonAncestry.
  */
 @Injectable({
@@ -31,6 +49,9 @@ export class TaxonSelectionService {
 
   /** parentTaxonId -> lastede barn-id-er. */
   private readonly childrenCache = signal<Map<number, number[]>>(new Map());
+
+  /** taxonId -> names, for every taxon loaded in the tree or looked up in TaxonAncestry. */
+  private readonly namesCache = signal<Map<number, TaxonNames>>(new Map());
 
   private pendingAncestryIds = new Set<number>();
   private ancestryFetchPromise: Promise<void> | null = null;
@@ -61,6 +82,23 @@ export class TaxonSelectionService {
     return result;
   });
 
+  /** The nodes to open to show the first MAX_REVEALED_TAXA selected taxa in the tree. */
+  readonly revealedAncestorIds = computed(() => {
+    const cache = this.ancestryCache();
+    return new Set(
+      this.filterState
+        .selectedTaxonIds()
+        .slice(0, MAX_REVEALED_TAXA)
+        .flatMap((id) => cache.get(id) ?? []),
+    );
+  });
+
+  /** Settles once the selected taxa's ancestries are known, looking up any that are missing or failed earlier. */
+  async ancestriesResolved(): Promise<void> {
+    this.resolveAncestries();
+    while (this.ancestryFetchPromise) await this.ancestryFetchPromise;
+  }
+
   /** Registrerer forfedrekjeden til en rendret node (fra treets egen sti). */
   registerAncestry(taxonId: number, ancestorIds: number[]): void {
     this.registerAncestries([[taxonId, ancestorIds]]);
@@ -77,9 +115,16 @@ export class TaxonSelectionService {
     this.ancestryCache.update((current) => new Map([...current, ...additions]));
   }
 
-  /** Registrerer barna til en forelder slik materialisering/kollaps kan bruke dem. */
+  /** Registrerer barna til en forelder slik materialisering kan bruke dem. */
   registerChildren(parentTaxonId: number | undefined, children: TaxonTreeNodeDto[]): void {
-    this.registerChildIds(parentTaxonId ?? 0, children.map((n) => n.id));
+    this.registerNames(children);
+    const parentId = parentTaxonId ?? 0;
+    if (this.childrenCache().has(parentId)) return;
+    this.childrenCache.update((cache) => {
+      const next = new Map(cache);
+      next.set(parentId, children.map((n) => n.id));
+      return next;
+    });
   }
 
   /** Registrerer et lastet tre-nivå: barna til forelder og forfedrekjeden til hvert barn. */
@@ -88,14 +133,22 @@ export class TaxonSelectionService {
     this.registerAncestries(children.map((node) => [node.id, ancestorIds] as const));
   }
 
-  /** Som registerChildren, men med kjente id-er (f.eks. fra TaxonAncestry-nivåer). */
-  private registerChildIds(parentId: number, childIds: number[]): void {
-    if (this.childrenCache().has(parentId)) return;
-    this.childrenCache.update((cache) => {
-      const next = new Map(cache);
-      next.set(parentId, childIds);
+  private registerNames(taxa: readonly (TaxonNames & { id?: number })[]): void {
+    const cache = this.namesCache();
+    const additions = taxa.filter((taxon) => taxon.id != null && !cache.has(taxon.id));
+    if (additions.length === 0) return;
+    this.namesCache.update((current) => {
+      const next = new Map(current);
+      for (const { id, validScientificName, preferredPopularName } of additions) {
+        next.set(id!, { validScientificName, preferredPopularName });
+      }
       return next;
     });
+  }
+
+  /** Undefined until the taxon has been loaded in the tree or looked up. */
+  names(taxonId: number): TaxonNames | undefined {
+    return this.namesCache().get(taxonId);
   }
 
   isSelected(id: number): boolean {
@@ -111,26 +164,20 @@ export class TaxonSelectionService {
   }
 
   checkboxState(nodeId: number, ancestorIds: number[]): TaxonCheckboxState {
-    if (this.isSelected(nodeId) || this.isInheritedSelected(ancestorIds)) return 'checked';
-    if (this.isIndeterminate(nodeId)) {
-      return this.isFullyCovered(nodeId) ? 'checked' : 'indeterminate';
-    }
+    if (this.isSelected(nodeId)) return 'checked';
+    if (this.filterState.includeDescendantTaxa() && this.isInheritedSelected(ancestorIds)) return 'checked';
+    if (this.isIndeterminate(nodeId)) return 'indeterminate';
     return 'unchecked';
   }
 
-  /** Sann om alle (laste­de) barn av noden er fullt dekket av utvalget, rekursivt. */
-  private isFullyCovered(id: number): boolean {
-    return this.isCoveredBy(id, this.selectedIds());
-  }
-
-  /** Sjekker inn en node: legger den til, fjerner overflødige etterkommere, kollapser oppover. */
-  select(taxonId: number, ancestorIds: number[]): void {
-    const knownDescendants = this.knownDescendantsOf(taxonId);
+  /** Sjekker inn en node: legger den til og fjerner overflødige etterkommere. */
+  select(taxonId: number): void {
+    const knownDescendants = this.filterState.includeDescendantTaxa() ? this.knownDescendantsOf(taxonId) : new Set<number>();
     const ids = this.filterState
       .selectedTaxonIds()
       .filter((id) => !knownDescendants.has(id) && id !== taxonId);
     ids.push(taxonId);
-    this.filterState.setTaxons(this.normaliseUpwards(ids, ancestorIds));
+    this.filterState.setTaxons(ids);
   }
 
   /**
@@ -141,9 +188,7 @@ export class TaxonSelectionService {
     const selected = this.selectedIds();
 
     if (selected.has(taxonId)) {
-      this.filterState.setTaxons(
-        this.normaliseUpwards(this.filterState.selectedTaxonIds().filter((id) => id !== taxonId), ancestorIds),
-      );
+      this.filterState.setTaxons(this.filterState.selectedTaxonIds().filter((id) => id !== taxonId));
       return;
     }
 
@@ -155,17 +200,7 @@ export class TaxonSelectionService {
         break;
       }
     }
-    if (ancestorIndex < 0) {
-      // Noden er verken valgt eller arvet — men kan være checked via full barne­dekning.
-      // Avhaking fjerner da alle kjente valgte etterkommere.
-      if (this.isFullyCovered(taxonId)) {
-        const descendants = this.knownDescendantsOf(taxonId);
-        this.filterState.setTaxons(
-          this.filterState.selectedTaxonIds().filter((id) => !descendants.has(id)),
-        );
-      }
-      return;
-    }
+    if (ancestorIndex < 0) return;
 
     const selectedAncestor = ancestorIds[ancestorIndex];
     const path = [...ancestorIds.slice(ancestorIndex + 1), taxonId];
@@ -191,36 +226,7 @@ export class TaxonSelectionService {
       if (!ids.includes(id)) ids.push(id);
     }
 
-    this.filterState.setTaxons(this.normaliseUpwards(ids, ancestorIds));
-  }
-
-  /**
-   * Kollapser fullt dekkede forgjengere til forelderens id, fra nærmeste forelder og oppover.
-   * En forgjenger er dekket om alle dens (laste­de) barn er dekket, rekursivt — den øverste
-   * fullt dekkede noden ender dermed opp som filterets taxonId.
-   */
-  private normaliseUpwards(ids: number[], ancestorIds: number[]): number[] {
-    let result = [...ids];
-    for (let i = ancestorIds.length - 1; i >= 0; i--) {
-      const parentId = ancestorIds[i];
-      if (!this.isCoveredBy(parentId, new Set(result))) continue;
-      const descendants = this.knownDescendantsOf(parentId);
-      result = result.filter((id) => !descendants.has(id) && id !== parentId);
-      result.push(parentId);
-    }
-    return result;
-  }
-
-  /**
-   * Sann om noden er valgt eller alle dens (laste­de) barn er dekket, rekursivt.
-   * Noder med ulastede barn kan ikke verifiseres og regnes ikke som dekket.
-   */
-  private isCoveredBy(id: number, ids: ReadonlySet<number>, visited = new Set<number>()): boolean {
-    if (ids.has(id)) return true;
-    if (!visited.add(id)) return false; // syklusvakt
-    const children = this.childrenCache().get(id);
-    if (!children || children.length === 0) return false;
-    return children.every((childId) => this.isCoveredBy(childId, ids, visited));
+    this.filterState.setTaxons(ids);
   }
 
   /** Alle kjente etterkommere av taxonId, basert på hva som er registrert fra treet. */
@@ -266,6 +272,7 @@ export class TaxonSelectionService {
     this.ancestryFetchPromise = lastValueFrom(this.taxonTreeService.getAncestry(batch))
       .then((ancestries) => {
         succeeded = true;
+        this.registerNames(ancestries);
         // Id-er som ikke er i svaret (f.eks. ukjente hos backend) markeres som
         // kjente med tom kjede — ellers ville de hentes på nytt i evig løkke
         const entries = new Map<number, number[]>();
@@ -276,14 +283,6 @@ export class TaxonSelectionService {
           if (!entries.has(id)) entries.set(id, []);
         }
         this.ancestryCache.update((cache) => new Map([...cache, ...entries]));
-        // Registrer kjente barn per nivå slik full dekning kan avgjøres uten
-        // at treet er ekspandert ned til nivået
-        for (const ancestry of ancestries) {
-          for (const level of ancestry.levels ?? []) {
-            if (level.parentId == null) continue;
-            this.registerChildIds(level.parentId, level.childIds ?? []);
-          }
-        }
       })
       .catch(() => {
         // Lar batchen gå ut av pending slik at neste utvalgsendring kan prøve på nytt.

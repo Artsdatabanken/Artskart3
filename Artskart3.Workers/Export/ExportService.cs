@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Runtime.CompilerServices;
 using System.Text;
 using System.Text.Json;
@@ -5,9 +6,11 @@ using Artskart3.Core.Application.DTOs;
 using Artskart3.Core.Application.Persistence;
 using Artskart3.Core.Application.Services;
 using Artskart3.Core.Application.Services.Interfaces;
+using Artskart3.Core.Application.Validation;
 using Artskart3.Core.Domain.Entities;
 using Artskart3.Core.Domain.Enums;
 using Artskart3.Infrastructure.Persistence.QueryBuilders;
+using Artskart3.Infrastructure.Services;
 using Artskart3.Workers.Configuration;
 using MiniExcelLibs;
 using Microsoft.EntityFrameworkCore;
@@ -33,6 +36,8 @@ public class ExportService
     private readonly CsvExportOptions _options;
     private readonly ILogger<ExportService> _logger;
     private readonly ITaxonHierarchyService _taxonHierarchy;
+    private readonly ICadastralUnitService _cadastralUnits;
+    private readonly ICustomAreaService _customAreas;
 
     public ExportService(
         IArtsKartDbContext context,
@@ -41,7 +46,9 @@ public class ExportService
         ExportColumnRegistry columnRegistry,
         IOptions<CsvExportOptions> options,
         ILogger<ExportService> logger,
-        ITaxonHierarchyService taxonHierarchy)
+        ITaxonHierarchyService taxonHierarchy,
+        ICadastralUnitService cadastralUnits,
+        ICustomAreaService customAreas)
     {
         _context = context;
         _blobStorage = blobStorage;
@@ -50,6 +57,8 @@ public class ExportService
         _options = options.Value;
         _logger = logger;
         _taxonHierarchy = taxonHierarchy;
+        _cadastralUnits = cadastralUnits;
+        _customAreas = customAreas;
     }
 
     public async Task ProcessJobAsync(CsvExportJob job, CancellationToken cancellationToken)
@@ -59,6 +68,25 @@ public class ExportService
         var columns = JsonSerializer.Deserialize<List<string>>(job.SelectedColumns) ?? [];
         var filter = JsonSerializer.Deserialize<ObservationSearchFilterDto>(job.FilterJson)
                      ?? new ObservationSearchFilterDto();
+
+        // Filteret valideres her OGSÅ, selv om ExportController validerer før jobben
+        // legges inn. Jobben er lagret JSON, og den kan være lagret før reglene ble
+        // strengere — eller av et lagret filter laget da. ObservationQueryBuilder
+        // smalner RegistrationStatusId til byte med en unchecked cast, så 258 ville
+        // blitt 2 og CSV-en inneholdt «ikke påvist» uten at noen hadde bedt om det.
+        // Bedre en jobb som feiler med en begrunnelse enn en fil med feil innhold.
+        if (ObservationFilterValidator.GetError(filter) is { } filterError)
+        {
+            _logger.LogWarning(
+                "Eksportjobb {JobId} har et ugyldig filter og kjøres ikke: {Feil}", job.Id, filterError);
+            throw new InvalidOperationException($"Ugyldig filter: {filterError}");
+        }
+
+        if (await ObservationFilterValidator.GetCustomAreaSizeErrorAsync(filter, _customAreas, cancellationToken) is { } sizeError)
+        {
+            _logger.LogWarning("Eksportjobb {JobId} har et for stort egendefinert område: {Feil}", job.Id, sizeError);
+            throw new InvalidOperationException($"Ugyldig filter: {sizeError}");
+        }
 
         var validColumns = _columnRegistry.GetValidColumnNames();
         columns = columns.Where(c => validColumns.Contains(c)).ToList();
@@ -81,7 +109,12 @@ public class ExportService
                 .ToDictionaryAsync(o => o.Id, o => o.Code, cancellationToken);
         }
 
-        var query = BuildQuery(filter, needsDetail);
+        var storedListIds = new List<int>();
+        var query = await BuildQueryAsync(filter, needsDetail, storedListIds, cancellationToken);
+        // Hver batch leser de lagrede lokasjonslistene på nytt, og en lang eksport kan vare
+        // lenger enn ryddingen lar ubrukte lister ligge. Merkes ved start og jevnlig underveis.
+        await LocationListStore.MarkUsedAsync(_context, storedListIds, cancellationToken);
+        var listsMarkedUsed = Stopwatch.StartNew();
 
         // Tell totalt antall rader og lagre på jobben med én gang
         var totalRows = await query.CountAsync(cancellationToken);
@@ -146,6 +179,12 @@ public class ExportService
                         {
                             cancelledByUser = true;
                             yield break;
+                        }
+
+                        if (listsMarkedUsed.Elapsed >= ListKeepAliveInterval)
+                        {
+                            await LocationListStore.MarkUsedAsync(_context, storedListIds, ct);
+                            listsMarkedUsed.Restart();
                         }
 
                         // Hent neste batch med keyset-paginering
@@ -317,7 +356,11 @@ public class ExportService
         };
     }
 
-    private IQueryable<Observation> BuildQuery(ObservationSearchFilterDto? filter, bool includeDetail)
+    // Godt innenfor de to timene ryddingen lar en ubrukt liste ligge.
+    private static readonly TimeSpan ListKeepAliveInterval = TimeSpan.FromMinutes(10);
+
+    private async Task<IQueryable<Observation>> BuildQueryAsync(
+        ObservationSearchFilterDto? filter, bool includeDetail, ICollection<int> storedListIds, CancellationToken cancellationToken)
     {
         var query = _context.Set<Observation>().AsNoTracking();
 
@@ -328,7 +371,8 @@ public class ExportService
 
         if (filter != null)
         {
-            query = ObservationQueryBuilder.ApplyFilters(_context, _taxonHierarchy, query, filter);
+            query = await ObservationQueryBuilder.ApplyFiltersAsync(
+                _context, _taxonHierarchy, _cadastralUnits, _customAreas, query, filter, storedListIds, cancellationToken);
         }
 
         return query;

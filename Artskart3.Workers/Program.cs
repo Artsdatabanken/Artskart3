@@ -5,13 +5,14 @@ using Hangfire.SqlServer;
 using Hangfire.Storage;
 using Microsoft.EntityFrameworkCore;
 using Artskart3.Infrastructure.Data;
+using Artskart3.Infrastructure.DependencyInjection;
+using Artskart3.Core.Application.Configuration;
 using Artskart3.Core.Application.Persistence;
 using Artskart3.Core.Application.Services.Interfaces;
 using Artskart3.Infrastructure.Services;
 using Artskart3.Workers.Export;
 using Artskart3.Workers.Import;
 using Artskart3.Workers.Configuration;
-using Artskart3.Infrastructure.DependencyInjection;
 using Artskart3.Core.Application.Import.Writing;
 using Artskart3.Infrastructure.Import.Writing;
 using Artskart3.Infrastructure.Maintenance;
@@ -170,6 +171,11 @@ builder.Services.AddSingleton<Artskart3.Core.Application.Services.ExportColumnRe
 builder.Services.AddSingleton<TaxonHierarchyService>();
 builder.Services.AddSingleton<ITaxonHierarchyService>(sp => sp.GetRequiredService<TaxonHierarchyService>());
 builder.Services.AddHostedService(sp => sp.GetRequiredService<TaxonHierarchyService>());
+
+// Matrikkelenheter og egendefinerte områder i filteret slås opp likt som i API-et.
+builder.Services.AddAreaLookupServices(
+    builder.Configuration.GetSection(KartverketEiendomOptions.SectionName).Get<KartverketEiendomOptions>() ?? new KartverketEiendomOptions(),
+    builder.Configuration.GetValue("CustomArea:StoreLocationLists", true));
 
 // Helsesjekk
 builder.Services.AddHealthChecks();

@@ -1,3 +1,4 @@
+using Artskart3.Core.Application.Configuration;
 using Artskart3.Core.Application.Import;
 using Artskart3.Core.Application.Import.Annotations;
 using Artskart3.Core.Application.Import.Sensitivity;
@@ -25,6 +26,7 @@ public static class ServiceCollectionExtensions
 {
     public static IServiceCollection AddRepositories(this IServiceCollection services)
     {
+        services.TryAddSingleton(TimeProvider.System);
         services.AddScoped<ISearchRepository, SearchRepository>();
         services.AddScoped<IObservationDetailsRepository, ObservationDetailsRepository>();
         services.AddScoped<INotificationsRepository, NotificationsRepository>();
@@ -52,9 +54,18 @@ public static class ServiceCollectionExtensions
         services.AddScoped<ILookupService, LookupService>();
         services.AddScoped<IMapLayerService, MapLayerService>();
         services.AddScoped<IExportService, ExportService>();
+        services.AddSingleton<IAnonymousUserTokenService, AnonymousUserTokenService>();
         services.AddScoped<ISavedFilterService, SavedFilterService>();
         services.AddSingleton<ExportColumnRegistry>();
         services.AddScoped<IBlobStorageService, BlobStorageService>();
+        services.AddScoped<IAreaCountCacheService, AreaCountCacheService>();
+        services.AddScoped<ILocationCountCacheService, LocationCountCacheService>();
+
+        // Polygondatasettet i minnet. Singleton fordi det er ~360 MB som skal
+        // bygges én gang, og en egen bakgrunnstjeneste bygger det uten å holde
+        // igjen oppstarten.
+        services.AddSingleton<IPolygonLocationStore, PolygonLocationStore>();
+        services.AddHostedService<PolygonLocationStoreBuilder>();
         // Add other application services here
         return services;
     }
@@ -82,6 +93,25 @@ public static class ServiceCollectionExtensions
 
         services.AddScoped<ICacheRecordReader, CacheRecordReader>();
 
+        return services;
+    }
+
+    /// <summary>
+    /// Brukes av både API-et og workeren, fordi CSV-eksporten også må kunne filtrere på
+    /// matrikkelenhet og egendefinert område. storeLocationLists er CustomArea:StoreLocationLists,
+    /// se <see cref="LocationListStore.Enabled"/>.
+    /// </summary>
+    public static IServiceCollection AddAreaLookupServices(
+        this IServiceCollection services, KartverketEiendomOptions options, bool storeLocationLists)
+    {
+        LocationListStore.Enabled = storeLocationLists;
+        services.AddMemoryCache();
+        services.AddHttpClient<ICadastralUnitService, CadastralUnitService>(client =>
+        {
+            client.BaseAddress = new Uri(options.BaseUrl);
+            client.Timeout = TimeSpan.FromSeconds(options.TimeoutSeconds);
+        });
+        services.AddScoped<ICustomAreaService, CustomAreaService>();
         return services;
     }
 
@@ -185,4 +215,11 @@ public static class ServiceCollectionExtensions
 
         return services;
     }
+
+    /// <summary>
+    /// Bare i API-et, se <see cref="LocationsWithoutAreasWarmup"/>. Workeren kjører eksporter,
+    /// der noen sekunder ekstra på første egendefinerte område ikke merkes.
+    /// </summary>
+    public static IServiceCollection AddCustomAreaWarmup(this IServiceCollection services) =>
+        services.AddHostedService<LocationsWithoutAreasWarmup>();
 }

@@ -6,7 +6,7 @@ import { Subject } from 'rxjs';
 import { takeUntil } from 'rxjs/operators';
 import { LanguageService, SupportedLanguage } from '../../services/languages/language.service';
 import { AuthService } from '../../services/auth/auth.service';
-import { environment } from '../../../../environments/environment';
+import { RUNTIME_ENVIRONMENT } from '../../runtime-environment';
 
 export interface MenuItem {
   label: string;
@@ -14,9 +14,9 @@ export interface MenuItem {
   ariaLabel?: string;
 }
 
-interface CookieInformationWindow {
-  CookieInformation?: {
-    renew(): void;
+interface CookieConsentWindow {
+  CookieConsent?: {
+    renew?(): void;
   };
 }
 
@@ -30,7 +30,7 @@ interface CookieInformationWindow {
 export class HeaderComponent implements OnInit, OnDestroy {
   readonly projectName = input('Artskart');
   readonly menuItems = input<MenuItem[]>([]);
-  readonly environmentName = environment.environmentName;
+  readonly environmentName = inject(RUNTIME_ENVIRONMENT).environmentName;
 
   isMenuOpen = false;
   isLanguageMenuOpen = false;
@@ -46,7 +46,7 @@ export class HeaderComponent implements OnInit, OnDestroy {
   private destroy$ = new Subject<void>();
 
   private readonly languageService = inject(LanguageService);
-  private readonly cookieWindow = inject(DOCUMENT).defaultView as (Window & CookieInformationWindow) | null;
+  private readonly cookieWindow = inject(DOCUMENT).defaultView as (Window & CookieConsentWindow) | null;
   readonly authService = inject(AuthService);
 
   ngOnInit(): void {
@@ -84,7 +84,7 @@ export class HeaderComponent implements OnInit, OnDestroy {
   }
 
   openCookieSettings(): void {
-    this.cookieWindow?.CookieInformation?.renew();
+    this.cookieWindow?.CookieConsent?.renew?.();
     this.onMenuItemClick();
   }
 

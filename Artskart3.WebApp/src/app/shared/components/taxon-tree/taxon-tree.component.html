@@ -2,7 +2,7 @@
   @let state = checkboxState(node.id);
   @if (node.hasChildren) {
     <adb-accordion>
-      <adb-accordion-item (toggle)="onNodeToggle(node.id)">
+      <adb-accordion-item [open]="openNodeIds().has(node.id)" (toggle)="onNodeToggle(node.id, $event)">
         <adb-checkbox
           slot="heading"
           [attr.checked]="state === 'checked' ? '' : null"
@@ -10,13 +10,18 @@
           (click)="$event.stopPropagation()"
           (change)="onTaxonToggle(node.id)"
         >
-          <span [innerHTML]="node.preferredPopularName ?? node.validScientificName"></span>
+          <span [innerHTML]="displayName(node)"></span>
           @if (node.cumulativeObservationCount !== null && node.cumulativeObservationCount !== undefined) {
-            <span slot="counter">{{ node.cumulativeObservationCount | formatNumber }}</span>
+            <span slot="counter">{{ node.cumulativeObservationCount | formatNumber: translate.currentLang }}</span>
           }
         </adb-checkbox>
         @if (isNodeExpanded(node.id)) {
-          <app-taxon-tree [parentTaxonId]="node.id" [ancestorIds]="childAncestorIds(node.id)" />
+          <app-taxon-tree
+            [parentTaxonId]="node.id"
+            [ancestorIds]="childAncestorIds(node.id)"
+            [showScientificNames]="showScientificNames()"
+            [revealSelection]="childRevealSelection(node.id)"
+          />
         }
       </adb-accordion-item>
     </adb-accordion>
@@ -27,9 +32,9 @@
         [attr.indeterminate]="state === 'indeterminate' ? '' : null"
         (change)="onTaxonToggle(node.id)"
       >
-        <span [innerHTML]="node.preferredPopularName ?? node.validScientificName"></span>
+        <span [innerHTML]="displayName(node)"></span>
         @if (node.cumulativeObservationCount !== null && node.cumulativeObservationCount !== undefined) {
-          <span slot="counter">{{ node.cumulativeObservationCount | formatNumber }}</span>
+          <span slot="counter">{{ node.cumulativeObservationCount | formatNumber: translate.currentLang }}</span>
         }
       </adb-checkbox>
     </div>

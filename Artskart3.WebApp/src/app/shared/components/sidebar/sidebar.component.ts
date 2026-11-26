@@ -1,39 +1,109 @@
-import {
-  Component,
-  CUSTOM_ELEMENTS_SCHEMA,
-  DestroyRef,
-  inject,
-  signal,
-  computed,
-  linkedSignal,
-  output,
-} from '@angular/core';
-import { rxResource, takeUntilDestroyed } from '@angular/core/rxjs-interop';
-import { Subject, of } from 'rxjs';
-import { catchError, debounceTime, distinctUntilChanged, switchMap } from 'rxjs/operators';
+import { Component, CUSTOM_ELEMENTS_SCHEMA, ElementRef, inject, signal, computed, linkedSignal, output } from '@angular/core';
+import { rxResource } from '@angular/core/rxjs-interop';
 import { TranslateModule, TranslateService } from '@ngx-translate/core';
-import { CategoryService } from '../../services/category/category.service';
-import { AreaService, CountyGroup } from '../../services/area/area.service';
+import { CategoryService, sortCategories } from '../../services/category/category.service';
+import { map } from 'rxjs';
+import { AreaService, CountyGroup, MAX_HISTORICAL_AREAS, RestrictedArea } from '../../services/area/area.service';
 import { InstitutionService } from '../../services/institution/institution.service';
-import { BehaviorService } from '../../services/behavior/behavior.service';
-import { BasisOfRecordService } from '../../services/basis-of-record/basis-of-record.service';
+import { BehaviorService, behaviorDisplayName } from '../../services/behavior/behavior.service';
+import { BasisOfRecordService, basisOfRecordDisplayName } from '../../services/basis-of-record/basis-of-record.service';
 import { TaxonGroupService } from '../../services/taxon-group/taxon-group.service';
-import { BehaviorDto, BasisOfRecordDto, CategoryTypeDto, InstitutionDto, TaxonGroupDto, CategoryDto } from '../../types/api.types';
+import { AreaSuggestion, withSuggestionDetails } from '../../services/area/area-label';
+import {
+  BehaviorDto,
+  BasisOfRecordDto,
+  CadastralUnitDto,
+  CategoryTypeDto,
+  InstitutionDto,
+  TaxonGroupDto,
+  OrganizationDto,
+  CatalogNumberMatchDto,
+  ObservationSearchFilter,
+} from '../../types/api.types';
 import { FormatNumberPipe } from '../../pipes/format-number.pipe';
-import { CATEGORY_ORDER } from '@shared/constants/category-order.const';
 import { REGISTRATION_STATUS_OPTIONS } from '@shared/constants/registration-status-options.const';
+import { MONTHS } from '@shared/constants/months.const';
 import { OrganizationService } from '../../services/organization/organization.service';
-import { FilterStateService, ImageFilterOption } from '../../services/filter-state/filter-state.service';
+import {
+  AnnotationFilterOption,
+  FilterStateService,
+  ImageFilterOption,
+  SensitiveFilterOption,
+} from '../../services/filter-state/filter-state.service';
 import { AuthService } from '../../services/auth/auth.service';
 import { SavedFilterService } from '../../services/saved-filter/saved-filter.service';
 import { SearchFilterService } from '../../services/search-filter/search-filter.service';
-import { FilterChipsComponent } from '../filter-chips/filter-chips.component';
+import { FilterChipsComponent, FilterSection } from '../filter-chips/filter-chips.component';
 import { SpeciesSearchComponent } from '../species-search/species-search.component';
 import { TaxonTreeComponent } from '../taxon-tree/taxon-tree.component';
+import { TaxonSelectionService } from '../../services/taxon-selection/taxon-selection.service';
 import { RiskCategoryBadgeComponent } from '../risk-category-badge/risk-category-badge.component';
-import type { components } from '../../types/api.generated';
+import { AutocompleteComponent } from '../autocomplete/autocomplete.component';
+import { AutocompleteOptionDirective, AutocompleteSearch } from '../autocomplete/autocomplete-option.directive';
+import { HighlightTextComponent } from '../highlight-text/highlight-text.component';
+import { CadastralUnitSearchComponent } from '../cadastral-unit-search/cadastral-unit-search.component';
+import { CustomAreaControlComponent } from '../custom-area-control/custom-area-control.component';
+import { MapViewService } from '../../services/map-view/map-view.service';
+import { LoggingService } from '../../logging.service';
 
-const MinProjectNameSearchLength = 1;
+// adb-radio-group can't select an empty value, so "Alle" (id null) needs a value of its own.
+const ALL_REGISTRATION_STATUSES = 'all';
+
+function toRegistrationStatusValue(id: number | null): string {
+  return id === null ? ALL_REGISTRATION_STATUSES : String(id);
+}
+
+const SHOW_SCIENTIFIC_NAMES_KEY = 'artskart.taxonTree.showScientificNames';
+
+// Every field must be listed, so a new filter field won't compile until it is decided which section's dot it lights.
+const FILTER_SECTION: Record<keyof ObservationSearchFilter, FilterSection | null> = {
+  pageNumber: null,
+  resultsPerPage: null,
+  isPaginated: null,
+  taxonGroupIds: 'taxonGroups',
+  taxonIds: 'taxonTree',
+  includeDescendantTaxa: 'taxonTree',
+  categoryIds: 'categories',
+  countyIds: 'areas',
+  municipalityIds: 'areas',
+  oceanAreaIds: 'areas',
+  restrictedAreaIds: 'areas',
+  cadastralUnitIds: 'areas',
+  historicalAreaIds: 'areas',
+  customAreaWkt: 'areas',
+  coordinatePrecision: 'coordinatePrecision',
+  period: 'period',
+  behaviorIds: 'behaviors',
+  basisOfRecordIds: 'basisOfRecords',
+  registrationStatusId: 'basisOfRecords',
+  organizationIds: 'institutions',
+  projectOrgIds: 'otherProperties',
+  datasetOrgIds: 'otherProperties',
+  observationIds: 'otherProperties',
+  withImages: 'otherProperties',
+  changedByAnnotation: 'otherProperties',
+  hiddenObservations: 'otherProperties',
+  sensitive: 'otherProperties',
+  // No control in the sidebar; only saved filters set these.
+  uncertainIdentification: null,
+  introduced: null,
+};
+
+type SelectAllState = 'none' | 'some' | 'all';
+
+// A Lit element: updateComplete settles once a property change has been rendered.
+type AccordionItemElement = HTMLElement & { open: boolean; updateComplete?: Promise<boolean> };
+
+function listIds(items: readonly { id?: number }[] | null | undefined): number[] {
+  return (items ?? []).flatMap((item) => (item.id == null ? [] : [item.id]));
+}
+
+function selectAllState(ids: readonly number[], selectedIds: readonly number[]): SelectAllState {
+  const selected = new Set(selectedIds);
+  const selectedCount = ids.filter((id) => selected.has(id)).length;
+  if (selectedCount === 0) return 'none';
+  return selectedCount === ids.length ? 'all' : 'some';
+}
 
 @Component({
   selector: 'app-sidebar',
@@ -44,6 +114,11 @@ const MinProjectNameSearchLength = 1;
     SpeciesSearchComponent,
     TaxonTreeComponent,
     RiskCategoryBadgeComponent,
+    AutocompleteComponent,
+    AutocompleteOptionDirective,
+    HighlightTextComponent,
+    CadastralUnitSearchComponent,
+    CustomAreaControlComponent,
   ],
   schemas: [CUSTOM_ELEMENTS_SCHEMA],
   templateUrl: './sidebar.component.html',
@@ -60,8 +135,11 @@ export class SidebarComponent {
   private readonly filterState = inject(FilterStateService);
   private readonly searchFilter = inject(SearchFilterService);
   private readonly savedFilterService = inject(SavedFilterService);
+  private readonly mapView = inject(MapViewService);
   protected readonly authService = inject(AuthService);
-  private readonly destroyRef = inject(DestroyRef);
+  private readonly logger = inject(LoggingService);
+  private readonly host = inject<ElementRef<HTMLElement>>(ElementRef);
+  private readonly taxonSelection = inject(TaxonSelectionService);
 
   readonly saveFilterRequested = output<void>();
 
@@ -70,98 +148,26 @@ export class SidebarComponent {
   );
   protected readonly translate = inject(TranslateService);
 
-  // Samling, prosjekt og katalognummer er typeahead-felt: brukeren skriver
-  // fritekst, velger et treff, og filteret får en ID. Fritekstsøket skjer i
-  // Lookup-endepunktene mot små tabeller eller en indeks — aldri i selve
-  // søkespørringen mot 61M observasjoner.
-  private readonly projectSearch$ = new Subject<string>();
-  readonly projectSuggestions = signal<components['schemas']['OrganizationDto'][]>([]);
-  readonly showProjectSuggestions = signal<boolean>(false);
-  readonly projectSearchTerm = signal('');
-  readonly projectSearchPending = signal<boolean>(false);
+  /**
+   * Sections whose filter differs from Artskart's defaults; each one gets a dot on its accordion heading.
+   * `observationFilter` leaves every field at its default `undefined`, so a defined field is a selection.
+   */
+  readonly sectionsWithSelection = computed(() => {
+    const filter = this.searchFilter.observationFilter();
+    return new Set(
+      (Object.keys(filter) as (keyof ObservationSearchFilter)[]).flatMap((key) => {
+        const section = FILTER_SECTION[key];
+        return section && filter[key] !== undefined ? [section] : [];
+      }),
+    );
+  });
 
-  private readonly datasetSearch$ = new Subject<string>();
-  readonly datasetSuggestions = signal<components['schemas']['OrganizationDto'][]>([]);
-  readonly showDatasetSuggestions = signal<boolean>(false);
-  readonly datasetSearchTerm = signal('');
-  readonly datasetSearchPending = signal<boolean>(false);
-
-  private readonly catalogNumberSearch$ = new Subject<string>();
-  readonly catalogNumberSuggestions = signal<components['schemas']['CatalogNumberMatchDto'][]>([]);
-  readonly showCatalogNumberSuggestions = signal<boolean>(false);
-
-  // MERK: her lå tre *Unresolved-computeds og tre *NoMatches-signaler som varslet
-  // «tekst skrevet, men ingen ID valgt». De ble fjernet sammen med teksten de drev.
-  //
-  // Tilstanden finnes fortsatt — filteret sender ID-er, ikke tekst, så et felt kan
-  // vise «Universitetsmuseet i Bergen» mens søket er helt ufiltrert. Det er bare
-  // ingenting som sier det til brukeren nå. Skal det varsles igjen, er regelen
-  // «navn satt og ID null» (og for katalognummer: tom ID-liste).
-
-  constructor() {
-    this.projectSearch$
-      .pipe(
-        debounceTime(300),
-        distinctUntilChanged(),
-        switchMap((term) => {
-          const trimmed = term.trim();
-          if (trimmed.length < MinProjectNameSearchLength) {
-            return of<components['schemas']['OrganizationDto'][]>([]);
-          }
-          return this.organizationService
-            .searchProjects(trimmed)
-            .pipe(catchError(() => of<components['schemas']['OrganizationDto'][]>([])));
-        }),
-        takeUntilDestroyed(this.destroyRef),
-      )
-      .subscribe((organizations) => {
-        this.projectSuggestions.set(organizations);
-        this.projectSearchPending.set(false);
-        this.showProjectSuggestions.set(this.projectSearchTerm().trim().length > 0);
-      });
-
-    this.datasetSearch$
-      .pipe(
-        debounceTime(300),
-        distinctUntilChanged(),
-        switchMap((term) => {
-          const trimmed = term.trim();
-          if (trimmed.length < MinProjectNameSearchLength) {
-            return of<components['schemas']['OrganizationDto'][]>([]);
-          }
-          return this.organizationService
-            .searchDatasets(trimmed)
-            .pipe(catchError(() => of<components['schemas']['OrganizationDto'][]>([])));
-        }),
-        takeUntilDestroyed(this.destroyRef),
-      )
-      .subscribe((organizations) => {
-        this.datasetSuggestions.set(organizations);
-        this.datasetSearchPending.set(false);
-        this.showDatasetSuggestions.set(this.datasetSearchTerm().trim().length > 0);
-      });
-
-    this.catalogNumberSearch$
-      .pipe(
-        debounceTime(300),
-        distinctUntilChanged(),
-        switchMap((term) => {
-          const trimmed = term.trim();
-          if (trimmed.length < MinProjectNameSearchLength) {
-            return of<components['schemas']['CatalogNumberMatchDto'][]>([]);
-          }
-          return this.organizationService
-            .searchCatalogNumbers(trimmed)
-            .pipe(catchError(() => of<components['schemas']['CatalogNumberMatchDto'][]>([])));
-        }),
-        takeUntilDestroyed(this.destroyRef),
-      )
-      .subscribe((matches) => {
-        this.catalogNumberSuggestions.set(matches);
-        this.showCatalogNumberSuggestions.set(matches.length > 0);
-      });
-  }
-  readonly registreringOptions = REGISTRATION_STATUS_OPTIONS;
+  readonly registreringOptions = REGISTRATION_STATUS_OPTIONS.map((option) => ({
+    ...option,
+    value: toRegistrationStatusValue(option.id),
+  }));
+  readonly registrationStatusValue = computed(() => toRegistrationStatusValue(this.filterState.selectedRegistrationStatusId()));
+  readonly selectedCadastralUnitIds = this.filterState.selectedCadastralUnitIds;
 
   readonly categoriesResource = rxResource<CategoryTypeDto[], void>({
     stream: () => this.categoryService.getCategories(),
@@ -199,6 +205,42 @@ export class SidebarComponent {
   readonly svalbardBjornoyaAndJanMayenAreas = this.areaService.svalbardBjornoyaAndJanMayenAreas;
   readonly oceanAreaGroup = this.areaService.oceanAreaGroup;
 
+  private readonly taxonGroupIds = computed(() => listIds(this.taxonGroups()));
+  private readonly behaviorIds = computed(() => listIds(this.behaviors()));
+  private readonly basisOfRecordIds = computed(() => listIds(this.basisOfRecords()));
+
+  readonly taxonGroupsSelectAll = computed(() => selectAllState(this.taxonGroupIds(), this.filterState.selectedTaxonGroupIds()));
+  readonly behaviorsSelectAll = computed(() => selectAllState(this.behaviorIds(), this.filterState.selectedBehaviorIds()));
+  readonly basisOfRecordsSelectAll = computed(() =>
+    selectAllState(this.basisOfRecordIds(), this.filterState.selectedBasisOfRecordIds()),
+  );
+  // Keyed by the type objects the template iterates over; each category type has its own "select all".
+  readonly categoryTypesSelectAll = computed(() => {
+    const selected = this.filterState.selectedCategoryIds();
+    return new Map((this.categoryTypes() ?? []).map((type) => [type, selectAllState(listIds(type.categories), selected)]));
+  });
+
+  onSelectAllTaxonGroups(): void {
+    if (this.taxonGroupsSelectAll() === 'all') this.filterState.clearTaxonGroups();
+    else this.filterState.addTaxonGroups(this.taxonGroupIds());
+  }
+
+  onSelectAllBehaviors(): void {
+    if (this.behaviorsSelectAll() === 'all') this.filterState.clearBehaviors();
+    else this.filterState.addBehaviors(this.behaviorIds());
+  }
+
+  onSelectAllBasisOfRecords(): void {
+    if (this.basisOfRecordsSelectAll() === 'all') this.filterState.clearBasisOfRecords();
+    else this.filterState.addBasisOfRecords(this.basisOfRecordIds());
+  }
+
+  onSelectAllCategories(type: CategoryTypeDto): void {
+    const ids = listIds(type.categories);
+    if (this.categoryTypesSelectAll().get(type) === 'all') this.filterState.removeCategories(new Set(ids));
+    else this.filterState.addCategories(ids);
+  }
+
   isCategorySelected(id: number): boolean {
     return this.filterState.selectedCategoryIds().includes(id);
   }
@@ -207,14 +249,7 @@ export class SidebarComponent {
     this.filterState.toggleCategory(id);
   }
 
-  getSortedCategories(categories: CategoryDto[] | null | undefined): CategoryDto[] {
-    if (!categories) return [];
-    return [...categories].sort((a, b) => {
-      const indexA = a.code ? CATEGORY_ORDER.indexOf(a.code) : -1;
-      const indexB = b.code ? CATEGORY_ORDER.indexOf(b.code) : -1;
-      return (indexA === -1 ? Infinity : indexA) - (indexB === -1 ? Infinity : indexB);
-    });
-  }
+  readonly sortCategories = sortCategories;
 
   onClearFilter(): void {
     this.filterState.clearAll();
@@ -289,10 +324,7 @@ export class SidebarComponent {
   }
 
   getBehaviorDisplayName(behavior: BehaviorDto): string {
-    if (!behavior.name) return behavior.description ?? '';
-    const key = 'sidebar.behaviorName.' + behavior.name;
-    const translated = this.translate.instant(key);
-    return translated !== key ? translated : (behavior.description ?? behavior.name);
+    return behaviorDisplayName(behavior, (key) => this.translate.instant(key));
   }
 
   isBasisOfRecordSelected(id: number): boolean {
@@ -303,19 +335,15 @@ export class SidebarComponent {
     this.filterState.toggleBasisOfRecord(id);
   }
 
-  isRegistrationStatusSelected(id: number | null): boolean {
-    return this.filterState.selectedRegistrationStatusId() === id;
-  }
-
-  onRegistrationStatusChange(id: number | null): void {
-    this.filterState.setRegistrationStatus(id);
+  onRegistrationStatusChange(event: Event): void {
+    const target = event.target as HTMLElement & { value: string };
+    if (target.value) {
+      this.filterState.setRegistrationStatus(target.value === ALL_REGISTRATION_STATUSES ? null : Number(target.value));
+    }
   }
 
   getBasisOfRecordDisplayName(basisOfRecord: BasisOfRecordDto): string {
-    if (!basisOfRecord.name) return basisOfRecord.description ?? '';
-    const key = 'sidebar.basisOfRecordName.' + basisOfRecord.name;
-    const translated = this.translate.instant(key);
-    return translated !== key ? translated : (basisOfRecord.description ?? basisOfRecord.name);
+    return basisOfRecordDisplayName(basisOfRecord, (key) => this.translate.instant(key));
   }
 
   isTaxonGroupSelected(id: number): boolean {
@@ -328,9 +356,59 @@ export class SidebarComponent {
 
   // Taxon tree lazy load
   readonly taxonTreeOpened = signal(false);
+  readonly taxonTreeReveal = signal(0);
 
   onTaxonTreeToggle(): void {
     this.taxonTreeOpened.set(true);
+  }
+
+  /** Opens the section where a chip's filter is set, with the selections in it unfolded. */
+  async onOpenFilter(section: FilterSection): Promise<void> {
+    const item = this.host.nativeElement.querySelector<AccordionItemElement>(`adb-accordion-item[data-filter-section="${section}"]`);
+    if (!item) return;
+    item.open = true;
+    item.querySelectorAll<AccordionItemElement>('adb-accordion-item[data-partly-selected]').forEach((county) => (county.open = true));
+    // Opening an item from code fires no toggle event.
+    if (section === 'taxonTree') this.taxonTreeOpened.set(true);
+
+    // Until the section has rendered open, there may not be room below it to scroll it to the top.
+    await item.updateComplete;
+    item.scrollIntoView({ block: 'start' });
+    // The chip is out of view now, so focus moves on to the section's header.
+    item.shadowRoot?.querySelector<HTMLElement>('summary')?.focus({ preventScroll: true });
+
+    if (section === 'taxonTree') {
+      // The tree finds the selected taxa by their ancestries, which may still be loading.
+      await this.taxonSelection.ancestriesResolved();
+      this.taxonTreeReveal.update((n) => n + 1);
+    }
+  }
+
+  readonly includeDescendantTaxa = this.filterState.includeDescendantTaxa;
+
+  onIncludeDescendantTaxaChange(event: Event): void {
+    this.filterState.setIncludeDescendantTaxa((event.target as HTMLInputElement).checked);
+  }
+
+  readonly showScientificNames = signal(this.readShowScientificNames());
+
+  onShowScientificNamesChange(event: Event): void {
+    const checked = (event.target as HTMLInputElement).checked;
+    this.showScientificNames.set(checked);
+    try {
+      localStorage.setItem(SHOW_SCIENTIFIC_NAMES_KEY, String(checked));
+    } catch (e: unknown) {
+      this.logger.warn('Failed to save scientific names preference to localStorage:', 'SidebarComponent', e);
+    }
+  }
+
+  private readShowScientificNames(): boolean {
+    try {
+      return localStorage.getItem(SHOW_SCIENTIFIC_NAMES_KEY) === 'true';
+    } catch (e: unknown) {
+      this.logger.warn('Failed to retrieve scientific names preference from localStorage:', 'SidebarComponent', e);
+      return false;
+    }
   }
 
   readonly coordinatePrecisionFromInput = linkedSignal(() => {
@@ -418,95 +496,71 @@ export class SidebarComponent {
     this.filterState.setPeriod(from, to);
   }
 
-  readonly projectName = this.filterState.projectName;
-  readonly datasetName = this.filterState.datasetName;
-  readonly catalogNumber = this.filterState.catalogNumber;
-  readonly projectOrgId = this.filterState.projectOrgId;
-  readonly datasetOrgId = this.filterState.datasetOrgId;
-  readonly catalogObservationIds = this.filterState.catalogObservationIds;
   readonly imageFilter = this.filterState.imageFilter;
+  readonly annotationFilter = this.filterState.annotationFilter;
+  readonly sensitiveFilter = this.filterState.sensitiveFilter;
 
-  // Felles for alle tre: å skrive i feltet nullstiller den valgte ID-en. Uten
-  // det ville teksten og filteret kunne peke på hver sin ting — brukeren ser
-  // «Fugler», men filteret står fortsatt på forrige valg.
-  onProjectNameChange(value: string): void {
-    this.projectSearchTerm.set(value);
-    this.filterState.setProjectName(value);
-    this.filterState.setProjectOrgId(null);
-    this.showProjectSuggestions.set(value.trim().length > 0);
-    this.projectSearchPending.set(value.trim().length >= MinProjectNameSearchLength);
-    this.projectSearch$.next(value);
+  // Free text is matched by the Lookup endpoints; the filter only ever gets ids.
+  readonly searchProjects: AutocompleteSearch<OrganizationDto> = (term) => this.organizationService.searchProjects(term);
+  readonly searchDatasets: AutocompleteSearch<OrganizationDto> = (term) => this.organizationService.searchDatasets(term);
+  readonly searchCatalogNumbers: AutocompleteSearch<CatalogNumberMatchDto> = (term) => this.organizationService.searchCatalogNumbers(term);
+  // Same as the API's MinCatalogNumberSearchLength; shorter terms always come back empty.
+  readonly catalogNumberMinLength = 2;
+  readonly trackByOrganizationId = (organization: OrganizationDto) => organization.id;
+  readonly trackByCatalogNumber = (match: CatalogNumberMatchDto) => match.catalogNumber;
+
+  readonly searchRestrictedAreas: AutocompleteSearch<RestrictedArea> = (term) => this.areaService.searchRestrictedAreas(term);
+  readonly trackByFid = (area: RestrictedArea) => area.fid;
+
+  onRestrictedAreaSelected(area: RestrictedArea): void {
+    this.filterState.addRestrictedArea(area.fid);
   }
 
-  onProjectNameFocus(): void {
-    if (this.projectSuggestions().length > 0) {
-      this.showProjectSuggestions.set(true);
-    }
+  readonly searchAreas: AutocompleteSearch<AreaSuggestion> = (term) =>
+    this.areaService
+      .searchAreas(term)
+      .pipe(map((areas) => withSuggestionDetails(areas, (key, params) => this.translate.instant(key, params))));
+  readonly trackByAreaId = (suggestion: AreaSuggestion) => suggestion.area.id;
+
+  readonly maxHistoricalAreas = MAX_HISTORICAL_AREAS;
+  private readonly historicalAreaRefused = signal(false);
+  /** Replaces the hint after a historical area was refused, until one is removed. */
+  readonly historicalAreaLimitReached = computed(
+    () => this.historicalAreaRefused() && this.filterState.selectedHistoricalAreaIds().length >= MAX_HISTORICAL_AREAS,
+  );
+
+  onAreaSelected({ area }: AreaSuggestion): void {
+    const selected = this.filterState.selectedHistoricalAreaIds();
+    const refused = !area.isCurrent && selected.length >= MAX_HISTORICAL_AREAS && !selected.includes(area.id!);
+    this.historicalAreaRefused.set(refused);
+    if (!refused) this.areaService.addSearchedArea(area);
   }
 
-  onProjectNameBlur(): void {
-    // Delay hiding so a (mousedown) selection on a suggestion registers first.
-    setTimeout(() => this.showProjectSuggestions.set(false), 150);
+  onProjectSelected(organization: OrganizationDto): void {
+    if (organization.id == null) return;
+    this.filterState.addProject({ id: organization.id, name: organization.name ?? '' });
   }
 
-  selectProjectSuggestion(organization: components['schemas']['OrganizationDto']): void {
-    this.filterState.setProjectName(organization.name ?? '');
-    this.filterState.setProjectOrgId(organization.id ?? null);
-    this.projectSuggestions.set([]);
-    this.showProjectSuggestions.set(false);
-    this.projectSearchTerm.set(organization.name ?? '');
+  onCadastralUnitSelected(cadastralUnit: CadastralUnitDto): void {
+    if (!cadastralUnit.id) return;
+    this.filterState.addCadastralUnit(cadastralUnit.id);
+
+    const { minX, minY, maxX, maxY } = cadastralUnit.extent ?? {};
+    if (minX == null || minY == null || maxX == null || maxY == null) return;
+    const margin = Math.max(maxX - minX, maxY - minY) * 0.25;
+    this.mapView.requestFit([minX - margin, minY - margin, maxX + margin, maxY + margin]);
   }
 
-  onDatasetNameChange(value: string): void {
-    this.datasetSearchTerm.set(value);
-    this.filterState.setDatasetName(value);
-    this.filterState.setDatasetOrgId(null);
-    this.showDatasetSuggestions.set(value.trim().length > 0);
-    this.datasetSearchPending.set(value.trim().length >= MinProjectNameSearchLength);
-    this.datasetSearch$.next(value);
-  }
-
-  onDatasetNameFocus(): void {
-    if (this.datasetSuggestions().length > 0) {
-      this.showDatasetSuggestions.set(true);
-    }
-  }
-
-  onDatasetNameBlur(): void {
-    setTimeout(() => this.showDatasetSuggestions.set(false), 150);
-  }
-
-  selectDatasetSuggestion(organization: components['schemas']['OrganizationDto']): void {
-    this.filterState.setDatasetName(organization.name ?? '');
-    this.filterState.setDatasetOrgId(organization.id ?? null);
-    this.datasetSuggestions.set([]);
-    this.showDatasetSuggestions.set(false);
-    this.datasetSearchTerm.set(organization.name ?? '');
-  }
-
-  onCatalogNumberChange(value: string): void {
-    this.filterState.setCatalogNumber(value);
-    this.filterState.setCatalogObservationIds([]);
-    this.catalogNumberSearch$.next(value);
-  }
-
-  onCatalogNumberFocus(): void {
-    if (this.catalogNumberSuggestions().length > 0) {
-      this.showCatalogNumberSuggestions.set(true);
-    }
-  }
-
-  onCatalogNumberBlur(): void {
-    setTimeout(() => this.showCatalogNumberSuggestions.set(false), 150);
+  onDatasetSelected(organization: OrganizationDto): void {
+    if (organization.id == null) return;
+    this.filterState.addDataset({ id: organization.id, name: organization.name ?? '' });
   }
 
   // Treffet bærer ObservationId-ene med seg, så det trengs ikke noe ekstra kall
   // for å gjøre om katalognummeret til et filter.
-  selectCatalogNumberSuggestion(match: components['schemas']['CatalogNumberMatchDto']): void {
+  onCatalogNumberSelected(match: CatalogNumberMatchDto): void {
     this.filterState.setCatalogNumber(match.catalogNumber ?? '');
     this.filterState.setCatalogObservationIds(match.observationIds ?? []);
-    this.catalogNumberSuggestions.set([]);
-    this.showCatalogNumberSuggestions.set(false);
   }
 
   onImageFilterChange(event: Event): void {
@@ -516,20 +570,21 @@ export class SidebarComponent {
     }
   }
 
-  readonly months = [
-    { value: 1, labelKey: 'sidebar.months.january' },
-    { value: 2, labelKey: 'sidebar.months.february' },
-    { value: 3, labelKey: 'sidebar.months.march' },
-    { value: 4, labelKey: 'sidebar.months.april' },
-    { value: 5, labelKey: 'sidebar.months.may' },
-    { value: 6, labelKey: 'sidebar.months.june' },
-    { value: 7, labelKey: 'sidebar.months.july' },
-    { value: 8, labelKey: 'sidebar.months.august' },
-    { value: 9, labelKey: 'sidebar.months.september' },
-    { value: 10, labelKey: 'sidebar.months.october' },
-    { value: 11, labelKey: 'sidebar.months.november' },
-    { value: 12, labelKey: 'sidebar.months.december' },
-  ];
+  onAnnotationFilterChange(event: Event): void {
+    const target = event.target as HTMLElement & { value: string };
+    if (target.value) {
+      this.filterState.setAnnotationFilter(target.value as AnnotationFilterOption);
+    }
+  }
+
+  onSensitiveFilterChange(event: Event): void {
+    const target = event.target as HTMLElement & { value: string };
+    if (target.value) {
+      this.filterState.setSensitiveFilter(target.value as SensitiveFilterOption);
+    }
+  }
+
+  readonly months = MONTHS;
 
   isMonthSelected(month: number): boolean {
     return this.filterState.selectedMonths().includes(month);

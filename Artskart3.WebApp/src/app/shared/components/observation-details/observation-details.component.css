@@ -22,6 +22,10 @@ dialog[open] {
   display: flex;
   flex-direction: column;
 }
+:host(.fill-height) dialog:not(.expanded) {
+  height: 100%;
+  max-height: none;
+}
 dialog.expanded {
   position: fixed;
   inset: 5rem 1rem 1rem;
@@ -157,15 +161,22 @@ dt {
 dd {
   margin: 0;
 }
-dd.empty {
+dd.empty,
+dd .note {
   font-style: italic;
   color: var(--adb-text-base-secondary);
+}
+.registration-marker {
+  vertical-align: middle;
 }
 .maps {
   display: grid;
   grid-template-columns: 1fr 1fr;
   align-items: start;
   gap: 0.5rem;
+}
+.gallery {
+  display: block;
   margin-bottom: 1rem;
 }
 .map-image {

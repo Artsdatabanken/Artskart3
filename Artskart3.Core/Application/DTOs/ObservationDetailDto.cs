@@ -5,6 +5,7 @@ public class ObservationDetailDto
     public int Id { get; init; }
     public string? PopularName { get; init; }
     public string? ScientificName { get; init; }
+    public string? Author { get; init; }
     public int ExternalTaxonId { get; init; }
     public string? CategoryCode { get; init; }
     public int? CategoryTypeId { get; init; }
@@ -16,6 +17,7 @@ public class ObservationDetailDto
     public int? Quality { get; init; }
     public List<string> Tags { get; init; } = [];
     public bool HasErrors { get; init; }
+    public int? LocationId { get; init; }
     public string? Locality { get; init; }
     public List<string> Counties { get; init; } = [];
     public List<string> Municipalities { get; init; } = [];

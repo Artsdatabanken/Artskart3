@@ -97,6 +97,55 @@ public class SearchControllerObservationTests
         result.Result.Should().BeOfType<BadRequestObjectResult>();
     }
 
+    // Offsettet er minnebruk, ikke en SQL-OFFSET: det forgrenede søket leser
+    // skip + take rader per gren inn i prosessen. Uten grensen kan ett kall be om
+    // side 100 000 à 10 000 og dra hele fylket inn i minnet.
+    [Theory]
+    [InlineData(100000, 10000)]
+    [InlineData(12, 10000)]        // 110 000, altså ett hakk over taket
+    [InlineData(10002, 10)]
+    [InlineData(int.MaxValue, 10)] // må ikke renne over i (side - 1) * perSide
+    public async Task GetObservations_WithPaginationPastMaxSkip_ReturnsBadRequest(int pageNumber, int resultsPerPage)
+    {
+        var sut = CreateSut();
+        var filter = new ObservationSearchFilterDto { PageNumber = pageNumber, ResultsPerPage = resultsPerPage };
+
+        var result = await sut.GetObservations(filter);
+
+        result.Result.Should().BeOfType<BadRequestObjectResult>();
+    }
+
+    [Fact]
+    public async Task GetObservations_WithPaginationAtMaxSkip_IsAccepted()
+    {
+        var sut = CreateSut();
+        _serviceMock
+            .Setup(s => s.GetObservationsAsync(It.IsAny<ObservationSearchFilterDto>()))
+            .ReturnsAsync(new List<ObservationDto>());
+
+        // (11 - 1) * 10 000 = 100 000, altså nøyaktig taket.
+        var filter = new ObservationSearchFilterDto { PageNumber = 11, ResultsPerPage = 10000 };
+
+        var result = await sut.GetObservations(filter);
+
+        result.Result.Should().NotBeOfType<BadRequestObjectResult>();
+    }
+
+    [Theory]
+    [InlineData(0)]
+    [InlineData(4)]
+    [InlineData(256)]
+    [InlineData(-1)]
+    public async Task GetObservations_WithRegistrationStatusIdOutOfRange_ReturnsBadRequest(int status)
+    {
+        var sut = CreateSut();
+        var filter = new ObservationSearchFilterDto { RegistrationStatusId = status };
+
+        var result = await sut.GetObservations(filter);
+
+        result.Result.Should().BeOfType<BadRequestObjectResult>();
+    }
+
     [Fact]
     public async Task GetObservations_WithValidPagination_ReturnsPagedResult()
     {
@@ -240,10 +289,61 @@ public class SearchControllerObservationTests
     }
 
     // -----------------------------------------------------------------------
+    // GetObservationImages
+    // -----------------------------------------------------------------------
+
+    [Fact]
+    public async Task GetObservationImages_WithoutPagination_ReturnsBadRequest()
+    {
+        var sut = CreateSut();
+
+        var result = await sut.GetObservationImages(new ObservationSearchFilterDto());
+
+        result.Result.Should().BeOfType<BadRequestObjectResult>();
+        _serviceMock.Verify(s => s.GetObservationImagesAsync(It.IsAny<ObservationSearchFilterDto>()), Times.Never);
+    }
+
+    [Fact]
+    public async Task GetObservationImages_WithPageNumberZero_ReturnsBadRequest()
+    {
+        var sut = CreateSut();
+
+        var result = await sut.GetObservationImages(new ObservationSearchFilterDto { PageNumber = 0, ResultsPerPage = 10 });
+
+        result.Result.Should().BeOfType<BadRequestObjectResult>();
+    }
+
+    [Theory]
+    [InlineData(7, 2, 2, 3, false)]  // 7 bilder i et vindu på 8 → 3 sider til, ingen flere
+    [InlineData(8, 2, 2, 3, true)]   // fullt vindu (2 * 4) → kan finnes flere sider
+    [InlineData(1, 2, 1, 0, false)]  // færre enn én side
+    [InlineData(0, 2, 0, 0, false)]  // tomt resultat
+    public async Task GetObservationImages_WithPagination_ReturnsFirstPageAndLookahead(
+        int totalItems, int resultsPerPage, int expectedItems, int expectedLookahead, bool expectedHasMore)
+    {
+        var sut = CreateSut();
+        _serviceMock
+            .Setup(s => s.GetObservationImagesAsync(It.IsAny<ObservationSearchFilterDto>()))
+            .ReturnsAsync(Enumerable.Range(1, totalItems)
+                .Select(i => new ObservationImageDto { ObservationId = i, Image = new ObservationMediaDto { Id = i } })
+                .ToList());
+
+        var result = await sut.GetObservationImages(new ObservationSearchFilterDto { PageNumber = 3, ResultsPerPage = resultsPerPage });
+
+        var pagedResult = result.Result.Should().BeOfType<OkObjectResult>().Subject
+            .Value.Should().BeOfType<PagedObservationImageResponseDto>().Subject;
+        pagedResult.Items!.Select(i => i.Image.Id).Should().Equal(Enumerable.Range(1, expectedItems));
+        pagedResult.PageNumber.Should().Be(3);
+        pagedResult.ResultsPerPage.Should().Be(resultsPerPage);
+        pagedResult.LookaheadCount.Should().Be(expectedLookahead);
+        pagedResult.HasMorePages.Should().Be(expectedHasMore);
+    }
+
+    // -----------------------------------------------------------------------
     // Helpers
     // -----------------------------------------------------------------------
 
-    private SearchController CreateSut() => new(_serviceMock.Object, _speciesServiceMock.Object, _loggerMock.Object, Options.Create(new PaginationOptions()));
+    private SearchController CreateSut() => new(_serviceMock.Object, _speciesServiceMock.Object, _loggerMock.Object, Options.Create(new PaginationOptions()), new StubCustomAreaService());
 
     private static List<ObservationDto> CreateObservations(int count) =>
         CreateObservationsFromOffset(1, count);

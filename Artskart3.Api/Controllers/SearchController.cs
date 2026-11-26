@@ -7,6 +7,7 @@ using Artskart3.Core.Application.Services.Interfaces;
 using Artskart3.Core.Constants;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.RateLimiting;
 using Microsoft.Extensions.Options;
 
 namespace Artskart3.Api.Controllers;
@@ -14,19 +15,27 @@ namespace Artskart3.Api.Controllers;
 [ApiController]
 [AllowAnonymous]
 [Route("api/[controller]")]
+// Anonymt endepunkt med spørringer som leser titalls millioner indeksrader. De
+// enkelte takene — sidetall, filterlengder, antall grener — begrenser hva ETT kall
+// kan koste; denne begrenser hvor mange slike kall én klient kan ha i gang
+// samtidig. Se policyen i Program.cs.
+[EnableRateLimiting(SearchConstants.SearchRateLimitPolicy)]
 public class SearchController : ControllerBase
 {
     private readonly ISearchService _searchService;
     private readonly ISpeciesService _speciesService;
     private readonly ILogger<SearchController> _logger;
     private readonly PaginationOptions _paginationOptions;
+    private readonly ICustomAreaService _customAreas;
 
-    public SearchController(ISearchService searchService, ISpeciesService speciesService, ILogger<SearchController> logger, IOptions<PaginationOptions> paginationOptions)
+    public SearchController(ISearchService searchService, ISpeciesService speciesService, ILogger<SearchController> logger, IOptions<PaginationOptions> paginationOptions,
+        ICustomAreaService customAreas)
     {
         _searchService = searchService ?? throw new ArgumentNullException(nameof(searchService));
         _speciesService = speciesService ?? throw new ArgumentNullException(nameof(speciesService));
         _logger = logger ?? throw new ArgumentNullException(nameof(logger));
         _paginationOptions = paginationOptions?.Value ?? throw new ArgumentNullException(nameof(paginationOptions));
+        _customAreas = customAreas ?? throw new ArgumentNullException(nameof(customAreas));
     }
 
     /// <summary>
@@ -78,6 +87,12 @@ public class SearchController : ControllerBase
                 return;
             }
 
+            if (await CustomAreaSizeErrorAsync(filter, cancellationToken) is { } customAreaError)
+            {
+                await customAreaError.ExecuteResultAsync(ControllerContext);
+                return;
+            }
+
             var locations = await _searchService.GetLocationsAsync(filter, cancellationToken);
             _logger.LogInformation("Retrieved observation location data for maxResults: {MaxResults}", filter.MaxResults);
 
@@ -93,7 +108,7 @@ public class SearchController : ControllerBase
 
     /// <summary>
     /// Returns the number of distinct locations matching the filter, capped at
-    /// <see cref="SearchConstants.MaxLocationResults"/>. Used by the map to choose between
+    /// <see cref="SearchConstants.MaxLocationCount"/>. Used by the map to choose between
     /// pre-aggregated area layers and direct location clustering.
     /// </summary>
     [HttpPost("LocationCount")]
@@ -108,6 +123,11 @@ public class SearchController : ControllerBase
             {
                 // validationError skal aldri være null når en validering feiler
                 return validationError!;
+            }
+
+            if (await CustomAreaSizeErrorAsync(filter, cancellationToken) is { } customAreaError)
+            {
+                return customAreaError;
             }
 
             var result = await _searchService.GetLocationCountAsync(filter, cancellationToken);
@@ -139,6 +159,11 @@ public class SearchController : ControllerBase
             return validationError!;
         }
 
+        if (await CustomAreaSizeErrorAsync(filter, cancellationToken) is { } customAreaError)
+        {
+            return customAreaError;
+        }
+
         try
         {
             if (filter.IsPaginated)
@@ -146,15 +171,14 @@ public class SearchController : ControllerBase
                 // Repositoriet har allerede gjort Skip i SQL — her henter vi bare første side fra lookahead-vinduet
                 var allItems = await _searchService.GetObservationsAsync(filter, cancellationToken);
                 var resultsPerPage = filter.ResultsPerPage!.Value;
-                var pageNumber = filter.PageNumber!.Value;
-                var lookaheadLimit = resultsPerPage * _paginationOptions.LookaheadMultiplier;
+                var (lookaheadCount, hasMorePages) = Lookahead(allItems.Count, resultsPerPage);
                 var pagedResult = new PagedObservationResponseDto
                 {
                     Items = allItems.Take(resultsPerPage),
-                    PageNumber = pageNumber,
+                    PageNumber = filter.PageNumber!.Value,
                     ResultsPerPage = resultsPerPage,
-                    LookaheadCount = Math.Max(0, (allItems.Count + resultsPerPage - 1) / resultsPerPage - 1),
-                    HasMorePages = allItems.Count >= lookaheadLimit
+                    LookaheadCount = lookaheadCount,
+                    HasMorePages = hasMorePages
                 };
 
                 return Ok(pagedResult);
@@ -170,6 +194,51 @@ public class SearchController : ControllerBase
         }
     }
 
+    /// <summary>
+    /// Søker etter bilder fra funn som treffer filteret, ett element per bilde, nyeste funn først.
+    /// Bruker samme lookahead-paginering som <see cref="GetObservations"/>. PageNumber og ResultsPerPage er påkrevd.
+    /// </summary>
+    [HttpPost("ObservationImages")]
+    [Produces("application/json")]
+    [ServiceFilter(typeof(SlowQueryLoggingFilter))]
+    public async Task<ActionResult<PagedObservationImageResponseDto>> GetObservationImages([FromBody] ObservationSearchFilterDto filter, CancellationToken cancellationToken = default)
+    {
+        if (!ValidateObservationSearchFilter(filter, out var validationError))
+        {
+            return validationError!;
+        }
+
+        if (!filter.IsPaginated)
+        {
+            return BadRequest(new { error = "PageNumber and ResultsPerPage are required." });
+        }
+
+        if (await CustomAreaSizeErrorAsync(filter, cancellationToken) is { } customAreaError)
+        {
+            return customAreaError;
+        }
+
+        try
+        {
+            var allItems = await _searchService.GetObservationImagesAsync(filter, cancellationToken);
+            var resultsPerPage = filter.ResultsPerPage!.Value;
+            var (lookaheadCount, hasMorePages) = Lookahead(allItems.Count, resultsPerPage);
+            return Ok(new PagedObservationImageResponseDto
+            {
+                Items = allItems.Take(resultsPerPage),
+                PageNumber = filter.PageNumber!.Value,
+                ResultsPerPage = resultsPerPage,
+                LookaheadCount = lookaheadCount,
+                HasMorePages = hasMorePages
+            });
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "Feil ved henting av bilder med filter: {Filter}", filter);
+            throw; // håndteres av global filter
+        }
+    }
+
     [HttpPost("ObservationList")]
     [Produces("application/json")]
     [ProducesResponseType(StatusCodes.Status200OK, Type = typeof(IEnumerable<ObservationListInfoDto>))]
@@ -181,6 +250,11 @@ public class SearchController : ControllerBase
         {
             // validationError skal aldri være null når en validering feiler
             return validationError!;
+        }
+
+        if (await CustomAreaSizeErrorAsync(filter, cancellationToken) is { } customAreaError)
+        {
+            return customAreaError;
         }
 
         var maxIds = SearchConstants.MaxLocationIdsObservationList;
@@ -221,6 +295,32 @@ public class SearchController : ControllerBase
                 return validationError!;
             }
 
+            if (filter != null && await CustomAreaSizeErrorAsync(filter, cancellationToken) is { } customAreaError)
+            {
+                return customAreaError;
+            }
+
+            // Det ufiltrerte svaret er identisk hver gang og er det eneste frontend ber om
+            // her — to kall per sidelast, ett per zoomnivå. Det serveres derfor ferdig
+            // serialisert og ferdig gzippet, så kallet koster overføring og ingenting annet.
+            //
+            // Content-Encoding settes selv. Komprimeringsmellomvaren hopper over svar som
+            // allerede har headeren, så bytene pakkes ikke på nytt. Vary er nødvendig for
+            // at mellomliggende cacher ikke skal servere gzip til en klient som ikke tok imot.
+            if (filter is null || !filter.HasActiveFilters)
+            {
+                var payload = await _searchService.GetAreaMarkersPayloadAsync(zoomLevel, cancellationToken);
+                Response.Headers.Vary = "Accept-Encoding";
+
+                if (Request.Headers.AcceptEncoding.ToString().Contains("gzip", StringComparison.OrdinalIgnoreCase))
+                {
+                    Response.Headers.ContentEncoding = "gzip";
+                    return File(payload.Gzip, "application/json");
+                }
+
+                return File(payload.Raw, "application/json");
+            }
+
             var areas = await _searchService.GetAreaMarkersAsync(zoomLevel, filter, cancellationToken);
             _logger.LogInformation("Retrieved {Count} area markers for zoom level {ZoomLevel}", areas.Count(), zoomLevel);
             return Ok(areas.ToArray());
@@ -253,6 +353,11 @@ public class SearchController : ControllerBase
             if (filter != null && !ValidateLocationSearchFilter(filter, out var validationError))
             {
                 return validationError!;
+            }
+
+            if (filter != null && await CustomAreaSizeErrorAsync(filter, cancellationToken) is { } customAreaError)
+            {
+                return customAreaError;
             }
 
             var result = await _searchService.GetAreaCountsAsync(zoomLevel, filter, cancellationToken);
@@ -340,6 +445,10 @@ public class SearchController : ControllerBase
         return true;
     }
 
+    private (int LookaheadCount, bool HasMorePages) Lookahead(int fetchedCount, int resultsPerPage) =>
+        (Math.Max(0, (fetchedCount + resultsPerPage - 1) / resultsPerPage - 1),
+         fetchedCount >= resultsPerPage * _paginationOptions.LookaheadMultiplier);
+
     /// <summary>
     /// Validates observation search filter parameters.
     /// </summary>
@@ -365,6 +474,20 @@ public class SearchController : ControllerBase
             return false;
         }
 
+        // Offsettet må begrenses, ikke bare sidetallet. Det forgrenede søket leser
+        // TOP(skip + take) rader per gren inn i minnet, så et dypt offset er minnebruk
+        // i prosessen og ikke en SQL-OFFSET. Regnes i long: PageNumber er int, og
+        // (PageNumber - 1) * ResultsPerPage renner over for store sidetall.
+        if (filter.PageNumber is { } side && filter.ResultsPerPage is { } perSide
+            && (long)(side - 1) * perSide > SearchConstants.MaxObservationSkip)
+        {
+            validationError = BadRequest(new
+            {
+                error = $"PageNumber and ResultsPerPage cannot skip past {SearchConstants.MaxObservationSkip} results."
+            });
+            return false;
+        }
+
         if (!ValidateCommonFilter(filter, out validationError))
         {
             return false;
@@ -372,6 +495,15 @@ public class SearchController : ControllerBase
 
         return true;
     }
+
+    /// <summary>
+    /// Egendefinerte områder med for mange lokasjoner avvises, se
+    /// <see cref="SearchConstants.MaxCustomAreaLocations"/>. Kalles etter den vanlige valideringen.
+    /// </summary>
+    private async Task<BadRequestObjectResult?> CustomAreaSizeErrorAsync(IObservationFilter filter, CancellationToken cancellationToken) =>
+        await ObservationFilterValidator.GetCustomAreaSizeErrorAsync(filter, _customAreas, cancellationToken) is { } error
+            ? BadRequest(new { error })
+            : null;
 
     private bool ValidateCommonFilter(IObservationFilter filter, out BadRequestObjectResult? validationError)
     {
@@ -437,6 +569,11 @@ public class SearchController : ControllerBase
         if (!ValidateLocationSearchFilter(filter, out var validationError))
         {
             return validationError!;
+        }
+
+        if (await CustomAreaSizeErrorAsync(filter, cancellationToken) is { } customAreaError)
+        {
+            return customAreaError;
         }
 
         try

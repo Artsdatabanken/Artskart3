@@ -174,49 +174,22 @@ public class TaxonHierarchyService : ITaxonHierarchyService, IHostedService, IDi
     {
         EnsureInitialized();
 
-        var result = new List<TaxonAncestryDto>();
-        foreach (var taxonId in taxonIds.Distinct())
-        {
-            var parentIds = BuildParentIdChain(taxonId);
-
-            // Synlige barn for hvert nivå i kjeden, inkludert taxonet selv — lar frontend
-            // avgjøre full dekning uten at treet er ekspandert ned til nivået.
-            var levels = new List<TaxonAncestryLevelDto>(parentIds.Count + 1);
-            foreach (var levelId in parentIds.Append(taxonId))
+        // Leses én gang, så navn og foreldrekjede kommer fra samme innlasting selv om den byttes underveis.
+        var taxons = _taxons;
+        return taxonIds
+            .Distinct()
+            .Select(taxonId =>
             {
-                levels.Add(new TaxonAncestryLevelDto
+                taxons.TryGetValue(taxonId, out var taxon);
+                return new TaxonAncestryDto
                 {
-                    ParentId = levelId,
-                    ChildIds = GetVisibleChildIds(levelId)
-                });
-            }
-
-            result.Add(new TaxonAncestryDto
-            {
-                Id = taxonId,
-                ParentIds = parentIds,
-                Levels = levels
-            });
-        }
-
-        return result;
-    }
-
-    /// <summary>
-    /// Synlige barn av en forelder, filtrert likt som GetChildren.
-    /// </summary>
-    private List<int> GetVisibleChildIds(int parentId)
-    {
-        if (!_childrenByParent.TryGetValue(parentId, out var childIds)) return [];
-
-        var result = new List<int>(childIds.Count);
-        foreach (var childId in childIds)
-        {
-            if (_taxons.TryGetValue(childId, out var taxon) && IsVisible(taxon))
-                result.Add(childId);
-        }
-
-        return result;
+                    Id = taxonId,
+                    ParentIds = BuildParentIdChain(taxons, taxonId),
+                    ValidScientificName = taxon?.ValidScientificName,
+                    PreferredPopularName = taxon?.PreferredPopularName
+                };
+            })
+            .ToList();
     }
 
     /// <summary>
@@ -230,9 +203,9 @@ public class TaxonHierarchyService : ITaxonHierarchyService, IHostedService, IDi
     /// Returnerer tom liste for rotnivå eller ukjent taxonId.
     /// Foreldre filtreres ikke på observasjonsantall — hierarkiet skal alltid være komplett.
     /// </summary>
-    private List<int> BuildParentIdChain(int taxonId)
+    private static List<int> BuildParentIdChain(Dictionary<int, TaxonData> taxons, int taxonId)
     {
-        if (!_taxons.TryGetValue(taxonId, out var taxon)) return [];
+        if (!taxons.TryGetValue(taxonId, out var taxon)) return [];
 
         var chain = new List<int>();
         var visited = new HashSet<int> { taxonId };
@@ -242,7 +215,7 @@ public class TaxonHierarchyService : ITaxonHierarchyService, IHostedService, IDi
         while (currentId != 0 && visited.Add(currentId))
         {
             chain.Add(currentId);
-            currentId = _taxons.TryGetValue(currentId, out var parent) ? parent.ParentTaxonId : 0;
+            currentId = taxons.TryGetValue(currentId, out var parent) ? parent.ParentTaxonId : 0;
         }
 
         chain.Reverse();

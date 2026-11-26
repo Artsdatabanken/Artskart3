@@ -1,5 +1,10 @@
 import { TestBed } from '@angular/core/testing';
-import { FilterStateService } from './filter-state.service';
+import {
+  annotationFilterToChangedByAnnotation,
+  annotationFilterToHiddenObservations,
+  FilterStateService,
+  toAnnotationFilter,
+} from './filter-state.service';
 
 describe('FilterStateService', () => {
   let service: FilterStateService;
@@ -43,6 +48,28 @@ describe('FilterStateService', () => {
       service.toggleCategory(2);
       service.toggleCategory(1);
       expect(service.selectedCategoryIds()).toEqual([2]);
+    });
+  });
+
+  describe('adding several ids at once', () => {
+    it('appends only the ids that are missing', () => {
+      service.addTaxonGroup(2);
+      service.addTaxonGroups([1, 2, 3]);
+      expect(service.selectedTaxonGroupIds()).toEqual([2, 1, 3]);
+    });
+
+    it('keeps the same array when every id is already selected, so no new search starts', () => {
+      service.addCategories([1, 2]);
+      const before = service.selectedCategoryIds();
+      service.addCategories([2, 1]);
+      expect(service.selectedCategoryIds()).toBe(before);
+    });
+
+    it('works for behaviors and basis of records', () => {
+      service.addBehaviors([4, 5]);
+      service.addBasisOfRecords([6, 7]);
+      expect(service.selectedBehaviorIds()).toEqual([4, 5]);
+      expect(service.selectedBasisOfRecordIds()).toEqual([6, 7]);
     });
   });
 
@@ -102,6 +129,51 @@ describe('FilterStateService', () => {
     });
   });
 
+  describe('addCadastralUnit / removeCadastralUnit', () => {
+    it('should add without duplicates', () => {
+      service.addCadastralUnit('1101-1/2');
+      service.addCadastralUnit('1101-1/2');
+      expect(service.selectedCadastralUnitIds()).toEqual(['1101-1/2']);
+    });
+
+    it('should remove only the specified id', () => {
+      service.addCadastralUnit('1101-1/2');
+      service.addCadastralUnit('0301-207/1');
+      service.removeCadastralUnit('1101-1/2');
+      expect(service.selectedCadastralUnitIds()).toEqual(['0301-207/1']);
+    });
+  });
+
+  describe('addRestrictedArea / removeRestrictedArea', () => {
+    it('should add without duplicates and remove only the specified fid', () => {
+      service.addRestrictedArea('Naturbase VV00001234');
+      service.addRestrictedArea('Naturbase VV00001234');
+      service.addRestrictedArea('Naturbase VV00005678');
+      service.removeRestrictedArea('Naturbase VV00001234');
+      expect(service.selectedRestrictedAreaIds()).toEqual(['Naturbase VV00005678']);
+    });
+  });
+
+  describe('historical areas', () => {
+    const tromso = { id: 2, fid: '1902', name: 'Tromsø', areaTypeId: 1, isCurrent: false, endYear: 2019 };
+
+    it('should add without duplicates and expose the ids', () => {
+      service.addHistoricalArea(tromso);
+      service.addHistoricalArea(tromso);
+      expect(service.selectedHistoricalAreaIds()).toEqual([2]);
+    });
+
+    it('should fill in a looked-up area but not bring back a removed one', () => {
+      service.selectedHistoricalAreas.set([{ id: 2, isCurrent: false }]);
+      service.setHistoricalArea(tromso);
+      expect(service.selectedHistoricalAreas()).toEqual([tromso]);
+
+      service.removeHistoricalArea(2);
+      service.setHistoricalArea(tromso);
+      expect(service.selectedHistoricalAreas()).toEqual([]);
+    });
+  });
+
   describe('clearAreas', () => {
     it('should reset both county and municipality selections to empty', () => {
       service.addCounty('03');
@@ -109,6 +181,30 @@ describe('FilterStateService', () => {
       service.clearAreas();
       expect(service.selectedCountyIds()).toEqual([]);
       expect(service.selectedMunicipalityIds()).toEqual([]);
+    });
+
+    it('should also clear protected areas', () => {
+      service.addRestrictedArea('Naturbase VV00001234');
+      service.clearAreas();
+      expect(service.selectedRestrictedAreaIds()).toEqual([]);
+    });
+
+    it('should also clear cadastral units', () => {
+      service.addCadastralUnit('1101-1/2');
+      service.clearAreas();
+      expect(service.selectedCadastralUnitIds()).toEqual([]);
+    });
+
+    it('should also clear historical areas', () => {
+      service.addHistoricalArea({ id: 669, isCurrent: false });
+      service.clearAreas();
+      expect(service.selectedHistoricalAreas()).toEqual([]);
+    });
+
+    it('should also clear the custom area', () => {
+      service.setCustomArea('POLYGON((0 0,10 0,10 10,0 0))');
+      service.clearAreas();
+      expect(service.customAreaWkt()).toBeNull();
     });
   });
 
@@ -326,35 +422,53 @@ describe('FilterStateService', () => {
       expect(service.selectedOceanAreaIds()).toEqual([]);
     });
   });
-// Prosjekt, samling og katalognummer holder BÅDE teksten brukeren skrev og
-  // ID-en et treff ga. Bare ID-en sendes til backend; teksten er kun visning.
-  // Kommer de to ut av synk, viser feltet et filter som ikke er i bruk.
-  describe('andre funnegenskaper', () => {
+
+  describe('projects and datasets', () => {
+    const kartlegging = { id: 14842, name: 'Kartlegging' };
+    const overvaking = { id: 14843, name: 'Overvåking' };
+
     it('should start empty', () => {
-      expect(service.projectName()).toBe('');
-      expect(service.projectOrgId()).toBeNull();
-      expect(service.datasetName()).toBe('');
-      expect(service.datasetOrgId()).toBeNull();
+      expect(service.selectedProjects()).toEqual([]);
+      expect(service.selectedDatasets()).toEqual([]);
       expect(service.catalogNumber()).toBe('');
       expect(service.catalogObservationIds()).toEqual([]);
     });
 
-    it('should set dataset name and id independently', () => {
-      service.setProjectName('Kartlegging');
-      expect(service.projectOrgId()).toBeNull();
-
-      service.setProjectOrgId(14842);
-      expect(service.projectName()).toBe('Kartlegging');
-      expect(service.projectOrgId()).toBe(14842);
+    it('should add several projects and ignore one that is already selected', () => {
+      service.addProject(kartlegging);
+      service.addProject(overvaking);
+      service.addProject({ ...kartlegging, name: 'Duplikat' });
+      expect(service.selectedProjects()).toEqual([kartlegging, overvaking]);
+      expect(service.selectedProjectIds()).toEqual([14842, 14843]);
     });
 
-    it('should set collection name and id independently', () => {
-      service.setDatasetName('Aqua Kompetanse AS');
-      expect(service.datasetOrgId()).toBeNull();
+    it('should remove only the given project', () => {
+      service.addProject(kartlegging);
+      service.addProject(overvaking);
+      service.removeProject(14842);
+      expect(service.selectedProjects()).toEqual([overvaking]);
+    });
 
-      service.setDatasetOrgId(26435);
-      expect(service.datasetName()).toBe('Aqua Kompetanse AS');
-      expect(service.datasetOrgId()).toBe(26435);
+    it('should rename a selected project without changing the ids', () => {
+      service.addProject({ id: 14842, name: '' });
+      const idsBefore = service.selectedProjectIds();
+      service.setProjectName(14842, 'Kartlegging');
+      expect(service.selectedProjects()).toEqual([kartlegging]);
+      expect(service.selectedProjectIds()).toBe(idsBefore);
+    });
+
+    it('should not add a project when renaming one that is not selected', () => {
+      service.setProjectName(14842, 'Kartlegging');
+      expect(service.selectedProjects()).toEqual([]);
+    });
+
+    it('should add, rename and remove datasets the same way', () => {
+      service.addDataset({ id: 26435, name: '' });
+      service.addDataset({ id: 26436, name: 'Aqua Kompetanse AS' });
+      service.setDatasetName(26435, 'Artsobservasjoner');
+      service.removeDataset(26436);
+      expect(service.selectedDatasets()).toEqual([{ id: 26435, name: 'Artsobservasjoner' }]);
+      expect(service.selectedDatasetIds()).toEqual([26435]);
     });
 
     it('should set catalog number and observation ids independently', () => {
@@ -365,36 +479,52 @@ describe('FilterStateService', () => {
       expect(service.catalogNumber()).toBe('104168');
       expect(service.catalogObservationIds()).toEqual([8368071, 8368072]);
     });
-
-    it('should allow clearing a selected id without clearing the text', () => {
-      service.setProjectName('Kartlegging');
-      service.setProjectOrgId(14842);
-      service.setProjectOrgId(null);
-
-      expect(service.projectName()).toBe('Kartlegging');
-      expect(service.projectOrgId()).toBeNull();
-    });
   });
 
   describe('clearOtherFindProperties', () => {
-    it('should reset all three typeahead filters and the image filter', () => {
-      service.setProjectName('Kartlegging');
-      service.setProjectOrgId(14842);
-      service.setDatasetName('Aqua Kompetanse AS');
-      service.setDatasetOrgId(26435);
+    it('should reset projects, datasets, catalog number and the image, annotation and sensitive filters', () => {
+      service.addProject({ id: 14842, name: 'Kartlegging' });
+      service.addDataset({ id: 26435, name: 'Aqua Kompetanse AS' });
       service.setCatalogNumber('104168');
       service.setCatalogObservationIds([8368071]);
       service.setImageFilter('withImage');
+      service.setAnnotationFilter('hidden');
+      service.setSensitiveFilter('sensitive');
 
       service.clearOtherFindProperties();
 
-      expect(service.projectName()).toBe('');
-      expect(service.projectOrgId()).toBeNull();
-      expect(service.datasetName()).toBe('');
-      expect(service.datasetOrgId()).toBeNull();
+      expect(service.selectedProjects()).toEqual([]);
+      expect(service.selectedDatasets()).toEqual([]);
       expect(service.catalogNumber()).toBe('');
       expect(service.catalogObservationIds()).toEqual([]);
       expect(service.imageFilter()).toBe('all');
+      expect(service.annotationFilter()).toBe('excludeHidden');
+      expect(service.sensitiveFilter()).toBe('all');
+    });
+  });
+
+  describe('annotation filter', () => {
+    it('should exclude hidden observations by default', () => {
+      expect(service.annotationFilter()).toBe('excludeHidden');
+    });
+
+    it.each([
+      ['all', 'Include', undefined],
+      ['excludeHidden', undefined, undefined],
+      ['hidden', 'Only', undefined],
+      ['annotated', undefined, true],
+    ] as const)('should map %s to the API fields and back', (option, hiddenObservations, changedByAnnotation) => {
+      expect(annotationFilterToHiddenObservations(option)).toBe(hiddenObservations);
+      expect(annotationFilterToChangedByAnnotation(option)).toBe(changedByAnnotation);
+      expect(toAnnotationFilter(hiddenObservations, changedByAnnotation)).toBe(option);
+    });
+
+    it.each([
+      ['Exclude', undefined],
+      [undefined, false],
+      [null, null],
+    ] as const)('should fall back to the default for hiddenObservations %s and changedByAnnotation %s', (hidden, changed) => {
+      expect(toAnnotationFilter(hidden, changed)).toBe('excludeHidden');
     });
   });
 
@@ -402,15 +532,15 @@ describe('FilterStateService', () => {
   // blir «nullstill alle filtre» liggende igjen med et aktivt ID-filter som
   // ikke lenger vises noe sted.
   describe('clearAll', () => {
-    it('should also clear the typeahead filters', () => {
-      service.setProjectOrgId(14842);
-      service.setDatasetOrgId(26435);
+    it('should also clear projects, datasets and catalog number', () => {
+      service.addProject({ id: 14842, name: 'Kartlegging' });
+      service.addDataset({ id: 26435, name: 'Aqua Kompetanse AS' });
       service.setCatalogObservationIds([8368071]);
 
       service.clearAll();
 
-      expect(service.projectOrgId()).toBeNull();
-      expect(service.datasetOrgId()).toBeNull();
+      expect(service.selectedProjectIds()).toEqual([]);
+      expect(service.selectedDatasetIds()).toEqual([]);
       expect(service.catalogObservationIds()).toEqual([]);
     });
   });
