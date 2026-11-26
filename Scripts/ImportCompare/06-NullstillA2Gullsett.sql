@@ -22,9 +22,21 @@
     `GetExistingOrCreateNewOrganization` og er trygg å kjøre om, men id-ene blir stabile
     når radene står — og `OrganizationRelation` bygges opp igjen fra observasjonene.
 
-    `ImportState` beholdes: de seks radene definerer nodene. `reprocessnohash` setter
-    `UpdateMode = ReIndex` og starter fra nodens første post i cachen uansett, så
-    vannmerket trenger ikke nullstilles.
+    `ImportState` beholdes: radene definerer nodene, og det er HER vannmerket importen
+    bruker ligger — ikke i cachens `HarvestStates`.
+
+    EN TIDLIGERE VERSJON AV DENNE KOMMENTAREN VAR FEIL, og den feilen kostet arbeid.
+    Den sa at `reprocessnohash` setter `UpdateMode = ReIndex` og dermed åpner
+    leservinduet uansett. Men `reprocessnohash` har ingen `case` i
+    `InputArgumentParser` — den treffer `default`, matcher ikke tallregexet for
+    nodelister, og ignoreres stille. `ProcessMode` blir da `Normal` (enum-verdi 0),
+    og `UpdateMode` settes aldri.
+
+    Det var grunnen til at `02-NullstillVannmerker.sql` ble skrevet: for å omgå et
+    vannmerke som i virkeligheten lå et helt annet sted. Riggen setter nå
+    `UpdateMode = 1` direkte i denne tabellen, per node, og rører ikke cachen.
+    Verifisert på node 194, 4. november 2026: to fulle A2-importer, og CHECKSUM_AGG
+    over cachens `HarvestStates` sto uendret gjennom begge.
 
     OBSERVATION OG LOCATION SLETTES MED DELETE, IKKE TRUNCATE. Begge er referert av
     fremmednøkler, og SQL Server avviser TRUNCATE på en tabell som er referert — selv
@@ -95,10 +107,48 @@ DELETE FROM dbo.ProcessSourceDataResult;
 -- 4. Observasjonene og lokalitetene.
 ----------------------------------------------------------------------------------------
 
-DELETE FROM dbo.Observation;
-DELETE FROM dbo.Location;
+-- BATCHET, OG DET ER IKKE PYNT.
+--
+-- `DELETE FROM dbo.Observation` er 4,1 millioner rader i ÉN transaksjon, og den
+-- må være fullt logget til den committer. SIMPLE recovery hjelper ikke: den
+-- avkorter loggen ETTER commit, ikke underveis.
+--
+-- MÅLT 5. november 2026 på Artskart2Index_GullsettFull: loggen vokste til
+-- 48,7 GB under denne tømmingen, etter at den nettopp var krympet til 0,5 GB.
+--
+-- Med batcher committer hver runde for seg, og checkpointet avkorter loggen
+-- mellom dem. Den holder seg da på noen hundre megabyte.
+--
+-- TRUNCATE hadde vært billigere, men Observation og Location er referert av
+-- fremmednøkler, og SQL Server avviser TRUNCATE på en referert tabell selv når
+-- den refererende er tom. Å droppe nøklene for å slippe unna ville etterlatt
+-- basen uten dem hvis skriptet feilet midtveis.
 
-PRINT 'Observasjoner og lokaliteter er slettet.';
+-- @@ROWCOUNT FANGES I EN VARIABEL FØRST. Den nullstilles av neste setning, så et
+-- `IF @@ROWCOUNT = 0 BREAK;` etterfulgt av en opptelling ville lest IF-ens egen
+-- verdi og ikke DELETE-ens.
+DECLARE @iBatch INT, @slettetObs BIGINT = 0, @slettetLok BIGINT = 0;
+
+WHILE 1 = 1
+BEGIN
+    DELETE TOP (100000) FROM dbo.Observation;
+    SET @iBatch = @@ROWCOUNT;
+    IF @iBatch = 0 BREAK;
+    SET @slettetObs += @iBatch;
+    CHECKPOINT;
+END;
+
+WHILE 1 = 1
+BEGIN
+    DELETE TOP (100000) FROM dbo.Location;
+    SET @iBatch = @@ROWCOUNT;
+    IF @iBatch = 0 BREAK;
+    SET @slettetLok += @iBatch;
+    CHECKPOINT;
+END;
+
+PRINT 'Slettet ' + CAST(@slettetObs AS varchar(20)) + ' observasjoner og '
+    + CAST(@slettetLok AS varchar(20)) + ' lokaliteter.';
 
 ----------------------------------------------------------------------------------------
 -- 5. Kontroll. Observasjonssiden skal være tom, referansedataene urørt.
@@ -114,3 +164,9 @@ SELECT Taxon = (SELECT COUNT_BIG(*) FROM dbo.Taxon),
        Area = (SELECT COUNT_BIG(*) FROM dbo.Area),
        Organization = (SELECT COUNT_BIG(*) FROM dbo.Organization),
        ImportState = (SELECT COUNT_BIG(*) FROM dbo.ImportState);
+
+/* Loggstørrelsen til slutt. Med batchede slettinger skal den stå omtrent der den
+   sto før; vokser den likevel, er det en ubatchet setning igjen et sted — og det
+   er bedre å se det her enn i en full disk klokka tre om natten. */
+DECLARE @loggMB decimal(12,1) = (SELECT SUM(size) * 8.0 / 1024 FROM sys.database_files WHERE type_desc = 'LOG');
+PRINT N'Transaksjonsloggen i ' + DB_NAME() + N': ' + CAST(CAST(@loggMB / 1024 AS decimal(8,2)) AS nvarchar(12)) + N' GB';

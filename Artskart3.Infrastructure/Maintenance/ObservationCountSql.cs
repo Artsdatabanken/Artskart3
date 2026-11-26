@@ -8,10 +8,25 @@ namespace Artskart3.Infrastructure.Maintenance;
 /// ingenting skriver dem — så tallene grensesnittet viser i dag er arvet fra dumpen og
 /// står stille (åpent spørsmål 7.2 punkt 7).
 ///
-/// TOMME RADER FÅR <c>NULL</c>, IKKE 0. Hver prosedyre nullstiller hele kolonnen før
-/// den fyller den, og en rad uten observasjoner får derfor ingen verdi. Forskjellen er
-/// synlig: <c>NULL</c> betyr «ingen observasjoner», og 0 ville betydd det samme — men
-/// det er <c>NULL</c> grensesnittet er skrevet for.
+/// TOMME RADER FÅR <c>NULL</c>, IKKE 0. En rad uten observasjoner skal ende uten verdi:
+/// <c>NULL</c> betyr «ingen observasjoner», og det er <c>NULL</c> grensesnittet er
+/// skrevet for.
+///
+/// ÉN SETNING PER TABELL, OG DET ER FOR BRUKERNE. Oppslagstabellene ble tidligere
+/// nullstilt i én setning og fylt i den neste, og den dyre skanningen lå MELLOM dem.
+/// Basen kjører med <c>READ_COMMITTED_SNAPSHOT</c>, så nullstillingen ble synlig så
+/// snart den committet — og grensesnittet viste tomme fasettall gjennom hele
+/// tellingen, som for <c>Area</c> er minutter over 64 millioner rader.
+///
+/// En <c>LEFT JOIN</c> gir samme sluttilstand: rader uten treff får <c>t.Antall</c> =
+/// <c>NULL</c>, akkurat som nullstillingen ga dem. Men nå skjer alt i én implisitt
+/// transaksjon, så leserne ser de gamle tallene til de nye er ferdige. Skanningen er
+/// like dyr; den er bare ikke lenger synlig.
+///
+/// <c>Taxon</c> KOMMER DIT PÅ EN ANNEN VEI. Den har seks kolonner og en kumulativ løkke
+/// som må lese sine egne delresultater for å summere oppover hierarkiet, så én setning
+/// er umulig. Den regner i stedet hele veien i en mellomtabell og skriver til
+/// <c>dbo.Taxon</c> i én avsluttende <c>UPDATE</c>. Samme egenskap, annen mekanikk.
 ///
 /// DETTE ER ETTERARBEID, IKKE DEL AV IMPORTEN. Hver setning skanner hele
 /// <c>Observation</c>, så de hører i en egen jobb etter importen (plan 4.5 punkt 12).
@@ -61,11 +76,9 @@ public static class ObservationCountSql
     /// tall her, men er ikke søkbart. Dagens oppførsel.
     /// </summary>
     private static string Area => """
-        UPDATE dbo.Area SET ObservationCount = NULL;
-
         UPDATE a SET a.ObservationCount = t.Antall
         FROM dbo.Area a
-        INNER JOIN (
+        LEFT JOIN (
             SELECT la.AreaId, COUNT_BIG(1) AS Antall
             FROM dbo.Observation o
             INNER JOIN dbo.LocationAreas la ON la.LocationId = o.LocationId
@@ -74,22 +87,18 @@ public static class ObservationCountSql
         """;
 
     private static string BasisOfRecord => """
-        UPDATE dbo.BasisOfRecord SET ObservationCount = NULL;
-
         UPDATE b SET b.ObservationCount = t.Antall
         FROM dbo.BasisOfRecord b
-        INNER JOIN (
+        LEFT JOIN (
             SELECT BasisOfRecordId, COUNT_BIG(1) AS Antall
             FROM dbo.Observation GROUP BY BasisOfRecordId
         ) t ON t.BasisOfRecordId = b.Id;
         """;
 
     private static string Category => """
-        UPDATE dbo.Category SET ObservationCount = NULL;
-
         UPDATE c SET c.ObservationCount = t.Antall
         FROM dbo.Category c
-        INNER JOIN (
+        LEFT JOIN (
             SELECT CategoryId, COUNT_BIG(1) AS Antall
             FROM dbo.Observation WHERE CategoryId IS NOT NULL GROUP BY CategoryId
         ) t ON t.CategoryId = c.Id;
@@ -106,11 +115,9 @@ public static class ObservationCountSql
     /// er samme semantikk som relasjonstabellen hadde.
     /// </summary>
     private static string Organization => """
-        UPDATE dbo.Organization SET ObservationCount = NULL;
-
         UPDATE org SET org.ObservationCount = t.Antall
         FROM dbo.Organization org
-        INNER JOIN (
+        LEFT JOIN (
             SELECT OrgId, COUNT_BIG(1) AS Antall
             FROM (
                 SELECT DISTINCT o.Id AS ObservationId, o.InstitutionOrgId AS OrgId
@@ -127,33 +134,27 @@ public static class ObservationCountSql
         """;
 
     private static string Behavior => """
-        UPDATE dbo.Behavior SET ObservationCount = NULL;
-
         UPDATE b SET b.ObservationCount = t.Antall
         FROM dbo.Behavior b
-        INNER JOIN (
+        LEFT JOIN (
             SELECT ob.BehaviorId, COUNT_BIG(1) AS Antall
             FROM dbo.ObservationBehaviors ob GROUP BY ob.BehaviorId
         ) t ON t.BehaviorId = b.Id;
         """;
 
     private static string Tag => """
-        UPDATE dbo.Tag SET ObservationCount = NULL;
-
         UPDATE g SET g.ObservationCount = t.Antall
         FROM dbo.Tag g
-        INNER JOIN (
+        LEFT JOIN (
             SELECT ot.TagId, COUNT_BIG(1) AS Antall
             FROM dbo.ObservationTags ot GROUP BY ot.TagId
         ) t ON t.TagId = g.Id;
         """;
 
     private static string TaxonGroup => """
-        UPDATE dbo.TaxonGroup SET ObservationCount = NULL;
-
         UPDATE tg SET tg.ObservationCount = t.Antall
         FROM dbo.TaxonGroup tg
-        INNER JOIN (
+        LEFT JOIN (
             SELECT TaxonGroupId, COUNT_BIG(1) AS Antall
             FROM dbo.Observation WHERE TaxonGroupId IS NOT NULL GROUP BY TaxonGroupId
         ) t ON t.TaxonGroupId = tg.Id;
@@ -172,63 +173,92 @@ public static class ObservationCountSql
     ///
     /// LØKKEN GÅR OPPOVER FRA <see cref="CumulativeStartRank"/>: et takson får sitt eget
     /// tall pluss summen av barnas kumulative tall, så barna må være ferdige først.
+    ///
+    /// REGNES I <c>#tx</c> OG SKRIVES I ÉN SETNING TIL SLUTT. De andre sju tabellene
+    /// klarer seg med en <c>LEFT JOIN</c>, men denne kan ikke: løkken må lese sine egne
+    /// delresultater for å summere oppover, og gjorde den det mot <c>dbo.Taxon</c>,
+    /// ville leserne sett 24 runder med halvferdige kumulative tall. Mellomtabellen
+    /// flytter hele regnestykket ut av syne, og den avsluttende <c>UPDATE</c>-en er det
+    /// ene øyeblikket noe endrer seg.
+    ///
+    /// SEMANTIKKEN ER UENDRET, og de to tilfellene er ulike med vilje: de tre rene
+    /// tellingene ender <c>NULL</c> når taksonet ikke har funn, mens de kumulative
+    /// ender <c>0</c> — <c>ISNULL(...,0)</c> i løkken. Et takson med rang utenfor
+    /// 1–<see cref="CumulativeStartRank"/> røres aldri av løkken og beholder
+    /// <c>NULL</c> i alle tre kumulative kolonner.
     /// </summary>
     private static string Taxon =>
         $"""
-         UPDATE dbo.Taxon SET
-             ObservationCount = NULL,
-             WeeklyObservationCount = NULL,
-             DailyObservationCount = NULL,
-             CumulativeObservationCount = NULL,
-             WeeklyCumulativeObservationCount = NULL,
-             DailyCumulativeObservationCount = NULL;
+         IF OBJECT_ID('tempdb..#tx') IS NOT NULL DROP TABLE #tx;
 
-         UPDATE t SET t.ObservationCount = k.Antall
-         FROM dbo.Taxon t
-         INNER JOIN (
+         SELECT t.Id, t.ParentTaxonId, t.TaxonRankId,
+                Obs    = CAST(NULL AS int), Uke    = CAST(NULL AS int), Dogn    = CAST(NULL AS int),
+                KumObs = CAST(NULL AS int), KumUke = CAST(NULL AS int), KumDogn = CAST(NULL AS int)
+         INTO #tx
+         FROM dbo.Taxon t;
+
+         CREATE UNIQUE CLUSTERED INDEX IX_tx ON #tx (Id);
+         CREATE INDEX IX_tx_forelder ON #tx (ParentTaxonId);
+         CREATE INDEX IX_tx_rang ON #tx (TaxonRankId);
+
+         UPDATE x SET x.Obs = k.Antall
+         FROM #tx x
+         LEFT JOIN (
              SELECT TaxonId, COUNT_BIG(1) AS Antall
              FROM dbo.Observation WHERE TaxonId IS NOT NULL GROUP BY TaxonId
-         ) k ON k.TaxonId = t.Id;
+         ) k ON k.TaxonId = x.Id;
 
-         UPDATE t SET t.WeeklyObservationCount = k.Antall
-         FROM dbo.Taxon t
-         INNER JOIN (
+         UPDATE x SET x.Uke = k.Antall
+         FROM #tx x
+         LEFT JOIN (
              SELECT TaxonId, COUNT_BIG(1) AS Antall
              FROM dbo.Observation
              WHERE TaxonId IS NOT NULL
                AND DateTimeCollected >= DATEADD(DAY, -7, SYSUTCDATETIME())
              GROUP BY TaxonId
-         ) k ON k.TaxonId = t.Id;
+         ) k ON k.TaxonId = x.Id;
 
-         UPDATE t SET t.DailyObservationCount = k.Antall
-         FROM dbo.Taxon t
-         INNER JOIN (
+         UPDATE x SET x.Dogn = k.Antall
+         FROM #tx x
+         LEFT JOIN (
              SELECT TaxonId, COUNT_BIG(1) AS Antall
              FROM dbo.Observation
              WHERE TaxonId IS NOT NULL
                AND DateTimeCollected >= DATEADD(DAY, -1, SYSUTCDATETIME())
              GROUP BY TaxonId
-         ) k ON k.TaxonId = t.Id;
+         ) k ON k.TaxonId = x.Id;
 
          DECLARE @rang INT = {CumulativeStartRank};
 
          WHILE @rang >= 1
          BEGIN
-             UPDATE t SET
-                 t.CumulativeObservationCount = ISNULL(t.ObservationCount, 0)
-                     + ISNULL((SELECT SUM(b.CumulativeObservationCount) FROM dbo.Taxon b
-                               WHERE b.ParentTaxonId = t.Id AND b.CumulativeObservationCount IS NOT NULL), 0),
-                 t.WeeklyCumulativeObservationCount = ISNULL(t.WeeklyObservationCount, 0)
-                     + ISNULL((SELECT SUM(b.WeeklyCumulativeObservationCount) FROM dbo.Taxon b
-                               WHERE b.ParentTaxonId = t.Id AND b.WeeklyCumulativeObservationCount IS NOT NULL), 0),
-                 t.DailyCumulativeObservationCount = ISNULL(t.DailyObservationCount, 0)
-                     + ISNULL((SELECT SUM(b.DailyCumulativeObservationCount) FROM dbo.Taxon b
-                               WHERE b.ParentTaxonId = t.Id AND b.DailyCumulativeObservationCount IS NOT NULL), 0)
-             FROM dbo.Taxon t
-             WHERE t.TaxonRankId = @rang;
+             UPDATE x SET
+                 x.KumObs = ISNULL(x.Obs, 0)
+                     + ISNULL((SELECT SUM(b.KumObs) FROM #tx b
+                               WHERE b.ParentTaxonId = x.Id AND b.KumObs IS NOT NULL), 0),
+                 x.KumUke = ISNULL(x.Uke, 0)
+                     + ISNULL((SELECT SUM(b.KumUke) FROM #tx b
+                               WHERE b.ParentTaxonId = x.Id AND b.KumUke IS NOT NULL), 0),
+                 x.KumDogn = ISNULL(x.Dogn, 0)
+                     + ISNULL((SELECT SUM(b.KumDogn) FROM #tx b
+                               WHERE b.ParentTaxonId = x.Id AND b.KumDogn IS NOT NULL), 0)
+             FROM #tx x
+             WHERE x.TaxonRankId = @rang;
 
              SET @rang = @rang - 1;
          END;
+
+         UPDATE t SET
+             t.ObservationCount                 = x.Obs,
+             t.WeeklyObservationCount           = x.Uke,
+             t.DailyObservationCount            = x.Dogn,
+             t.CumulativeObservationCount       = x.KumObs,
+             t.WeeklyCumulativeObservationCount = x.KumUke,
+             t.DailyCumulativeObservationCount  = x.KumDogn
+         FROM dbo.Taxon t
+         INNER JOIN #tx x ON x.Id = t.Id;
+
+         DROP TABLE #tx;
          """;
 }
 

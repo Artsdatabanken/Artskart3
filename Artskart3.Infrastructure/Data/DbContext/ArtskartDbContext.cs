@@ -81,6 +81,8 @@ public partial class ArtskartDbContext : DbContext, IArtsKartDbContext
 
     public virtual DbSet<OrganizationType> OrganizationTypes { get; set; }
 
+    public virtual DbSet<ImportProgress> ImportProgresses { get; set; }
+
     public virtual DbSet<ProcessRecordResult> ProcessRecordResults { get; set; }
 
     public virtual DbSet<ProcessSourceDataResult> ProcessSourceDataResults { get; set; }
@@ -828,6 +830,17 @@ public partial class ArtskartDbContext : DbContext, IArtsKartDbContext
             entity.HasKey(e => e.Id).HasName("PK_dbo.ProcessSourceDataResult");
 
             entity.ToTable("ProcessSourceDataResult");
+        });
+
+        modelBuilder.Entity<ImportProgress>(entity =>
+        {
+            // NodeId er nøkkelen og settes av importen, ikke av databasen.
+            entity.HasKey(e => e.NodeId).HasName("PK_dbo.ImportProgress");
+
+            entity.ToTable("ImportProgress");
+
+            entity.Property(e => e.NodeId).ValueGeneratedNever();
+            entity.Property(e => e.UpdatedAt).HasColumnType("datetime2");
         });
 
         modelBuilder.Entity<ProsessEngineHistory>(entity =>

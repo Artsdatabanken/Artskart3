@@ -5,7 +5,11 @@ using Microsoft.Data.SqlClient;
 namespace Artskart3.Workers.Maintenance;
 
 /// <summary>
-/// Hangfire recurring job som kjører før harvest for å sikre at referansedata er oppdatert.
+/// Vedlikeholdet som hører etter en import.
+///
+/// KALLES FRA <see cref="Artskart3.Workers.Import.ImportJob"/>, ikke fra en egen cron.
+/// En cron ville vært et veddemål på hvor lenge importen tar. Jobben kan fortsatt
+/// startes for hånd fra Hangfire-dashbordet.
 ///
 /// Ansvarsområder:
 /// - Taksonomi-sync: Oppdaterer taksontabellene fra Artsdatabankens taksonomi-API

@@ -95,7 +95,65 @@ public static class PublishSql
 
         IF EXISTS (SELECT ProxyId FROM #stg_Observation GROUP BY ProxyId HAVING COUNT(*) > 1)
         BEGIN
-            THROW 50002, 'Staging inneholder samme ProxyId mer enn en gang.', 1;
+            -- MELDINGEN MÅ NAVNGI VERDIEN. Den gamle sa at det fantes en dublett,
+            -- men ikke hvilken. Node 106, 10. november 2026: fem forklaringer ble
+            -- undersøkt og utelukket - versaler, blanktegn i OccurenceId, blanktegn
+            -- i CatalogNumber, manglende steg i kjeden, feil stegrekkefølge - uten
+            -- at noen av dem passet. Diagnosen sto fast fordi dataene ikke var med.
+            --
+            -- VARIANTER ER DET AVGJØRENDE TALLET. ProxyId-kolonnen er CI_AS, så
+            -- GROUP BY her er versal- og blanktegnsnøytral, mens HashSet-et i
+            -- ImportCheckUniqueIdStep er ordinalt. Er varianter = 1, er strengene
+            -- byte-identiske, og da SKULLE steget fanget dem - feilen ligger da
+            -- oppstrøms, ikke i sammenligningen. Er varianter > 1, er det en
+            -- kollasjonsforskjell, og tegn/bytes viser hvilken.
+            DECLARE @dubletter nvarchar(max) = N'';
+
+            SELECT @dubletter = @dubletter
+                 + N' | [' + d.ProxyId + N'] x' + CAST(d.Antall AS nvarchar(10))
+                 + N' varianter=' + CAST(d.Varianter AS nvarchar(10))
+                 + N' tegn=' + CAST(d.MinTegn AS nvarchar(10)) + N'-' + CAST(d.MaksTegn AS nvarchar(10))
+                 + N' bytes=' + CAST(d.MinBytes AS nvarchar(10)) + N'-' + CAST(d.MaksBytes AS nvarchar(10))
+            FROM (SELECT TOP (5) ProxyId,
+                         COUNT(*) AS Antall,
+                         COUNT(DISTINCT CONVERT(varbinary(510), ProxyId)) AS Varianter,
+                         MIN(LEN(ProxyId)) AS MinTegn, MAX(LEN(ProxyId)) AS MaksTegn,
+                         MIN(DATALENGTH(ProxyId)) AS MinBytes, MAX(DATALENGTH(ProxyId)) AS MaksBytes
+                  FROM #stg_Observation
+                  GROUP BY ProxyId HAVING COUNT(*) > 1
+                  ORDER BY COUNT(*) DESC) d;
+
+            -- VARIANTENE I BYTES, MED KILDEFELTENE. Gruppesammendraget alene holdt
+            -- ikke: for node 106 sa det varianter=2 og tegn=34-35, men et sok i
+            -- cachen fant ingen to poster med kollasjonslike OccurrenceID. Da er
+            -- bytene det eneste som avgjor hva som faktisk skiller de to.
+            DECLARE @varianter nvarchar(max) = N'';
+
+            -- GRUPPER PAA BYTES, IKKE PAA STRENGEN. Forste utgave brukte SELECT
+            -- DISTINCT paa ProxyId/CatalogNumber/OccurrenceId - og DISTINCT bruker
+            -- kollasjonen, saa de to radene ble slaatt sammen til en. Da viste
+            -- meldingen bare en variant: nettopp sammenslaaingen vi leter etter.
+            -- CONVERT til varbinary gjor sammenligningen byte-eksakt.
+            SELECT @varianter = STRING_AGG(CAST(s.Linje AS nvarchar(max)), N'')
+            FROM (SELECT TOP (6)
+                         N' // proxy=' + CONVERT(varchar(max), g.ProxyBytes, 2)
+                       + N' occ=' + CONVERT(varchar(max), g.OccBytes, 2)
+                       + N' cat=[' + ISNULL(MAX(g.CatalogNumber), N'(null)') + N']'
+                       + N' x' + CAST(COUNT(*) AS nvarchar(10)) AS Linje
+                  FROM (SELECT CONVERT(varbinary(510), ProxyId) AS ProxyBytes,
+                               CONVERT(varbinary(510), OccurrenceId) AS OccBytes,
+                               CatalogNumber
+                        FROM #stg_Observation
+                        WHERE ProxyId IN (SELECT ProxyId FROM #stg_Observation
+                                          GROUP BY ProxyId HAVING COUNT(*) > 1)) g
+                  GROUP BY g.ProxyBytes, g.OccBytes) s;
+
+            DECLARE @feil50002 nvarchar(2048) =
+                N'Staging inneholder samme ProxyId mer enn en gang:'
+                + LEFT(ISNULL(@dubletter, N' (sammendrag mangler)'), 700)
+                + LEFT(ISNULL(@varianter, N' (varianter mangler)'), 1200);
+
+            THROW 50002, @feil50002, 1;
         END;
 
         IF EXISTS (SELECT LookupId FROM #stg_Location GROUP BY LookupId HAVING COUNT(*) > 1)
@@ -169,6 +227,50 @@ public static class PublishSql
                 THROW 50007, 'Staging inneholder maskerte observasjoner med originalkoordinaten i behold.', 1;
             END;
         END;
+        """;
+
+    /// <summary>
+    /// Finner identiteter databasen ikke kan skille fra hverandre, og peker ut hvilken
+    /// byteform som beholdes. Returnerer ingen rader når alt er i orden.
+    ///
+    /// KJØRES FØR TRANSAKSJONEN, ikke som et publiseringssteg. Da er det ingenting å
+    /// rulle tilbake, og kalleren kan ta posten ut av bunten og publisere runden på
+    /// nytt uten at noe er skrevet.
+    ///
+    /// HVORFOR `GROUP BY ProxyId` IKKE ER BYTE-EKSAKT: kolonnens kollasjon avgjør, og i
+    /// <c>SQL_Latin1_General_CP1_CI_AS</c> er «æ» en ekspansjon av «ae». Katalognumrene
+    /// `AM-334ae-2012` og `AM-334æ-2012` havner derfor i samme gruppe enda de er to
+    /// forskjellige observasjoner. I <c>Danish_Norwegian_CI_AS</c>, som produksjon
+    /// bruker, oppstår kollisjonen ikke. Se ForskjellerAK2OgAK3.md kapittel 7d og 7h.
+    ///
+    /// `Byteformer > 1` SKILLER DE TO TILFELLENE. Er det bare én byteform i gruppen, er
+    /// det en ekte dublett — og den skulle <c>ImportCheckUniqueIdStep</c> fanget. Da
+    /// returneres ingenting her, og vakten i <see cref="Kontroll"/> ruller tilbake, som
+    /// den skal: det er en feil oppstrøms, ikke et kollasjonsutslag.
+    ///
+    /// VINNEREN ER FØRST I BYTEREKKEFØLGE, og valget er vilkårlig med vilje. Postene er
+    /// ikke dubletter, så ingen av dem er «feil». Kravet er bare at utfallet er det
+    /// samme hver gang, slik at en ommåling gir samme svar.
+    /// </summary>
+    public static string DuplicateIdentityQuery => """
+        WITH rader AS (
+            SELECT ProxyId, CONVERT(varbinary(510), ProxyId) AS Bytes
+            FROM #stg_Observation),
+        varianter AS (
+            SELECT ProxyId,
+                   Bytes,
+                   COUNT(*) AS Rader,
+                   COUNT(*) OVER (PARTITION BY ProxyId) AS Byteformer,
+                   ROW_NUMBER() OVER (PARTITION BY ProxyId ORDER BY Bytes) AS Rad
+            FROM rader
+            GROUP BY ProxyId, Bytes)
+        SELECT v.ProxyId,
+               CONVERT(varchar(max), v.Bytes, 2) AS Hex,
+               v.Rader,
+               CASE WHEN v.Rad = 1 THEN 1 ELSE 0 END AS ErVinner
+        FROM varianter v
+        WHERE v.Byteformer > 1
+        ORDER BY v.ProxyId, v.Rad;
         """;
 
     /// <summary>

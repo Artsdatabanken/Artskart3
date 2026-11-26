@@ -24,6 +24,21 @@ public class CacheReadOptions
     public int? MaxRecords { get; set; }
 
     /// <summary>
+    /// Gjenopptakelsespunkt: bare poster med en cache-rad-<c>Id</c> strengt større enn
+    /// denne leses. <c>0</c> leser noden fra begynnelsen.
+    ///
+    /// LESEREN PAGINERER PÅ NØKKEL, så dette er ikke et hopp over en offset - det er
+    /// den samme grensen hver batch allerede bruker, bare satt fra utsiden. En node som
+    /// ble avbrutt etter runde 12 fortsetter der runde 12 sluttet.
+    ///
+    /// VIRKER IKKE SAMMEN MED <see cref="ChangedAfter"/>. Den inkrementelle stien
+    /// sorterer på <c>(TrackInfoDateImported, Id)</c>, og en rad-id alene plasserer
+    /// ingen entydig grense i den rekkefølgen. <c>CacheRecordReader</c> kaster
+    /// framfor å lese feil.
+    /// </summary>
+    public int StartAfterCacheRowId { get; set; }
+
+    /// <summary>
     /// Antall rader per spørring mot cachen. Hver rad bærer en komprimert blob, så
     /// dette styrer minnebruken under lesing mer enn noe annet.
     /// </summary>

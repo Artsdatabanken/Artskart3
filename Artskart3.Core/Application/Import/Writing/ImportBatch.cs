@@ -158,6 +158,54 @@ public class ImportBatch
     private static bool ErOmriss(Geometry? geometri) =>
         geometri is not null && geometri.NumPoints > 1;
 
+
+    /// <summary>
+    /// Fjerner postene med de oppgitte identitetene, og lokalitetene ingen gjenværende
+    /// post bruker. Returnerer hvor mange poster som gikk ut.
+    ///
+    /// KALLES NÅR DATABASEN IKKE KAN SKILLE TO IDENTITETER. Se
+    /// <see cref="DuplicateIdentityException"/> for hvorfor det kan skje med poster som
+    /// ikke er dubletter.
+    ///
+    /// SAMMENLIGNINGEN ER ORDINAL, MED VILJE. Kollisjonen finnes bare i databasens
+    /// kollasjon — `æ` og `ae` er samme verdi i `SQL_Latin1_General_CP1_CI_AS` — og
+    /// identitetene kommer tilbake derfra i byteform. Var sammenligningen her
+    /// kollasjonslik, ville den tatt med seg BEGGE postene i paret.
+    ///
+    /// BARNA FØLGER MED AV SEG SELV. Alle de elleve staging-tabellene som bærer
+    /// <c>ProxyId</c> projiseres fra <see cref="Observations"/>, så en post som er ute
+    /// av lista har ingen rader noe sted. Det er grunnen til at fjerningen hører her og
+    /// ikke i SQL: der måtte elleve tabeller ryddes hver for seg, og barneradene kan
+    /// ikke skilles på <c>ProxyId</c> under den kollasjonen som skapte kollisjonen.
+    /// </summary>
+    public int Fjern(IReadOnlyCollection<string> proxyIds)
+    {
+        ArgumentNullException.ThrowIfNull(proxyIds);
+
+        if (proxyIds.Count == 0) return 0;
+
+        var skalUt = new HashSet<string>(proxyIds, StringComparer.Ordinal);
+
+        var fjernet = _observations.RemoveAll(
+            x => x.ProxyId is not null && skalUt.Contains(x.ProxyId));
+
+        if (fjernet == 0) return 0;
+
+        // Lokaliteter deles på tvers av poster, så en kan bare slippes når ingen
+        // gjenværende post bruker den. Uten dette ble en foreldreløs rad skrevet til
+        // Location.
+        var ibruk = _observations
+            .Select(x => x.Location?.LookupId)
+            .Where(x => !string.IsNullOrEmpty(x))
+            .ToHashSet(StringComparer.Ordinal);
+
+        foreach (var lookupId in _locations.Keys.Where(x => !ibruk.Contains(x)).ToList())
+        {
+            _locations.Remove(lookupId);
+        }
+
+        return fjernet;
+    }
     public void Clear()
     {
         _observations.Clear();

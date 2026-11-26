@@ -1,3 +1,4 @@
+using Artskart3.Core.Application.Import.Annotations;
 using Artskart3.Core.Application.Import.Models;
 
 namespace Artskart3.Core.Application.Import;
@@ -23,9 +24,12 @@ namespace Artskart3.Core.Application.Import;
 /// infrastruktur — og enhetstestprosjektet ser ikke Workers. Workers eier batching,
 /// flush og tilstand; denne klassen eier én post.
 ///
-/// ANNOTASJONER OG HASH-SJEKK ER IKKE MED ENNÅ. Artskart 2 gjør begge inne i samme
-/// metode: annotasjoner før stegene (fase 10) og «hopp over uendret post» på hash
-/// pluss motor-ID (fase 9). Kroken hører hit når de fasene bygges.
+/// ANNOTASJONENE ANVENDES FØR STEGENE, slik Artskart 2 gjør det, og rekkefølgen er
+/// lastbærende — se kommentaren i <see cref="Process"/>. Matcheren er valgfri: er den
+/// <c>null</c>, kjører importen uten annotasjoner.
+///
+/// HASH-SJEKKEN ER IKKE MED ENNÅ. Artskart 2 gjør «hopp over uendret post» på hash pluss
+/// motor-ID inne i samme metode. Den kroken hører hit når fase 9 bygges.
 /// </summary>
 public class ImportRecordProcessor
 {
@@ -33,10 +37,24 @@ public class ImportRecordProcessor
     private readonly IImportStep[] _parallelSteps;
     private readonly IImportStep[] _postSteps;
     private readonly IImportIdentityStep? _identityStep;
+    private readonly AnnotationMatcher? _annotations;
 
-    public ImportRecordProcessor(IEnumerable<IImportStep> steps)
+    /// <param name="steps">Stegkjeden for denne nodekjøringen.</param>
+    /// <param name="annotations">
+    /// Annotasjonene for noden, eller <c>null</c> for å kjøre uten dem.
+    ///
+    /// MATCHEREN ER BYGGET PER NODE, fordi den indekserer datasettets annotasjoner på
+    /// <c>ProxyId</c> ved oppbygging. Det globale settet er det samme for alle noder, men
+    /// indeksen er billig nok å bygge om — 5 405 annotasjoner — og alternativet er en
+    /// delt tilstand mellom noder som ellers ikke deler noe.
+    /// </param>
+    public ImportRecordProcessor(
+        IEnumerable<IImportStep> steps,
+        AnnotationMatcher? annotations = null)
     {
         ArgumentNullException.ThrowIfNull(steps);
+
+        _annotations = annotations;
 
         var alle = steps.ToArray();
 
@@ -75,6 +93,26 @@ public class ImportRecordProcessor
         if (record.IsDeleted)
         {
             return ProcessDeleted(record, observation, context);
+        }
+
+        // ANNOTASJONENE ANVENDES FØR STEGENE, slik Artskart 2 gjør det
+        // (RecordsProcessor.cs:176, før oppgavekjeden starter). Rekkefølgen er
+        // lastbærende: en annotasjon kan sette ScientificName, Latitude, Longitude og
+        // CoordinateUncertaintyInMeters, og da må taksonomi- og geometristeget se den
+        // nye verdien. Kjørte vi dem etter, ville posten blitt tolket på kildens verdi
+        // og annotasjonen bare overskrevet resultatet halvveis.
+        //
+        // HASHEN RØRES IKKE. Artskart 2 regner den om her; se merknaden i
+        // AnnotationApplier for hvorfor det ikke er portert.
+        if (_annotations is not null)
+        {
+            var treff = _annotations.Match(record);
+
+            if (treff.Count > 0)
+            {
+                observation.AnnotationOutcomes =
+                    AnnotationApplier.Anvend(treff, record, observation, context);
+            }
         }
 
         var warnings = new List<ImportRecordResult>();

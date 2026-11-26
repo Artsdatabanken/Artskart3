@@ -46,6 +46,33 @@ public class ImportNodeRequest
 /// <param name="Rounds">Antall staging-runder som ble publisert.</param>
 /// <param name="Locations">Antall lokaliteter som ble skrevet, summert over rundene.</param>
 /// <param name="Elapsed">Tiden hele noden tok.</param>
+/// <param name="Stopped">
+/// Kjøringen ble bedt om å stoppe og gjorde det mellom to runder, så noden er ikke
+/// ferdig lest. Alt som er talt opp er publisert og vannmerket står ved siste runde —
+/// en ny kjøring fortsetter der. Skilles fra en ferdig node fordi en stoppet node
+/// hverken skal måles mot Artskart 2 eller merkes som ferdig.
+/// </param>
+/// <param name="LastTrackInfoDateImported">
+/// Det nye vannmerket: <c>TrackInfoDateImported</c> for den siste importerte posten.
+/// Blir <c>ImportState.TrackDateOfLastRecordProcessed</c>, og avgjør hvor neste
+/// inkrementelle kjøring begynner.
+///
+/// LØFTET OPP FRA RUNDERESULTATET, fordi <c>ImportState</c> skrives per NODE og ikke per
+/// runde. Den kunne ikke hentes fra framdriftssamleren i stedet: den opprettes bare for
+/// fulle lesinger, og de inkrementelle kjøringene er nettopp de som trenger merket.
+///
+/// <c>null</c> BETYR AT INGEN POST BLE IMPORTERT, og da skal merket stå som det var. En
+/// natt uten nye poster er det normale utfallet. Verdien flyttes bare av importerte
+/// poster — se <c>Merk</c> i <see cref="ImportBatchProcessor"/>.
+/// </param>
+/// <param name="LastCatalogNumber">
+/// Blir <c>ImportState.LastRecordImportedCatalogNumber</c>.
+/// </param>
+/// <param name="LastRecordDateLastModified">
+/// Blir <c>ImportState.LastRecordDateLastModified</c>. Artskart 2 bruker den sammen med
+/// katalognummeret til gjenoppretting, og de er med for at en base som senere leses av
+/// Artskart 2 skal se det den forventer.
+/// </param>
 public sealed record ImportNodeResult(
     int NodeId,
     int Read,
@@ -56,7 +83,12 @@ public sealed record ImportNodeResult(
     int Malformed,
     int Rounds,
     int Locations,
-    TimeSpan Elapsed);
+    TimeSpan Elapsed,
+    bool Stopped = false,
+    // Se param-taggene over for hvorfor disse tre er her og hva null betyr.
+    DateTime? LastTrackInfoDateImported = null,
+    string? LastCatalogNumber = null,
+    DateTime? LastRecordDateLastModified = null);
 
 /// <summary>
 /// Hva én publisert runde endte med, og hvor langt kjøringen er kommet.

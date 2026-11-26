@@ -59,12 +59,22 @@ public class PublishSqlTests
     /// <summary>
     /// En parameter skriveren ikke setter gir en kjøretidsfeil midt i en runde. Lista
     /// her er hele kontrakten mellom skriptet og <c>ObservationWriter</c>.
+    ///
+    /// LOKALVARIABLER TELLER IKKE MED. Skriptet deklarerer sine egne: vakten mot
+    /// dubletter bygger feilmeldingen sin av <c>@dubletter</c> og <c>@varianter</c>.
+    /// De er ikke en del av kontrakten, og uten dette skillet feilet testen på en
+    /// <c>DECLARE</c> — nettopp det den IKKE skal fange.
     /// </summary>
     [Fact]
     public void Bruker_bare_parameterne_skriveren_setter()
     {
+        var deklarerte = Regex.Matches(PublishSql.FullScript, @"DECLARE\s+(@\w+)")
+            .Select(x => x.Groups[1].Value)
+            .ToHashSet(StringComparer.OrdinalIgnoreCase);
+
         var parametere = Regex.Matches(PublishSql.FullScript, @"@\w+")
             .Select(x => x.Value)
+            .Where(x => !deklarerte.Contains(x))
             .Distinct()
             .ToList();
 

@@ -101,6 +101,10 @@ public class ImportServiceGuardTests
             Mock.Of<IOrganizationCreator>(),
             Mock.Of<IReferenceVariantWriter>(),
             context ?? Kontekst(),
+            // Attrappen svarer null på Hent, altså «noden er aldri kjørt». Disse testene
+            // går gjennom ImportNodeAsync, som ikke leser tilstanden — men den SKRIVES
+            // etter en fullført node, og uten en attrapp ville hver test kastet.
+            Mock.Of<IImportStateStore>(),
             innstillinger,
             TimeProvider.System,
             NullLogger<ImportService>.Instance,

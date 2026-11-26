@@ -96,6 +96,11 @@ public class ObservationWriter : IObservationWriter
 
         var rader = await KopierTilStaging(connection, batch, cancellationToken);
 
+        // FØR TRANSAKSJONEN. En kollisjon i identitetene skal ikke rulle tilbake
+        // arbeid som er i orden - kalleren tar posten ut av bunten og publiserer
+        // runden paa nytt. Se DuplicateIdentityException.
+        await KastVedUskillbareIdentiteter(connection, cancellationToken);
+
         var nå = DateTime.UtcNow;
 
         await using var transaksjon = (SqlTransaction)await connection.BeginTransactionAsync(cancellationToken);
@@ -137,6 +142,52 @@ public class ObservationWriter : IObservationWriter
             klokke.ElapsedMilliseconds);
 
         return new PublishResult(batch.Count, batch.Locations.Count, rader, klokke.Elapsed);
+    }
+
+    /// <summary>
+    /// Kaster hvis to poster i runden har identiteter databasen ikke kan skille.
+    ///
+    /// KJØRER FØR TRANSAKSJONEN, og det er hele poenget: ingenting er skrevet, så
+    /// kalleren kan ta posten ut av bunten og publisere runden på nytt. Lå sjekken inne
+    /// i publiseringen, måtte en kollisjon rulle tilbake arbeid som var i orden.
+    ///
+    /// EN KOLLISJON ER IKKE NØDVENDIGVIS EN DUBLETT — se
+    /// <see cref="DuplicateIdentityException"/>. Begge byteformene tas med i meldingen,
+    /// slik at paret kan rekonstrueres fra loggen.
+    /// </summary>
+    private async Task KastVedUskillbareIdentiteter(
+        SqlConnection connection,
+        CancellationToken cancellationToken)
+    {
+        await using var command = new SqlCommand(PublishSql.DuplicateIdentityQuery, connection)
+        {
+            CommandTimeout = _innstillinger.CommandTimeoutSeconds
+        };
+
+        var tapere = new List<string>();
+        var beskrivelse = new List<string>();
+
+        await using (var leser = await command.ExecuteReaderAsync(cancellationToken))
+        {
+            while (await leser.ReadAsync(cancellationToken))
+            {
+                var proxyId = leser.GetString(0);
+                var hex = leser.GetString(1);
+                var rader = leser.GetInt32(2);
+                var erVinner = leser.GetInt32(3) == 1;
+
+                beskrivelse.Add(
+                    $"{(erVinner ? "beholdes" : "slippes")} hex={hex} x{rader}");
+
+                if (!erVinner) tapere.Add(proxyId);
+            }
+        }
+
+        if (tapere.Count == 0) return;
+
+        throw new DuplicateIdentityException(
+            tapere,
+            "Identiteter databasen ikke kan skille: " + string.Join(" | ", beskrivelse));
     }
 
     private async Task OpprettStagingTabeller(SqlConnection connection, CancellationToken cancellationToken)

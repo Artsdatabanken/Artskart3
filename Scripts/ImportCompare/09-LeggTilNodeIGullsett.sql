@@ -6,8 +6,16 @@
     de nodene settet har bestatt av til na, sa en ny node ma registreres for
     importen kan kjore den.
 
-        sqlcmd -S localhost -E -d Artskart3Index_GullsettMedium -b
-          -v Node=23 -v CacheBase="Artskart2Cache-2026-9-22-14-36"
+        sqlcmd -S localhost -E -d Artskart3Index_GullsettFull -b
+          -v Node=23
+          -v NodenavnHex="560061007300630075006C00610072002000500..."
+          -v Sensitiv=0
+
+    NodenavnHex er UTF-16LE-bytene til nodenavnet, hex-kodet. Driveren bygger den;
+    manuelt kan den hentes med:
+
+        SELECT CONVERT(varchar(max), CAST(NodeName AS varbinary(max)), 2)
+        FROM dbo.HarvestStates WHERE Id = 23;   -- mot CACHEN
           -i Scripts\ImportCompare\09-LeggTilNodeIGullsett.sql
 
     NAVN OG IsSensitive HENTES FRA CACHEN, ikke skrives inn for hand.
@@ -60,17 +68,30 @@ BEGIN
     SET NOEXEC ON;
 END
 
+/* NODENAVNET SENDES INN, IKKE SLAATT OPP.
+   Skriptet leste tidligere [$(CacheBase)].dbo.HarvestStates med et tredelt navn.
+   Det virker bare naar cachen ligger paa samme instans — og produksjonscachen er
+   en AZURE SQL DATABASE, som ikke stotter spoerringer paa tvers av databaser i
+   det hele tatt. Kalleren (11-KjorNodeForNode.ps1) leser derfor navnet og
+   IsSensitive over sin egen tilkobling og sender dem hit.
+
+   NAVNET KOMMER SOM HEX av UTF-16LE-bytene, og det er to grunner til det:
+
+     1. sqlcmd-substitusjon er rent tekstlig, saa et nodenavn med apostrof ville
+        brutt SQL-en — «Lichen herbarium, Oslo (O) UiO» er ufarlig, men ikke alle
+        504 datakildenavnene er det.
+     2. Kodesiden. Et navn som «Vannmiljø» blir «Vannmilj?» gjennom sqlcmds
+        tekstkanal. Den feilen kostet to falske «feil identitet» i registeret
+        for den ble funnet.
+*/
 DECLARE @node int = $(Node);
-DECLARE @navn nvarchar(500);
-DECLARE @sensitiv bit;
+DECLARE @navn nvarchar(500) =
+    CAST(CAST(CONVERT(varbinary(max), '$(NodenavnHex)', 2) AS nvarchar(max)) AS nvarchar(500));
+DECLARE @sensitiv bit = $(Sensitiv);
 
-SELECT @navn = NodeName, @sensitiv = IsSensitive
-FROM [$(CacheBase)].dbo.HarvestStates
-WHERE Id = @node;
-
-IF @navn IS NULL
+IF @navn IS NULL OR LTRIM(RTRIM(@navn)) = N''
 BEGIN
-    RAISERROR(N'Node %d finnes ikke i HarvestStates i $(CacheBase). Avbryter.', 16, 1, @node);
+    RAISERROR(N'Node %d: tomt nodenavn sendt inn (-v NodenavnHex). Avbryter.', 16, 1, @node);
     SET NOEXEC ON;
 END
 

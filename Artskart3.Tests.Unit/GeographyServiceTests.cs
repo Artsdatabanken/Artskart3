@@ -480,4 +480,122 @@ public class GeographyServiceTests
         tjeneste.TryGetMunicipalityCentroid("Oslo", "Oslo", out _).Should().BeTrue(
             "de øvrige kommunene skal fortsatt kunne slås opp");
     }
+
+    // --- Svalbard og Jan Mayen (områdetype 6) -------------------------------
+
+    /// <summary>
+    /// Svalbard slik Artskart 3 modellerer det: øygruppa ligger i type 6, og fid 21 er
+    /// et havområde (type 4) som dekker både land og sjø. Ingen av dem er kommune eller
+    /// fylke, og ingen av dem heter «Svalbard» alene.
+    /// </summary>
+    private static FakeKilde SvalbardKilde() => new(
+        Område(1, "21", "Svalbard og Bjørnøya med havområder", 4, true,
+               Rute(400000, 8600000, 800000, 8900000)),
+        Område(2, "2101", "Svalbard med kystnære områder", 6, true,
+               Rute(500000, 8700000, 650000, 8800000), parentFid: "21"),
+        Område(3, "2201", "Jan Mayen med kystnære områder", 6, true,
+               Rute(-350000, 8030000, -320000, 8050000), parentFid: "22"),
+        Område(4, "0301", "Oslo", 1, true, Rute(250000, 6630000, 275000, 6660000), parentFid: "03"),
+        Område(5, "03", "Oslo", 2, true, Rute(240000, 6620000, 285000, 6670000)));
+
+    [Fact]
+    public void Stedsnavnet_Svalbard_alene_finner_oygruppa()
+    {
+        // MÅLT 11. november 2026: 5 644 observasjoner mistet posisjonen fordi
+        // sentroidordboken bare ble bygget av kommuner og fylker. Kilden skriver
+        // «Svalbard», områdene heter «Svalbard med kystnære områder».
+        var tjeneste = Tjeneste(SvalbardKilde());
+
+        tjeneste.TryGetMunicipalityCentroid("Svalbard", null, out var treff).Should().BeTrue(
+            "kilden skriver stedsnavnet alene");
+
+        treff!.Point.X.Should().BeApproximately(575000, 1, "senterpunktet til fid 2101");
+        treff.Point.Y.Should().BeApproximately(8750000, 1);
+    }
+
+    [Fact]
+    public void Jan_Mayen_finner_oygruppa_pa_samme_mate()
+    {
+        var tjeneste = Tjeneste(SvalbardKilde());
+
+        tjeneste.TryGetMunicipalityCentroid("Jan Mayen", null, out var treff).Should().BeTrue();
+        treff!.Point.X.Should().BeApproximately(-335000, 1);
+    }
+
+    [Fact]
+    public void Det_fulle_omradenavnet_virker_ogsaa()
+    {
+        var tjeneste = Tjeneste(SvalbardKilde());
+
+        tjeneste.TryGetMunicipalityCentroid("Svalbard med kystnære områder", null, out var treff)
+            .Should().BeTrue("omradet registreres under sitt eget navn, ikke bare stedsnavnet");
+
+        treff!.Point.X.Should().BeApproximately(575000, 1);
+    }
+
+    [Fact]
+    public void Stedsnavnet_finnes_ogsaa_i_fylkesformen()
+    {
+        // Av de 5 644 kom 5 557 fra Artskart 2s FYLKE «Svalbard» og 65 fra KOMMUNEN med
+        // samme navn. Kommer navnet i fylkesfeltet, skal det fortsatt treffe.
+        var tjeneste = Tjeneste(SvalbardKilde());
+
+        tjeneste.TryGetMunicipalityCentroid("ukjent kommune", "Svalbard", out var treff)
+            .Should().BeTrue();
+
+        treff!.Point.X.Should().BeApproximately(575000, 1);
+    }
+
+    [Fact]
+    public void Havomradet_blir_ikke_med_i_sentroidoppslaget()
+    {
+        // Fid 21 er type 4 og dekker både land og sjø. Tok den plass i ordboken, ville
+        // en post på Svalbard fått et senterpunkt 69 km unna — Artskart 3s fid 21 har
+        // overtatt Artskart 2s fid 99-geometri.
+        var tjeneste = Tjeneste(SvalbardKilde());
+
+        // Oppslaget svarer likevel: siste utvei, «fylkesfeltet som kommunenavn», gjør
+        // FirstOrDefault(Municipality == fylke), og med tomt fylkesfelt treffer den
+        // vilkårlig. Det er eldre oppførsel og ikke det denne testen handler om.
+        // Invarianten er at havområdets EGET senterpunkt aldri returneres.
+        tjeneste.TryGetMunicipalityCentroid("Svalbard og Bjørnøya med havområder", null, out var treff);
+
+        treff?.Point.X.Should().NotBeApproximately(600000, 1,
+            "fid 21 er type 4 og skal ikke staa i ordboken");
+    }
+
+    [Fact]
+    public void Fastlandet_slas_fortsatt_opp()
+    {
+        var tjeneste = Tjeneste(SvalbardKilde());
+
+        tjeneste.TryGetMunicipalityCentroid("Oslo", "Oslo", out var treff).Should().BeTrue();
+        treff!.MatchedOn.Should().Be("kommune+fylke");
+    }
+
+    [Fact]
+    public void Stedsnavn_som_peker_paa_ukjent_fid_gir_ikke_oygruppa()
+    {
+        // Tabellen oversetter stedsnavn til fid, og fid-ene er gjenbrukt mellom basene:
+        // Artskart 2s 2102 er Hopen, Artskart 3s er Kong Karls Land. Blir de
+        // omnummerert, slutter navnet å peke på området — og `Last` logger en advarsel
+        // om det, slik at det ikke skjer i stillhet.
+        var kilde = new FakeKilde(
+            Område(1, "9988", "Svalbard med kystnære områder", 6, true,
+                   Rute(500000, 8700000, 650000, 8800000)),
+            Område(2, "0301", "Oslo", 1, true, Rute(250000, 6630000, 275000, 6660000), parentFid: "03"),
+            Område(3, "03", "Oslo", 2, true, Rute(240000, 6620000, 285000, 6670000)));
+
+        var tjeneste = Tjeneste(kilde);
+
+        tjeneste.TryGetMunicipalityCentroid("Svalbard", null, out var treff);
+
+        treff?.Point.X.Should().NotBeApproximately(575000, 1,
+            "fid 9988 står ikke i tabellen, så stedsnavnet oversettes ikke");
+
+        tjeneste.TryGetMunicipalityCentroid("Svalbard med kystnære områder", null, out var fullt)
+            .Should().BeTrue("områdets eget navn virker uavhengig av tabellen");
+
+        fullt!.Point.X.Should().BeApproximately(575000, 1);
+    }
 }

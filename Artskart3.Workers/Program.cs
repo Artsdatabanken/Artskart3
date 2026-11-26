@@ -66,7 +66,6 @@ builder.Services.AddScoped<IArtsKartDbContext>(provider =>
 // loggen allerede sagt hvorfor.
 var cacheConnectionString = builder.Configuration.GetConnectionString("ArtskartCache");
 builder.Services.AddCacheReader(cacheConnectionString);
-builder.Services.AddImportServices();
 
 if (string.IsNullOrWhiteSpace(cacheConnectionString))
 {
@@ -74,11 +73,16 @@ if (string.IsNullOrWhiteSpace(cacheConnectionString))
         "ConnectionStrings:ArtskartCache er ikke satt. Importjobber kan ikke lese fra cache-databasen.");
 }
 
-// Importens egne innstillinger. Standardverdiene er trygge: 250 000 poster per runde,
-// alle aktive noder, og maskeringssperren slått på — se ImportOptions.
+// Importens egne innstillinger. Standardverdiene er trygge: 250 000 poster per runde og
+// alle aktive noder — se ImportOptions.
+//
+// LESES FOER AddImportServices, fordi annotasjonskilden avgjoeres ved registrering: er
+// AnnotationFixtureDirectory tom, registreres den ikke, og importen kjoerer uten
+// annotasjoner. Se merknaden i AddImportServices.
 var importOptions = builder.Configuration.GetSection(ImportOptions.SectionName).Get<ImportOptions>()
                     ?? new ImportOptions();
 builder.Services.AddSingleton(importOptions);
+builder.Services.AddImportServices(importOptions);
 
 // Skrivingen har sin egen tilkobling fordi staging-tabellene lever i sesjonen og
 // derfor ikke kan dele EFs. Samme database, egen forbindelse.
@@ -246,7 +250,24 @@ void RegisterRecurringJobs(IRecurringJobManager recurringJobManager, IConfigurat
         job => job.RunAsync(CancellationToken.None),
         verneområderCron);
 
-    // Fremtidige jobber (harvest, import, vedlikehold) registreres her
+    // IMPORTEN, NATTLIG. Modusen velges per node av ImportModeSelector: den første
+    // kjøringen av en node leser alt, deretter leses bare det som har endret seg siden
+    // ImportState.TrackDateOfLastRecordProcessed. Ett kall gjør altså både
+    // førstegangsimporten og de nattlige påfyllingene — det er ikke to jobber.
+    //
+    // 02:00, etter verneområdene (00:30) og harvest (01:00 når den kommer), i den
+    // rekkefølgen plan 4.6 beskriver.
+    //
+    // MERK `Import:Nodes`. Er den satt, kjøres BARE de nodene — den finnes for
+    // paritetsriggen og for feilsøking. I produksjon skal den være tom, ellers står
+    // resten av datakildene stille uten at noe sier fra.
+    var importCron = schedules["Import"] ?? "0 2 * * *";
+    recurringJobManager.AddOrUpdate<ImportJob>(
+        "import-nightly",
+        job => job.ExecuteAsync(CancellationToken.None),
+        importCron);
+
+    // Fremtidige jobber (harvest, vedlikehold) registreres her
 }
 
 // Legger verneområdejobben i kø med en gang hvis forrige kjøring er ukjent eller for

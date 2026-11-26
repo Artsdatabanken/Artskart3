@@ -265,4 +265,52 @@ public class CacheRecordReaderTests
 
         noder.Should().Equal([(18, 1), (50, 2), (113, 2)]);
     }
+
+    // --- Gjenopptakelse ----------------------------------------------------
+
+    [Fact]
+    public async Task ReadNodeAsync_starter_etter_oppgitt_radid()
+    {
+        using var context = NyKontekst(Rad(1, 50), Rad(2, 50), Rad(3, 50), Rad(4, 50));
+        var leser = NyLeser(context);
+
+        var poster = await leser.ReadNodeAsync(
+            50,
+            new CacheReadOptions { StartAfterCacheRowId = 2 },
+            CancellationToken.None).ToListAsync();
+
+        poster.Select(x => x.CacheRowId).Should().Equal([3, 4]);
+    }
+
+    [Fact]
+    public async Task ReadNodeAsync_leser_hele_noden_nar_merket_er_null()
+    {
+        using var context = NyKontekst(Rad(1, 50), Rad(2, 50));
+        var leser = NyLeser(context);
+
+        var poster = await leser.ReadNodeAsync(
+            50,
+            new CacheReadOptions { StartAfterCacheRowId = 0 },
+            CancellationToken.None).ToListAsync();
+
+        poster.Should().HaveCount(2);
+    }
+
+    /// <summary>
+    /// Den inkrementelle stien sorterer paa (TrackInfoDateImported, Id), der en rad-id
+    /// alene ikke er en entydig grense. Aa feile er riktigere enn aa lese halve noden.
+    /// </summary>
+    [Fact]
+    public async Task ReadNodeAsync_nekter_aa_kombinere_merket_med_changedafter()
+    {
+        using var context = NyKontekst(Rad(1, 50), Rad(2, 50));
+        var leser = NyLeser(context);
+
+        var handling = async () => await leser.ReadNodeAsync(
+            50,
+            new CacheReadOptions { StartAfterCacheRowId = 1, ChangedAfter = Basis },
+            CancellationToken.None).ToListAsync();
+
+        await handling.Should().ThrowAsync<ArgumentException>();
+    }
 }

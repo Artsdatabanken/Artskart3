@@ -1,3 +1,4 @@
+using Artskart3.Core.Application.Import.Helpers;
 using Artskart3.Core.Application.Import.Sensitivity;
 using Artskart3.Core.Domain.Enums;
 
@@ -140,6 +141,19 @@ public class ImportedObservation
     public bool HasAnnotations { get; set; }
 
     /// <summary>
+    /// Hva som skjedde med hver annotasjon som traff posten. Plan 4.11.4 lag 4.
+    ///
+    /// IKKE EN KOLONNE. Den skrives ikke til basen — den er rapportering, slik at
+    /// kjøringen kan si «annotasjon 4711 traff 83 poster og endret 12» uten at noen må
+    /// lese logger. Artskart 2 logger utfallet per post og glemmer det.
+    ///
+    /// Tom betyr at ingen annotasjon traff. <see cref="HasAnnotations"/> er noe annet:
+    /// den er sann bare når en FELTENDRING slo gjennom, og halve annotasjonssettet
+    /// flagger eller skjuler uten å endre et felt.
+    /// </summary>
+    public IReadOnlyList<Annotations.AnnotationOutcome> AnnotationOutcomes { get; set; } = [];
+
+    /// <summary>
     /// Denormalisert kolonne på <c>Observation</c> i Artskart 3. Utledet og ikke
     /// settbar: kommentaren i <c>Observation.cs</c> advarer om at kolonnene må
     /// oppdateres der kildene endres, ellers driver de stille fra hverandre og
@@ -164,6 +178,13 @@ public class ImportedObservation
     /// <c>record.Notes</c> hit, og <c>ImportCheckValidDates</c> legger til etterpå.
     /// </summary>
     public string? Notes { get; set; }
+
+    /// <summary>
+    /// Lengdegrensen for <see cref="Notes"/>, lik kolonnen i begge indeksbasene
+    /// (<c>ObservationDetails.Notes NVARCHAR(3500)</c>). Se <see cref="AppendNotes"/>
+    /// for hvorfor den håndheves i koden og ikke bare av databasen.
+    /// </summary>
+    public const int NotesMaksLengde = 3500;
 
     public string? IdentifiedBy { get; set; }
 
@@ -289,13 +310,26 @@ public class ImportedObservation
     /// <c>ImportCheckValidDates</c> har mellomrom bakerst, og de glir derfor sammen med
     /// det som sto der fra før. Det er dagens tekst i 61 millioner rader.
     ///
-    /// Trunkerer ikke: feltet er <c>NVARCHAR(3500)</c>, og Artskart 2 kutter ikke her
-    /// heller.
+    /// KUTTER ETTER HVERT TILLEGG, og det er en bevisst felles endring i begge motorene.
+    ///
+    /// Fram til 15. november 2026 kuttet ingen av dem her, og da sprengte node 40
+    /// grensen: en post fikk en advarsel føyd på en <c>Notes</c> som alt var nær 3 500
+    /// tegn. Artskart 2 har <c>[MaxLength(3500)]</c> på feltet, men
+    /// <c>EFIndexContextFactory</c> slår av valideringen, så verdien gikk rett til SQL
+    /// Server — som avviste den. Begge motorene feilet altså noden, A2 på én <c>INSERT</c>
+    /// og A3 på hele bunten gjennom <c>SqlBulkCopy</c>. 3,7 millioner poster lot seg
+    /// ikke måle på grunn av én verdi.
+    ///
+    /// HER OG IKKE ETTER STEGKJEDEN, fordi dette er det ene stedet verdien kan vokse
+    /// forbi grensen. Hvor kuttet står gir forøvrig samme resultat: når strengen først
+    /// er kuttet er den <c>P + "..."</c> der <c>P</c> er de 3 497 første tegnene, og et
+    /// nytt tillegg kutter til <c>P + "..."</c> igjen — <c>P</c> er en prefiks av hele
+    /// konkatenasjonen uansett. Artskart 2 kutter på de samme tre stedene.
     /// </summary>
     public void AppendNotes(string? text)
     {
         if (string.IsNullOrEmpty(text)) return;
 
-        Notes += text;
+        Notes = ImportValueHelper.DotLeft(Notes + text, NotesMaksLengde);
     }
 }

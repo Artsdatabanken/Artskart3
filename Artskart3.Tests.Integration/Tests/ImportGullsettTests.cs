@@ -29,6 +29,7 @@ namespace Artskart3.Tests.Integration.Tests;
 ///   $env:ARTSKART_CACHE_CONNECTION    = "...initial catalog=Artskart2Cache-2026-9-22-14-36..."
 ///   $env:ARTSKART_GULLSETT_CONNECTION = "...initial catalog=Artskart3Index_GullsettMedium..."
 ///   $env:ARTSKART_GULLSETT_NODES      = "135,194,43,39,59,23,101"
+///   $env:ARTSKART_ANNOTASJONER        = "C:\AnnotasjonsFikstur"   (valgfri, fase 10)
 ///   dotnet test Artskart3.Tests.Integration --filter "FullyQualifiedName~ImportGullsett"
 ///
 /// MINSTE NODE FØRST er verdt å holde på: en konfigurasjonsfeil viser seg da på sekunder
@@ -98,6 +99,21 @@ public class ImportGullsettTests
             _output.WriteLine("Gullbasen er tømt før kjøringen.");
         }
 
+        // RADTALLENE LESES FØR OG ETTER, og påstandene gjelder DIFFERANSEN.
+        //
+        // `LesAntall` filtrerer bare `Observation` og `Location` på node; de tolv
+        // andre tabellene telles ufiltrert, fordi de ikke har en NodeId-kolonne.
+        // Det går bra når hele settet importeres i én kjøring inn i en tom base —
+        // men paritetsriggens driver kjører ÉN node per kjøring inn i en base som
+        // akkumulerer, og da sammenligner påstandene et nodefiltrert tall mot et
+        // tall for hele tabellen.
+        //
+        // MÅLT 5. november 2026: node 350 skrev 5 observasjoner, men
+        // `ObservationTaxonHierarchy` sto på 6 — node 16s ene rad fra en tidligere
+        // kjøring lå fortsatt der. Påstanden «én rad per observasjon» feilet på noe
+        // som var helt riktig.
+        var før = await LesAntall(gullbase, noder);
+
         await using var leverandør = Bygg(cache, gullbase, noder);
         using var scope = leverandør.CreateScope();
 
@@ -118,23 +134,104 @@ public class ImportGullsettTests
             $"Sum  {resultater.Sum(x => x.Read),6} {resultater.Sum(x => x.Imported),10} "
             + $"{resultater.Sum(x => x.Rejected),7}");
 
-        var skrevet = await LesAntall(gullbase, noder);
+        // DRIVEREN LESER DENNE LINJEN. En stoppet node er hverken ferdig eller feilet,
+        // og uten et eget merke i utdata ville den sett ut som en vellykket node med
+        // mistenkelig faa poster — og blitt maalt mot Artskart 2 i den tilstanden.
+        var stoppede = resultater.Where(x => x.Stopped).Select(x => x.NodeId).ToList();
 
-        foreach (var (tabell, antall) in skrevet)
+        if (stoppede.Count > 0)
         {
-            _output.WriteLine($"{tabell,-28} {antall,9}");
+            _output.WriteLine(
+                $"STOPPET: node {string.Join(", ", stoppede)} stanset mellom to runder og er "
+                + "ikke ferdig lest. Vannmerket staar, saa en ny kjoring fortsetter der.");
+        }
+
+        var etter = await LesAntall(gullbase, noder);
+        var skrevet = etter.ToDictionary(x => x.Key, x => x.Value - før.GetValueOrDefault(x.Key));
+
+        foreach (var (tabell, antall) in etter)
+        {
+            var delta = skrevet[tabell];
+            _output.WriteLine($"{tabell,-28} {antall,9}"
+                              + (før.GetValueOrDefault(tabell) > 0 ? $"   (+{delta} denne kjøringen)" : string.Empty));
         }
 
         resultater.Should().HaveCount(noder.Length,
             "en node som feiler blir logget og hoppet over, og da er settet ikke komplett");
 
         skrevet["Observation"].Should().Be(resultater.Sum(x => x.Imported));
-        skrevet["Location"].Should().Be(resultater.Sum(x => x.Locations));
+
+        // LOKALITETSPASTANDEN GJELDER BARE EN NODE SOM KJORES FRA START.
+        //
+        // `Locations` teller lokalitetene rundene skrev, og LocationIdCache sorger for
+        // at en lokalitet bare telles en gang per PROSESS. Gjenopptas en node i en ny
+        // prosess, er bufferet tomt, og lokaliteter som alt ble opprettet for stoppen
+        // telles pa nytt - mens MERGE-en ikke lager en ny rad for dem.
+        //
+        // Malt 13. november 2026: node 132 stoppet pa 7 500 poster og ble gjenopptatt.
+        // Importen meldte 581 lokaliteter, basen fikk 439 nye - de 142 som manglet var
+        // nettopp dem det forste segmentet alt hadde opprettet. Ingenting var galt med
+        // dataene: noden endte pa 20 119 observasjoner, som en sammenhengende kjoring.
+        //
+        // `for` er talt for de samme nodene, sa rader fra for betyr en gjenopptakelse.
+        var gjenopptatt = før.GetValueOrDefault("Observation") > 0;
+
+        if (gjenopptatt)
+        {
+            skrevet["Location"].Should().BeLessThanOrEqualTo(resultater.Sum(x => x.Locations),
+                "en gjenopptatt node teller lokaliteter den alt har opprettet pa nytt");
+        }
+        else
+        {
+            skrevet["Location"].Should().Be(resultater.Sum(x => x.Locations));
+        }
 
         skrevet["ObservationTaxonHierarchy"].Should().Be(skrevet["Observation"],
             "én rad per observasjon");
-        skrevet["ObservationEntityIndex"].Should().BeGreaterThan(skrevet["Observation"],
-            "hver observasjon ligger i flere områder");
+
+        // STRENGT STØRRE KREVER AT NOE BLE SKREVET. En node der alt er slettemerket
+        // i cachen importerer null, og da er 0 > 0 falsk — uten at noe er galt.
+        // Driveren hopper over slike noder, men påstanden skal ikke være en felle.
+        //
+        // OG DEN KREVER AT MINST ÉN LOKALITET LIGGER I ET OMRÅDE.
+        //
+        // Målt på node 295, 5. november 2026: 3 851 observasjoner, alle med
+        // East=0 North=0 lat=0 lon=0 — datasettet koder manglende koordinat som
+        // null. Alle havnet på ÉN lokalitet i Guineabukta, som ikke treffer noen
+        // av de 4 349 områdene. `ObservationEntityIndex` ble da korrekt 0, og
+        // påstanden feilet på noe som var helt riktig.
+        //
+        // `LocationAreas` er den rette betingelsen: har ingen lokalitet fått en
+        // områderad, KAN ikke områdeindeksen ha rader. Det er en egenskap ved
+        // dataene, ikke et avvik.
+        //
+        // OG DEN KAN IKKE SAMMENLIGNE MOT ANTALL OBSERVASJONER. Den gjorde det fram
+        // til 10. november 2026, med begrunnelsen «én rad per område» — og det
+        // stemmer bare hvis HVER observasjon ligger i minst ett område. Delvis
+        // dekning er like normalt som ingen dekning:
+        //
+        //     node 405: 1 950 observasjoner, 1 860 områderader   (90 utenfor)
+        //     node 460: 7 556 observasjoner, 4 347 områderader (3 209 utenfor)
+        //
+        // Begge importerte riktig — det var påstanden som var feil. En observasjon
+        // i sjøen, i utlandet eller på koordinat 0,0 får ingen områderad, så totalen
+        // kan havne både over og under antall observasjoner.
+        //
+        // MULTIPLISITETEN KAN IKKE SJEKKES FRA TOTALER. Den riktige sjekken er at
+        // radene tilsvarer summen over observasjonene av hvor mange områder
+        // lokaliteten deres ligger i, og det krever en spørring mot basen framfor en
+        // telling. Til den finnes, er «noe ble indeksert» det påstanden kan bære.
+        if (skrevet["Observation"] > 0 && skrevet["LocationAreas"] > 0)
+        {
+            skrevet["ObservationEntityIndex"].Should().BePositive(
+                "lokaliteter har fått områderader, så observasjonene deres skal være indeksert");
+        }
+        else if (skrevet["Observation"] > 0)
+        {
+            _output.WriteLine(
+                $"MERK: {skrevet["Observation"]} observasjoner, men ingen områdetilhørighet. "
+                + "Sjekk om koordinatene er 0,0 eller utenfor alle områdene.");
+        }
     }
 
     private static int[] LesNoder(string? verdi) =>
@@ -253,11 +350,34 @@ public class ImportGullsettTests
 
         services.AddScoped<ImportService>();
         services.AddScoped<ImportJob>();
-        services.AddSingleton(new ImportOptions
+
+        // ANNOTASJONENE KOMMER FRA EN FROSSEN FIKSTUR, ikke fra tjenesten.
+        // ARTSKART_ANNOTASJONER peker paa katalogen 10-FrysAnnotasjoner.ps1 skrev. Er den
+        // ikke satt, kjorer settet uten annotasjoner — og da staar fase 10-avvikene i
+        // rapporten, slik de har gjort fram til naa.
+        // ARTSKART_GULLSETT_HOPPOVERSLETTEDE=1 hopper over slettemerkede cacheposter.
+        //
+        // Tilsvarer Artskart 2s `reprocessnohash`. Trygt BARE fordi riggen importerer
+        // hver node én gang inn i en base som ikke har rader for den — en slettemerket
+        // post kan hverken skape eller slette noe der. Målt over 91 produksjonsnoder:
+        // 92,7 % av alt som leses fra Azure er slettemerket.
+        var importOptions = new ImportOptions
         {
             Nodes = noder,
-            BatchSize = 2500
-        });
+            BatchSize = 2500,
+            AnnotationFixtureDirectory =
+                Environment.GetEnvironmentVariable("ARTSKART_ANNOTASJONER"),
+            SkipDeletedRecords =
+                Environment.GetEnvironmentVariable("ARTSKART_GULLSETT_HOPPOVERSLETTEDE") == "1",
+
+            // ARTSKART_GULLSETT_STOPPFIL lar driveren stoppe en lang node pent mellom to
+            // runder. Noden blir da staaende halvferdig med et vannmerke, og neste
+            // kjoring fortsetter der den slapp — se ImportProgress.
+            StopFilePath =
+                Environment.GetEnvironmentVariable("ARTSKART_GULLSETT_STOPPFIL")
+        };
+
+        services.AddSingleton(importOptions);
 
         services.AddDbContext<ArtskartDbContext>(options =>
         {
@@ -274,7 +394,7 @@ public class ImportGullsettTests
         services.AddScoped<IArtsKartDbContext>(sp => sp.GetRequiredService<ArtskartDbContext>());
 
         services.AddCacheReader(cache);
-        services.AddImportServices();
+        services.AddImportServices(importOptions);
 
         services.AddSingleton(new ObservationWriterOptions { ConnectionString = gullbase });
 

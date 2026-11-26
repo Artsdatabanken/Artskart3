@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using Artskart3.Core.Application.Import.Annotations;
 using Artskart3.Core.Application.Import;
 using Artskart3.Core.Application.Import.Models;
 using Artskart3.Core.Application.Import.Writing;
@@ -11,7 +12,7 @@ namespace Artskart3.Workers.Import;
 /// <summary>
 /// Orkestrering: leser cache → prosesserer → skriver til index.
 ///
-/// ÉN NODE OM GANGEN. <see cref="ImportNodeAsync"/> kjører én node fra ende til ende,
+/// ÉN NODE OM GANGEN. <c>ImportNodeAsync</c> kjører én node fra ende til ende,
 /// og <see cref="ImportActiveNodesAsync"/> går gjennom dem etter tur. Importkøen har
 /// én arbeider, som i Artskart 2, så ingenting her er trådtrygt og ingenting skal
 /// kjøre parallelt.
@@ -20,9 +21,15 @@ namespace Artskart3.Workers.Import;
 /// teller uten å skrive, og den er fremdeles den billigste måten å se om cachen svarer
 /// som forventet.
 ///
-/// TILSTANDEN KOMMER I FASE 9. Vannmerket leses ikke fra <c>ImportState</c> ennå —
-/// kalleren oppgir det — og avviste og slettede poster telles, men lagres ikke. Begge
-/// krokene står klare i <see cref="ImportBatchProcessor"/>.
+/// TILSTANDEN STYRER MODUSEN. <see cref="ImportActiveNodesAsync"/> leser
+/// <c>ImportState</c> per node og lar <see cref="ImportModeSelector"/> avgjøre om noden
+/// skal leses helt eller fra vannmerket, og om slettemerkede poster skal hoppes over.
+/// Utfallet skrives tilbake etter hver fullført node.
+///
+/// AVVISTE OG SLETTEDE POSTER TELLES FORTSATT BARE. Speilingen av Artskart 2s
+/// <c>RejectedRecord</c> og <c>DeletedItem</c> står igjen i fase 9; kroken er
+/// <see cref="IImportOutcomeSink"/>, og eneste implementasjon er
+/// <see cref="TellendeUtfallssamler"/>.
 /// </summary>
 public class ImportService
 {
@@ -33,10 +40,17 @@ public class ImportService
     private readonly IOrganizationCreator _organisasjonsoppretter;
     private readonly IReferenceVariantWriter _variantskriver;
     private readonly IArtsKartDbContext _context;
+    private readonly IImportStateStore _tilstand;
     private readonly ImportOptions _innstillinger;
     private readonly TimeProvider _klokke;
     private readonly ILogger<ImportService> _logger;
     private readonly ILogger<ImportBatchProcessor> _prosessorlogger;
+
+    /// <summary>
+    /// Annotasjonene, eller null. VALGFRI MED VILJE: fase 10 er ikke i drift, og en
+    /// import uten annotasjoner er en gyldig kjoring. Registreres kilden, slaas de paa.
+    /// </summary>
+    private readonly IAnnotationSource? _annotasjonskilde;
 
     /// <summary>
     /// Deles på tvers av nodene i én kjøring. Nøkkelen bærer nodenummeret for alle
@@ -53,11 +67,14 @@ public class ImportService
         IOrganizationCreator organisasjonsoppretter,
         IReferenceVariantWriter variantskriver,
         IArtsKartDbContext context,
+        IImportStateStore tilstand,
         ImportOptions innstillinger,
         TimeProvider klokke,
         ILogger<ImportService> logger,
-        ILogger<ImportBatchProcessor> prosessorlogger)
+        ILogger<ImportBatchProcessor> prosessorlogger,
+        IAnnotationSource? annotasjonskilde = null)
     {
+        _tilstand = tilstand;
         _cacheRecordReader = cacheRecordReader;
         _dataSources = dataSources;
         _kjedefabrikk = kjedefabrikk;
@@ -69,6 +86,7 @@ public class ImportService
         _klokke = klokke;
         _logger = logger;
         _prosessorlogger = prosessorlogger;
+        _annotasjonskilde = annotasjonskilde;
     }
 
     /// <summary>
@@ -105,7 +123,20 @@ public class ImportService
 
             try
             {
-                resultater.Add(await ImportNodeAsync(nodeId, changedAfter: null, cancellationToken));
+                // MODUSEN VELGES HER, IKKE AV KALLEREN. Tidligere sto `changedAfter: null`
+                // rett her, så hver kjøring — også den nattlige — var en full reimport av
+                // alle aktive noder. Nå kommer vannmerket fra ImportState, og den første
+                // kjøringen av en node er den eneste som leser alt.
+                var tilstand = await _tilstand.HentAsync(nodeId, cancellationToken);
+                var valg = ImportModeSelector.Velg(tilstand, _innstillinger.SkipDeletedRecords);
+
+                if (!valg.Kjør)
+                {
+                    _logger.LogWarning("Node {Node}: {Begrunnelse}", nodeId, valg.Begrunnelse);
+                    continue;
+                }
+
+                resultater.Add(await ImportNodeWithModeAsync(nodeId, valg, cancellationToken));
             }
             catch (OperationCanceledException)
             {
@@ -113,6 +144,19 @@ public class ImportService
             }
             catch (Exception feil)
             {
+                // FEILEN LAGRES FØR VI GÅR VIDERE, og den egne try-en rundt er med fordi
+                // en database som nettopp feilet godt kan feile på skrivingen også. Da
+                // skal den opprinnelige feilen fortsatt være den som logges.
+                try
+                {
+                    await _tilstand.LagreFeilAsync(nodeId, feil.Message, cancellationToken);
+                }
+                catch (Exception lagringsfeil)
+                {
+                    _logger.LogError(lagringsfeil,
+                        "Node {Node}: klarte ikke lagre feiltilstanden.", nodeId);
+                }
+
                 _logger.LogError(feil, "Node {Node} feilet. Fortsetter med neste.", nodeId);
             }
         }
@@ -138,11 +182,34 @@ public class ImportService
     /// <c>ImportState.TrackDateOfLastRecordProcessed</c>.
     /// </param>
     /// <param name="cancellationToken">Avbrytes mellom poster, ikke midt i en runde.</param>
-    public async Task<ImportNodeResult> ImportNodeAsync(
+    public Task<ImportNodeResult> ImportNodeAsync(
         int nodeId,
         DateTime? changedAfter,
+        CancellationToken cancellationToken) =>
+        ImportNodeWithModeAsync(
+            nodeId,
+            // EN HÅNDKJØRT NODE FØLGER KALLERENS VANNMERKE, ikke ImportState. Den finnes
+            // for Hangfire-dashbordet og for feilsøking: «les denne noden fra denne
+            // datoen» skal betyre nettopp det. Sletteflagget utledes likevel, for det er
+            // aldri riktig å hoppe over slettemerkede poster på en inkrementell lesing.
+            new ImportModeDecision(
+                Kjør: true,
+                ChangedAfter: changedAfter,
+                HoppOverSlettede: changedAfter is null && _innstillinger.SkipDeletedRecords,
+                Begrunnelse: changedAfter is null
+                    ? "manuell kjoring: full lesing"
+                    : $"manuell kjoring: endret etter {changedAfter:O}"),
+            cancellationToken);
+
+    /// <summary>
+    /// Kjører én node med en ferdig valgt modus, og skriver <c>ImportState</c> etterpå.
+    /// </summary>
+    public async Task<ImportNodeResult> ImportNodeWithModeAsync(
+        int nodeId,
+        ImportModeDecision valg,
         CancellationToken cancellationToken)
     {
+        var changedAfter = valg.ChangedAfter;
         var konfig = await _dataSources.ByNodeIdAsync(nodeId, cancellationToken)
                      ?? throw new InvalidOperationException(
                          $"Node {nodeId} finnes ikke i DataSource. Registeret fylles av speilingen "
@@ -157,18 +224,53 @@ public class ImportService
             nodeId,
             konfig.Name ?? "uten navn",
             motorId,
-            changedAfter is null ? "full" : $"endret etter {changedAfter:O}",
+            valg.Begrunnelse,
             konfig.PropertyOverrides.Count,
             _innstillinger.CreateMissingOrganizations);
+
+        // ANNOTASJONENE HENTES PER NODE, og matcheren bygges én gang for hele
+        // nodekjøringen — ikke per runde. Den indekserer datasettets annotasjoner på
+        // ProxyId ved oppbygging, og det globale settet er 5 405 annotasjoner; å bygge
+        // det om for hver bunt på 250 000 poster er bortkastet.
+        //
+        // Er kilden ikke registrert, kjører importen uten annotasjoner. Det er riktig
+        // standard: fase 10 er ikke i drift, og gullsettriggen slår den på med vilje.
+        var annotasjoner = ByggAnnotasjonsmatcher(nodeId);
+
+        // UTFALLSSAMLEREN TELLER AVVISNINGER PER AARSAK.
+        //
+        // Her sto `utfall: null`, og da ble avvisningsgrunnene kastet. Maalt
+        // 9. november 2026: 110 av 446 noder i paritetsriggen endte med at A3 skrev
+        // null observasjoner mens A2 skrev noe — og paa node 220 avviste A3 alle
+        // 1 515 levende poster uten at noen aarsak sto noe sted.
+        //
+        // Den skriver ingenting til databasen; speilingen av Artskart 2s
+        // `RejectedRecord` hoerer til fase 9. Dette er minimumet som gjor et
+        // stille datatap synlig.
+        var utfallssamler = new TellendeUtfallssamler(_prosessorlogger, nodeId);
+
+        // GJENOPPTAKELSE GJELDER BARE FULLE LESINGER. Den inkrementelle stien sorterer på
+        // (TrackInfoDateImported, Id), der en rad-id alene ikke er en entydig grense — og
+        // en inkrementell kjøring er kort nok til at et avbrudd koster lite uansett.
+        var kanGjenopptas = changedAfter is null;
+
+        var startEtter = kanGjenopptas
+            ? await HentVannmerkeAsync(nodeId, cancellationToken)
+            : 0;
 
         var prosessor = new ImportBatchProcessor(
             _cacheRecordReader,
             _skriver,
-            Byggkjede,
+            () => Byggkjede(annotasjoner),
             _prosessorlogger,
-            utfall: null,
-            framdrift: null,
-            _lokalitetsbuffer);
+            utfall: utfallssamler,
+            framdrift: kanGjenopptas
+                ? new DatabaseImportProgressSink(_context, nodeId, _klokke, _logger)
+                : null,
+            _lokalitetsbuffer,
+            // Uten vannmerke ville en stopp bare kastet bort arbeidet som var gjort, så
+            // de to henger sammen: stoppen er trygg nettopp fordi merket står.
+            stoppForespurt: kanGjenopptas ? LagStoppsjekk() : null);
 
         var forespørsel = new ImportNodeRequest
         {
@@ -180,22 +282,156 @@ public class ImportService
                 ImportedAt = nå,
                 IsDatasetSensitive = konfig.IsSensitive
             },
-            Read = new CacheReadOptions { ChangedAfter = changedAfter },
+            Read = new CacheReadOptions
+            {
+                ChangedAfter = changedAfter,
+                StartAfterCacheRowId = startEtter,
+                EntityStatus = valg.HoppOverSlettede
+                    ? CacheEntityStatus.NotDeleted
+                    : CacheEntityStatus.All
+            },
             Overrides = konfig.PropertyOverrides,
             BatchSize = _innstillinger.BatchSize
         };
 
-        return await prosessor.RunAsync(forespørsel, cancellationToken);
+        var resultat = await prosessor.RunAsync(forespørsel, cancellationToken);
+
+        // NODEN ER FERDIG, SÅ VANNMERKET SKAL BORT. Står raden igjen, vil neste kjøring
+        // av samme node gjenoppta fra siste rad-id og importere null poster — en node som
+        // ser vellykket ut uten å ha rørt noe. Raden betyr «avbrutt her», og en node som
+        // kom til ende er ikke avbrutt.
+        //
+        // `Stopped` ER DET AVGJØRENDE SKILLET. En villet stopp returnerer normalt, akkurat
+        // som en ferdig node — og uten dette vilkåret ville vi slettet nettopp det merket
+        // stoppen fantes for å bevare, og neste kjøring begynt på noden på nytt.
+        //
+        // Kastet kjøringen, eller ble prosessen drept, kommer vi aldri hit. Raden blir
+        // stående, som er det vi vil.
+        if (kanGjenopptas && !resultat.Stopped)
+        {
+            await SlettVannmerkeAsync(nodeId, cancellationToken);
+        }
+
+        // ETTER kjøringen, ikke underveis: ett sammendrag per node, uavhengig av
+        // hvor mange runder som ble publisert. En node der ALT avvises publiserer
+        // ingen runde, og det er nettopp den som trenger årsakene.
+        utfallssamler.LoggSammendrag();
+
+        // TILSTANDEN SKRIVES BARE NÅR NODEN KOM TIL ENDE. En villet stopp returnerer
+        // normalt, men den har ikke lest noden ut — skrev vi vannmerket da, ville neste
+        // nattlige kjøring begynt etter det siste stoppen rakk og hoppet over resten av
+        // noden for alltid. `ImportProgress`-raden står igjen og tar vare på stedet.
+        if (resultat.Stopped)
+        {
+            _logger.LogInformation(
+                "Node {Node}: stoppet underveis, ImportState rores ikke. "
+                + "Gjenopptakelsesmerket star.", nodeId);
+
+            return resultat;
+        }
+
+        await _tilstand.LagreSuksessAsync(
+            new ImportNodeOutcome(
+                nodeId,
+                resultat.Imported,
+                resultat.Rejected,
+                resultat.LastTrackInfoDateImported,
+                resultat.LastRecordDateLastModified,
+                resultat.LastCatalogNumber,
+                EndretNoe: resultat.Imported > 0 || resultat.Deleted > 0),
+            cancellationToken);
+
+        return resultat;
+    }
+
+    /// <summary>
+    /// Predikatet importen spør mellom to runder, eller <c>null</c> når ingen stoppfil er
+    /// konfigurert. Filas innhold betyr ingenting — det er at den finnes som teller.
+    /// </summary>
+    private Func<bool>? LagStoppsjekk()
+    {
+        var sti = _innstillinger.StopFilePath;
+
+        if (string.IsNullOrWhiteSpace(sti)) return null;
+
+        _logger.LogInformation(
+            "Importen stopper pent mellom to runder hvis {Sti} dukker opp.", sti);
+
+        return () => File.Exists(sti);
+    }
+
+    /// <summary>
+    /// Vannmerket for en node som ble avbrutt, eller 0 om noden skal leses fra start.
+    ///
+    /// RADENS EKSISTENS ER HELE SIGNALET. Den skrives etter hver publiserte runde og
+    /// slettes når noden kommer til ende, så en rad som ligger igjen betyr at kjøringen
+    /// ble avbrutt. Nullstilling av en node må slette raden sammen med observasjonene —
+    /// gjør den ikke det, hopper neste kjøring stille over alt fram til det gamle merket.
+    /// </summary>
+    private async Task<int> HentVannmerkeAsync(int nodeId, CancellationToken cancellationToken)
+    {
+        var rad = await _context.Set<ImportProgress>()
+            .AsNoTracking()
+            .FirstOrDefaultAsync(x => x.NodeId == nodeId, cancellationToken);
+
+        if (rad is null) return 0;
+
+        _logger.LogInformation(
+            "Node {Node} gjenopptas: {Antall} poster er alt publisert i {Runder} runder, "
+            + "leser videre etter cache-rad {Rad}.",
+            nodeId, rad.Observations, rad.Round, rad.LastCacheRowId);
+
+        return rad.LastCacheRowId;
+    }
+
+    private async Task SlettVannmerkeAsync(int nodeId, CancellationToken cancellationToken)
+    {
+        var rad = await _context.Set<ImportProgress>()
+            .FirstOrDefaultAsync(x => x.NodeId == nodeId, cancellationToken);
+
+        if (rad is null) return;
+
+        _context.Set<ImportProgress>().Remove(rad);
+        await _context.SaveChangesAsync(cancellationToken);
     }
 
     /// <summary>
     /// Stegkjeden for én nodekjøring. Oppretteren og variantskriveren utelates når
     /// konfigurasjonen sier det — se <see cref="ImportOptions"/>.
     /// </summary>
-    private ImportRecordProcessor Byggkjede() =>
+    private ImportRecordProcessor Byggkjede(AnnotationMatcher? annotasjoner) =>
         _kjedefabrikk.Create(
             _innstillinger.CreateMissingOrganizations ? _organisasjonsoppretter : null,
-            _innstillinger.RecordUnrecognisedVariants ? _variantskriver : null);
+            _innstillinger.RecordUnrecognisedVariants ? _variantskriver : null,
+            annotasjoner);
+
+    /// <summary>
+    /// Annotasjonsmatcheren for én node, eller <c>null</c> om ingen kilde er registrert.
+    ///
+    /// LASTEFEIL SKAL STOPPE NODEN, ikke gi en stille kjøring uten annotasjoner. En
+    /// manglende eller ødelagt fikstur betyr at målingen blir feil på en måte som ser ut
+    /// som et porteringsavvik, og det er verre enn å feile.
+    /// </summary>
+    private AnnotationMatcher? ByggAnnotasjonsmatcher(int nodeId)
+    {
+        if (_annotasjonskilde is null)
+        {
+            _logger.LogInformation(
+                "Ingen annotasjonskilde er registrert. Node {Node} importeres uten "
+                + "annotasjoner (fase 10).", nodeId);
+
+            return null;
+        }
+
+        var globale = _annotasjonskilde.LoadGlobal();
+        var forNoden = _annotasjonskilde.LoadForNode(nodeId);
+
+        _logger.LogInformation(
+            "Node {Node}: {Globale} globale og {Node_} nodespesifikke annotasjoner.",
+            nodeId, globale.Count, forNoden.Count);
+
+        return new AnnotationMatcher(forNoden, globale);
+    }
 
     /// <summary>
     /// <c>CurrentProcessEngineId</c> er <c>MAX(Id)</c> fra <c>ProsessEngineHistory</c>,

@@ -823,6 +823,29 @@ namespace Artskart3.Infrastructure.Migrations
                     b.ToTable("ImportNotification", (string)null);
                 });
 
+            modelBuilder.Entity("Artskart3.Core.Domain.Entities.ImportProgress", b =>
+                {
+                    b.Property<int>("NodeId")
+                        .HasColumnType("int");
+
+                    b.Property<int>("LastCacheRowId")
+                        .HasColumnType("int");
+
+                    b.Property<int>("Observations")
+                        .HasColumnType("int");
+
+                    b.Property<int>("Round")
+                        .HasColumnType("int");
+
+                    b.Property<DateTime>("UpdatedAt")
+                        .HasColumnType("datetime2");
+
+                    b.HasKey("NodeId")
+                        .HasName("PK_dbo.ImportProgress");
+
+                    b.ToTable("ImportProgress", (string)null);
+                });
+
             modelBuilder.Entity("Artskart3.Core.Domain.Entities.ImportState", b =>
                 {
                     b.Property<int>("Id")

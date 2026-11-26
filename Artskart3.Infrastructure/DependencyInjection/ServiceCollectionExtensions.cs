@@ -1,4 +1,5 @@
 using Artskart3.Core.Application.Import;
+using Artskart3.Core.Application.Import.Annotations;
 using Artskart3.Core.Application.Import.Sensitivity;
 using Artskart3.Core.Application.Import.Writing;
 using Artskart3.Core.Application.Maintenance;
@@ -16,6 +17,7 @@ using Artskart3.Infrastructure.Services;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
+using Microsoft.Extensions.Logging;
 
 namespace Artskart3.Infrastructure.DependencyInjection;
 
@@ -91,7 +93,14 @@ public static class ServiceCollectionExtensions
     /// Oppslagene leser fra indeksbasen én gang, ved første bruk — en worker som ikke
     /// importerer betaler ingenting.
     /// </summary>
-    public static IServiceCollection AddImportServices(this IServiceCollection services)
+    /// <param name="services">Beholderen.</param>
+    /// <param name="importOptions">
+    /// Importinnstillingene, hvis de er kjent paa registreringstidspunktet. Trengs bare
+    /// for annotasjonskilden, som maa avgjores her og ikke ved oppslag — se merknaden
+    /// under. Utelates den, kjorer importen uten annotasjoner.
+    /// </param>
+    public static IServiceCollection AddImportServices(
+        this IServiceCollection services, ImportOptions? importOptions = null)
     {
         // Transformasjonene bufres statisk og er tråd-trygge etter opprettelse.
         services.AddSingleton<ICoordinateTransformer, ProjNetCoordinateTransformer>();
@@ -112,13 +121,30 @@ public static class ServiceCollectionExtensions
         // Sensitive arter (fase 8, plan 4.10). Rutenettjenesten holder opptil 118 128
         // rutegeometrier i minnet og er singleton av samme grunn som geografitjenesten.
         //
-        // STEGET ER IKKE I KJEDEN ENNÅ. Tjenestene registreres her slik at de er
-        // oppløsbare, men `ImportStepChainFactory` tar ikke inn
-        // `ImportSensitiveSpeciesStep` — se merknaden der for hva som mangler før
-        // maskeringen kan slås på.
         services.AddSingleton<ISensitiveSpeciesRules, SensitiveSpeciesRules>();
         services.AddSingleton<IMaskingGridSource, EfMaskingGridSource>();
         services.AddSingleton<IMaskingGridService, MaskingGridService>();
+
+        // Annotasjoner (fase 10, plan 4.11), bare hvis en fikstur er oppgitt.
+        //
+        // AVGJØRES VED REGISTRERING, IKKE VED OPPSLAG. `ImportService` tar kilden som en
+        // valgfri avhengighet, så en UREGISTRERT kilde betyr «kjør uten annotasjoner» — og
+        // det er dagens drift. Kunne vi bare registrert den og returnert null ved oppslag,
+        // ville beholderen kastet; derfor må katalogen være kjent her.
+        //
+        // Oppgis en katalog som ikke finnes, kaster `FileAnnotationSource` i
+        // konstruktøren. Det er riktig: en stille kjøring uten annotasjoner ser ut som et
+        // porteringsavvik i målingen.
+        //
+        // Singleton fordi det globale settet er 5 405 annotasjoner i 17 MB JSON, og det
+        // leses ellers på nytt for hver node.
+        if (!string.IsNullOrWhiteSpace(importOptions?.AnnotationFixtureDirectory))
+        {
+            var katalog = importOptions.AnnotationFixtureDirectory;
+
+            services.AddSingleton<IAnnotationSource>(sp => new FileAnnotationSource(
+                katalog, sp.GetRequiredService<ILogger<FileAnnotationSource>>()));
+        }
 
         // Organisasjonsregisteret er 25 943 rader og slås opp per post. Singleton av
         // samme grunn som de to over.
@@ -127,6 +153,10 @@ public static class ServiceCollectionExtensions
         // Datakilderegisteret er derimot scoped og ubufret: 39 rader, lest per
         // nodekjøring, fordi konfigurasjonen endres utenfor importen.
         services.AddScoped<IDataSourceRegistry, EfDataSourceRegistry>();
+
+        // Scoped, som registeret over: raden leses før og skrives etter hver node, og
+        // den skal være den som gjelder nå — ikke den som gjaldt da prosessen startet.
+        services.AddScoped<IImportStateStore, EfImportStateStore>();
 
         // Opprettelsen av manglende organisasjoner skriver, og er derfor scoped.
         // Registreringen gjør den tilgjengelig; om den faktisk brukes avgjøres der

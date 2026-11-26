@@ -45,6 +45,26 @@ SET NOCOUNT ON;
 -- sensitive funn. Artskart 2s lite-fasit er bygget med alle fire (85 413
 -- observasjoner), sa kjores lite med en annen nodeliste, teller de manglende nodene
 -- som ensidige poster.
+/* BEGGE SIDER MA FILTRERES PAA @noder. HVER GANG.
+
+   Maalene er stort sett formet som «et sett fra en base EXCEPT det samme settet fra den
+   andre». Filtreres bare A2-siden, teller ALT i A3-basen med - ogsaa noder som ikke er
+   med i denne maalingen - og de dukker opp som «bare i Artskart 3».
+
+   Malt 15. november 2026, med node 1 halvveis inne (A3 ferdig, A2 ikke):
+
+     ObservationTaxons «Bare i Artskart 3»   1 161  ->  1 081 220
+     ObservationTaxons «ensidig post»            0  ->  1 523 767
+     LocationAreas «bare i Artskart 3»      46 173  ->    135 318
+
+   Hele okningen var node 1s egne rader. Elleve steder manglet filteret paa A3-siden
+   mens A2-siden i SAMME setning hadde det: ObservationTags (2), ObservationTaxons (7),
+   ObservationError (2), Location (2) og #a3la. #a3la manglet dessuten `a.IsCurrent = 1`,
+   som A2-siden krever - saa 448 ikke-gjeldende omrader ble talt paa én side.
+
+   Koblinger som henger paa en noekkel fra #par, #sens eller #locpar trenger ikke
+   filteret: de settene er alt avgrenset. Det er de SELVSTENDIG byggede A3-settene som
+   maa filtreres. */
 DECLARE @noder TABLE (NodeId int PRIMARY KEY);
 INSERT @noder SELECT CAST(value AS int) FROM STRING_SPLIT('$(Noder)', ';');
 
@@ -86,7 +106,7 @@ END;
 
 INSERT dbo.Kjoring (Gullsett, Noder, A2Base, A3Base, Merknad)
 VALUES ('$(Sett)', @nodetekst, '$(A2Base)', '$(A3Base)',
-        'Annotasjonene (fase 10) finnes ikke i Artskart 3. Maskeringen (fase 8) finnes i begge.');
+        'Annotasjonene (fase 10) og maskeringen (fase 8) finnes i begge losningene.');
 
 DECLARE @kjoring int = SCOPE_IDENTITY();
 
@@ -94,13 +114,27 @@ DECLARE @kjoring int = SCOPE_IDENTITY();
 -- 1. Observasjoner: antall og nøkkelsett
 ----------------------------------------------------------------------------------------
 
-CREATE TABLE #a2obs (ProxyId nvarchar(200) COLLATE DATABASE_DEFAULT NOT NULL PRIMARY KEY, NodeId int NOT NULL);
-CREATE TABLE #a3obs (ProxyId nvarchar(200) COLLATE DATABASE_DEFAULT NOT NULL PRIMARY KEY, NodeId int NOT NULL);
+-- NOKKELEN ER BYTE-EKSAKT, OG LENGDEN MATCHER KILDEN.
+--
+-- Latin1_General_BIN2 i stedet for basens kollasjon: to observasjoner kan ha
+-- identiteter som er like under en versal- og ekspansjonsnoytral kollasjon uten aa
+-- vaere samme post. Maalt over begge gullbasene 12. november 2026: 5 150 000 par under
+-- kollasjonen, 5 149 999 byte-eksakt. Forskjellen er EN post - node 106 - og den skal
+-- rapporteres, ikke pares bort.
+--
+-- nvarchar(255), ikke 200: kildens Observation.ProxyId er nvarchar(255). Med 200 ble en
+-- lengre identitet avkortet i stillhet, og to ulike poster kunne bli samme nokkel.
+-- Ingen identitet i dagens data er saa lang, men avkortingen var en felle.
+--
+-- DE TO NOT EXISTS-PREDIKATENE LENGER NEDE MAA MATCHE. Et predikat med COLLATE
+-- DATABASE_DEFAULT mot en BIN2-nokkel gir Msg 468, ikke tall.
+CREATE TABLE #a2obs (ProxyId nvarchar(255) COLLATE Latin1_General_BIN2 NOT NULL PRIMARY KEY, NodeId int NOT NULL);
+CREATE TABLE #a3obs (ProxyId nvarchar(255) COLLATE Latin1_General_BIN2 NOT NULL PRIMARY KEY, NodeId int NOT NULL);
 
-INSERT #a2obs SELECT ProxyId COLLATE DATABASE_DEFAULT, NodeId
+INSERT #a2obs SELECT ProxyId COLLATE Latin1_General_BIN2, NodeId
 FROM $(A2Base).dbo.Observation WHERE NodeId IN (SELECT NodeId FROM @noder);
 
-INSERT #a3obs SELECT ProxyId COLLATE DATABASE_DEFAULT, NodeId
+INSERT #a3obs SELECT ProxyId COLLATE Latin1_General_BIN2, NodeId
 FROM $(A3Base).dbo.Observation WHERE NodeId IN (SELECT NodeId FROM @noder);
 
 INSERT dbo.Avvik (KjoringId, Omrade, Maal, Antall, Av, Forklart, Forklaring)
@@ -111,6 +145,32 @@ UNION ALL
 SELECT @kjoring, 'Observation', 'Bare i Artskart 3',
        (SELECT COUNT_BIG(*) FROM (SELECT ProxyId FROM #a3obs EXCEPT SELECT ProxyId FROM #a2obs) x),
        (SELECT COUNT_BIG(*) FROM #a3obs), 0, NULL;
+
+-- KOLLASJONSKOLLISJONER I IDENTITETEN.
+--
+-- #a2obs og #a3obs nokles BYTE-EKSAKT, saa to poster som bare er like under basens
+-- kollasjon staar som to rader. Det SKAL de: de er to forskjellige observasjoner.
+--
+-- MAALT 12. november 2026: node 106 har katalognumrene AM-334ae-2012 og AM-334ae-2012,
+-- der det siste har ae som EN bokstav. I gullbasenes SQL_Latin1_General_CP1_CI_AS er
+-- den en ekspansjon av a+e, saa de to er samme verdi. Da #a2obs hadde ProxyId som UNIK
+-- primaernokkel under den kollasjonen, feilet innsettingen med Msg 2627 - og fordi
+-- Kjoring-raden opprettes FOER dette punktet, etterlot hver kjoring en rad uten et
+-- eneste maal. Sammenligningen var blind i et dogn uten at noe sa fra.
+--
+-- Tallet her er derfor ikke stoey: er det over null, maskerer riggens kollasjon poster
+-- som faktisk er forskjellige. Produksjon bruker Danish_Norwegian_CI_AS, der ae er en
+-- egen bokstav og kollisjonen ikke oppstaar. Se ForskjellerAK2OgAK3.md kapittel 7h.
+--
+-- MAALES PAA A2-SIDEN. Artskart 3 slipper den andre posten med en avvisning som logges
+-- (kapittel 7d), saa der staar det bare en rad.
+INSERT dbo.Avvik (KjoringId, Omrade, Maal, Antall, Av, Forklart, Forklaring)
+SELECT @kjoring, 'Observation', 'ProxyId-par som bare kolliderer under kollasjonen',
+       (SELECT COUNT_BIG(*) FROM (SELECT 1 AS n FROM #a2obs
+                                  GROUP BY ProxyId COLLATE DATABASE_DEFAULT
+                                  HAVING COUNT(*) > 1) x),
+       (SELECT COUNT_BIG(*) FROM #a2obs), 1,
+       N'Gullbasenes kollasjon kan ikke skille identitetene. Produksjon kan.';
 
 ----------------------------------------------------------------------------------------
 -- 1b. ENSIDIGE POSTER, ATTRIBUERT
@@ -135,12 +195,32 @@ SELECT @kjoring, 'Observation', 'Bare i Artskart 3',
 -- Hvorfor Artskart 2 avviste en post Artskart 3 tok inn, og hva Artskart 3 landet på.
 -- Rang <= 20 er slekt eller underslekt: da kom treffet fra tredje forsøk i
 -- navneoppslaget, der artsepitetet brukes som forfatterstreng.
+
+-- NOKKELEN ER IKKE UNIK, OG DET ER MED VILJE.
+--
+-- To observasjoner kan ha identiteter som er like under basens kollasjon uten aa
+-- vaere samme post: i gullbasenes SQL_Latin1_General_CP1_CI_AS er «ae» en
+-- ekspansjon av «a»+«e», saa katalognumrene AM-334ae-2012 og AM-334ae-2012 (med
+-- ae som en bokstav) kolliderer. Med PRIMARY KEY feilet innsettingen med Msg 2627,
+-- og fordi Kjoring-raden opprettes foer dette punktet, etterlot hver kjoring en
+-- rad uten et eneste maal. Sammenligningen var blind i et dogn.
+--
+-- HVORFOR IKKE BYTE-EKSAKT KOLLASJON HER, SLIK #a2obs HAR: denne tabellen
+-- sammenlignes mot uttrykk i basens kollasjon mange steder nedover i skriptet,
+-- og en BIN2-kolonne gir Msg 468 i hvert av dem. #a2obs og #a3obs sammenlignes
+-- bare med hverandre, og der er byte-eksakt bade trygt og riktig - det er
+-- nettopp det som faar node 106s ekstra post til aa vise seg som «bare i
+-- Artskart 2» framfor aa pares bort.
+--
+-- Her holder det at nokkelen slipper begge radene inn. Kollisjonen telles for
+-- seg i maalet «ProxyId-par som bare kolliderer under kollasjonen».
 CREATE TABLE #bare_a3
 (
-    ProxyId  nvarchar(200) COLLATE DATABASE_DEFAULT NOT NULL PRIMARY KEY,
+    ProxyId  nvarchar(255) COLLATE DATABASE_DEFAULT NOT NULL,
     A2Kode   int NULL,
     A3Rang   int NULL
 );
+CREATE CLUSTERED INDEX IX_bare_a3 ON #bare_a3 (ProxyId);
 
 INSERT #bare_a3 (ProxyId, A2Kode, A3Rang)
 SELECT o.ProxyId COLLATE DATABASE_DEFAULT,
@@ -152,7 +232,7 @@ SELECT o.ProxyId COLLATE DATABASE_DEFAULT,
 FROM $(A3Base).dbo.Observation o
 LEFT JOIN $(A3Base).dbo.Taxon t ON t.Id = o.TaxonId
 WHERE o.NodeId IN (SELECT NodeId FROM @noder)
-  AND NOT EXISTS (SELECT 1 FROM #a2obs a WHERE a.ProxyId = o.ProxyId COLLATE DATABASE_DEFAULT);
+  AND NOT EXISTS (SELECT 1 FROM #a2obs a WHERE a.ProxyId = o.ProxyId COLLATE Latin1_General_BIN2);
 
 INSERT dbo.Avvik (KjoringId, Omrade, Maal, Antall, Av, Forklart, Forklaring)
 SELECT @kjoring, 'Observation bare i Artskart 3',
@@ -179,18 +259,38 @@ SELECT @kjoring, 'Observation bare i Artskart 3',
 FROM #bare_a3;
 
 -- Og motsatt vei: poster Artskart 2 har og Artskart 3 avviste.
+
+-- NOKKELEN ER IKKE UNIK, OG DET ER MED VILJE.
+--
+-- To observasjoner kan ha identiteter som er like under basens kollasjon uten aa
+-- vaere samme post: i gullbasenes SQL_Latin1_General_CP1_CI_AS er «ae» en
+-- ekspansjon av «a»+«e», saa katalognumrene AM-334ae-2012 og AM-334ae-2012 (med
+-- ae som en bokstav) kolliderer. Med PRIMARY KEY feilet innsettingen med Msg 2627,
+-- og fordi Kjoring-raden opprettes foer dette punktet, etterlot hver kjoring en
+-- rad uten et eneste maal. Sammenligningen var blind i et dogn.
+--
+-- HVORFOR IKKE BYTE-EKSAKT KOLLASJON HER, SLIK #a2obs HAR: denne tabellen
+-- sammenlignes mot uttrykk i basens kollasjon mange steder nedover i skriptet,
+-- og en BIN2-kolonne gir Msg 468 i hvert av dem. #a2obs og #a3obs sammenlignes
+-- bare med hverandre, og der er byte-eksakt bade trygt og riktig - det er
+-- nettopp det som faar node 106s ekstra post til aa vise seg som «bare i
+-- Artskart 2» framfor aa pares bort.
+--
+-- Her holder det at nokkelen slipper begge radene inn. Kollisjonen telles for
+-- seg i maalet «ProxyId-par som bare kolliderer under kollasjonen».
 CREATE TABLE #bare_a2
 (
-    ProxyId nvarchar(200) COLLATE DATABASE_DEFAULT NOT NULL PRIMARY KEY,
+    ProxyId nvarchar(255) COLLATE DATABASE_DEFAULT NOT NULL,
     A2Rang  int NULL
 );
+CREATE CLUSTERED INDEX IX_bare_a2 ON #bare_a2 (ProxyId);
 
 INSERT #bare_a2 (ProxyId, A2Rang)
 SELECT o.ProxyId COLLATE DATABASE_DEFAULT, t.TaxonRankId
 FROM $(A2Base).dbo.Observation o
 LEFT JOIN $(A2Base).dbo.Taxon t ON t.Id = o.TaxonId
 WHERE o.NodeId IN (SELECT NodeId FROM @noder)
-  AND NOT EXISTS (SELECT 1 FROM #a3obs a WHERE a.ProxyId = o.ProxyId COLLATE DATABASE_DEFAULT);
+  AND NOT EXISTS (SELECT 1 FROM #a3obs a WHERE a.ProxyId = o.ProxyId COLLATE Latin1_General_BIN2);
 
 INSERT dbo.Avvik (KjoringId, Omrade, Maal, Antall, Av, Forklart, Forklaring)
 SELECT @kjoring, 'Observation bare i Artskart 2',
@@ -227,19 +327,56 @@ END;
 -- 2. Observasjoner: felt for felt, delt på om posten er annotert
 --
 -- ANNOTERTE POSTER ER FORKLART. Annotasjonstjenesten er fase 10 og finnes ikke i
--- Artskart 3, så hver kolonne en annotasjon kan overskrive vil avvike. Artskart 2s
--- HasAnnotations er merket som sann der det har skjedd, og det er delingen under.
+-- Artskart 3, så hver kolonne en annotasjon kan overskrive vil avvike.
+--
+-- Tre markorer paa Artskart 2s side avgjor delingen: HasAnnotations, Tag 7 og
+-- _annotationIds i DynamicProperties. Se kommentaren paa #par-kolonnene.
+
 ----------------------------------------------------------------------------------------
 
+
+-- NOKKELEN ER IKKE UNIK, OG DET ER MED VILJE.
+--
+-- To observasjoner kan ha identiteter som er like under basens kollasjon uten aa
+-- vaere samme post: i gullbasenes SQL_Latin1_General_CP1_CI_AS er «ae» en
+-- ekspansjon av «a»+«e», saa katalognumrene AM-334ae-2012 og AM-334ae-2012 (med
+-- ae som en bokstav) kolliderer. Med PRIMARY KEY feilet innsettingen med Msg 2627,
+-- og fordi Kjoring-raden opprettes foer dette punktet, etterlot hver kjoring en
+-- rad uten et eneste maal. Sammenligningen var blind i et dogn.
+--
+-- HVORFOR IKKE BYTE-EKSAKT KOLLASJON HER, SLIK #a2obs HAR: denne tabellen
+-- sammenlignes mot uttrykk i basens kollasjon mange steder nedover i skriptet,
+-- og en BIN2-kolonne gir Msg 468 i hvert av dem. #a2obs og #a3obs sammenlignes
+-- bare med hverandre, og der er byte-eksakt bade trygt og riktig - det er
+-- nettopp det som faar node 106s ekstra post til aa vise seg som «bare i
+-- Artskart 2» framfor aa pares bort.
+--
+-- Her holder det at nokkelen slipper begge radene inn. Kollisjonen telles for
+-- seg i maalet «ProxyId-par som bare kolliderer under kollasjonen».
 CREATE TABLE #par
 (
-    ProxyId nvarchar(200) COLLATE DATABASE_DEFAULT NOT NULL PRIMARY KEY,
+    ProxyId nvarchar(255) COLLATE DATABASE_DEFAULT NOT NULL,
     NodeId int NOT NULL,
+    -- TRE MARKORER FOR SAMME SAK, alle pa Artskart 2s side. Artskart 3 skriver ingen av
+    -- dem, for fase 10 finnes ikke der.
+    --
     -- Annotert er Artskart 2s HasAnnotations. Blokkert er Tag 7, som annotasjons-
-    -- tjenesten ogsa setter, men UTEN a merke posten med HasAnnotations. Begge er
-    -- fase 10, og begge ma med for at delingen skal bli riktig.
+    -- tjenesten ogsa setter, men UTEN a merke posten med HasAnnotations. Nokkel er
+    -- _annotationIds i Artskart 2s ObservationDetails.DynamicProperties.
+    --
+    -- DE BETYR IKKE DET SAMME. AnnotationsHelper.ApplyAnnotations skriver
+    -- _annotationIds saa snart en annotasjon BEROERER posten -- flagging (tag 8),
+    -- skjuling (tag 7) eller en feltendring -- men setter HasAnnotations og tag 9 bare
+    -- naar en feltendring faktisk SLO GJENNOM (`changed = true`).
+    --
+    -- Malt pa medium: 2 252 poster har nokkelen uten flagget, alle med tag 8 og ingen
+    -- med tag 9 -- altsaa flagg- og skjulgrenen, der HasAnnotations korrekt er false.
+    -- Ingen post har flagget uten nokkelen. Nokkelen er derfor den bredeste markoren,
+    -- og uten den sto 2 252 poster som uforklart rest paa HashCode,
+    -- MatchedScientificNameId og CoordinatePrecisionInMeters.
     Annotert bit NOT NULL,
     Blokkert bit NOT NULL,
+    Nokkel bit NOT NULL,
     -- Maskert er Tag 10, satt av maskeringen i hver sin losning: koordinaten grovnes
     -- til en rutenettcelle, presisjonen settes til halve diagonalen (2 828 m for 4 km,
     -- 35 355 for 50 km) og datoen til den 1. i maneden.
@@ -252,6 +389,9 @@ CREATE TABLE #par
     -- Settes etter innsettingen: ulik navne-Id, men samme navnestreng. Krever en join
     -- mot begge basenes TaxonName, og hoerer derfor ikke i INSERT-en.
     SammeNavnestreng bit NOT NULL DEFAULT 0,
+    -- Settes etter innsettingen: hashen avviker, og ingen annen malt kolonne gjor det.
+    -- Se blokka «HASHEN» nedenfor for hvorfor det er en forklaring.
+    BareHash bit NOT NULL DEFAULT 0,
     a_East int NULL, b_East int NULL,
     a_North int NULL, b_North int NULL,
     a_Lat float NULL, b_Lat float NULL,
@@ -275,16 +415,22 @@ CREATE TABLE #par
     a_Motor int NULL, b_Motor int NULL,
     a_Annotert bit NULL, b_Annotert bit NULL
 );
+CREATE CLUSTERED INDEX IX_par ON #par (ProxyId);
 
 INSERT #par
 SELECT a.ProxyId COLLATE DATABASE_DEFAULT, a.NodeId, a.HasAnnotations,
        CASE WHEN EXISTS (SELECT 1 FROM $(A2Base).dbo.ObservationTags t
                          WHERE t.ObservationId = a.Id AND t.TagId = 7) THEN 1 ELSE 0 END,
+       -- Nokkelen hentes fra ObservationDetails, som har samme Id som Observation (1:1,
+       -- verifisert: 0 detaljrader uten observasjon). LEFT JOIN og ikke EXISTS, saa
+       -- raden ikke forsvinner om detaljraden skulle mangle.
+       CASE WHEN da.DynamicProperties LIKE '%_annotationIds%' THEN 1 ELSE 0 END,
        CASE WHEN EXISTS (SELECT 1 FROM $(A2Base).dbo.ObservationTags t
                          WHERE t.ObservationId = a.Id AND t.TagId = 10) THEN 1 ELSE 0 END,
        CASE WHEN EXISTS (SELECT 1 FROM $(A3Base).dbo.ObservationTags t
                          WHERE t.ObservationId = b.Id AND t.TagId = 10) THEN 1 ELSE 0 END,
-       0,
+       0,   -- SammeNavnestreng, settes av UPDATE nedenfor
+       0,   -- BareHash, samme
        a.East, b.East, a.North, b.North,
        -- LAT/LON RUNDES TIL LAGRET PRESISJON HER, ikke ved hver sammenligning.
        --
@@ -314,6 +460,7 @@ SELECT a.ProxyId COLLATE DATABASE_DEFAULT, a.NodeId, a.HasAnnotations,
 FROM $(A2Base).dbo.Observation a
 JOIN $(A3Base).dbo.Observation b
   ON b.ProxyId COLLATE DATABASE_DEFAULT = a.ProxyId COLLATE DATABASE_DEFAULT
+LEFT JOIN $(A2Base).dbo.ObservationDetails da ON da.Id = a.Id
 WHERE a.NodeId IN (SELECT NodeId FROM @noder);
 
 DECLARE @felles bigint = (SELECT COUNT_BIG(*) FROM #par);
@@ -331,6 +478,35 @@ FROM (
     UNION ALL SELECT 'Latitude', SUM(CASE WHEN ISNULL(a_Lat,-999) <> ISNULL(b_Lat,-999) THEN 1 ELSE 0 END), 0, NULL FROM #par
     UNION ALL SELECT 'Longitude', SUM(CASE WHEN ISNULL(a_Lon,-999) <> ISNULL(b_Lon,-999) THEN 1 ELSE 0 END), 0, NULL FROM #par
     UNION ALL SELECT 'CoordinatePrecisionInMeters', SUM(CASE WHEN ISNULL(a_Presisjon,-1) <> ISNULL(b_Presisjon,-1) THEN 1 ELSE 0 END), 0, NULL FROM #par
+
+    /* OMRADESENTROIDER ER ATTRIBUERT, IKKE ET PORTAVVIK.
+       Poster uten brukbar koordinat faller tilbake paa midtpunktet i et omrade, og
+       presisjonen blir omradets radius. De to basenes omraaderegistre er IKKE like:
+       fid 2101 er «Svalbard» i Artskart 2 og «Svalbard med kystnaere omraader» i
+       Artskart 3. Ulikt omriss gir ulikt midtpunkt. Kenneth bekreftet 18. november 2026
+       at dette er TILSIKTET - det som for ble koblet til Svalbard skal naa kobles til
+       det kystnaere omraadet - saa avviket folger av oppdaterte referansedata.
+       Malt paa node 116: 914 av 915 lengdegradsavvik var slike tilbakefall, og INGEN
+       av dem hadde ekte koordinat paa begge sider. Paa node 211: 87 av 125.
+       GRENSEN ER SATT TIL 10 KM PAA BEGGE SIDER, og det er et valg verdt aa vite om:
+       noen gamle datasett oppgir koordinat i rutenett paa 1 eller 10 km, saa en 10
+       km-rute kan i prinsippet fanges opp her. Sentroidene vi har sett ligger paa
+       334 000 og 456 000 meter, altsaa langt over. Faller tallet her mistenkelig hoyt
+       ut, er grensen det forste stedet aa se.
+       POSTER MED EKTE KOORDINAT PAA BEGGE SIDER BLIR STAAENDE som uforklarte. Det var
+       14 av dem paa node 211 og 0 paa node 116, og de er noe annet enn dette. */
+    UNION ALL SELECT 'Latitude, begge er omradesentroider',
+           SUM(CASE WHEN ISNULL(a_Lat,-999) <> ISNULL(b_Lat,-999)
+                         AND a_Presisjon > 10000 AND b_Presisjon > 10000 THEN 1 ELSE 0 END), 1,
+           'Omraaderegistrene er ulike (fid 2101: «Svalbard» mot «Svalbard med kystnaere omraader»). Tilsiktet.' FROM #par
+    UNION ALL SELECT 'Longitude, begge er omradesentroider',
+           SUM(CASE WHEN ISNULL(a_Lon,-999) <> ISNULL(b_Lon,-999)
+                         AND a_Presisjon > 10000 AND b_Presisjon > 10000 THEN 1 ELSE 0 END), 1,
+           'Som over.' FROM #par
+    UNION ALL SELECT 'CoordinatePrecisionInMeters, begge er omradesentroider',
+           SUM(CASE WHEN ISNULL(a_Presisjon,-1) <> ISNULL(b_Presisjon,-1)
+                         AND a_Presisjon > 10000 AND b_Presisjon > 10000 THEN 1 ELSE 0 END), 1,
+           'Som over. Presisjonen ER omraadets radius, saa den avviker naar omraadet gjor det.' FROM #par
     UNION ALL SELECT 'TaxonId', SUM(CASE WHEN ISNULL(a_Takson,-1) <> ISNULL(b_Takson,-1) THEN 1 ELSE 0 END), 0, NULL FROM #par
     UNION ALL SELECT 'TaxonGroupId', SUM(CASE WHEN ISNULL(a_Taksongruppe,-1) <> ISNULL(b_Taksongruppe,-1) THEN 1 ELSE 0 END), 0, NULL FROM #par
     UNION ALL SELECT 'MatchedScientificNameId', SUM(CASE WHEN ISNULL(a_Navneid,-1) <> ISNULL(b_Navneid,-1) THEN 1 ELSE 0 END), 0, NULL FROM #par
@@ -441,9 +617,28 @@ VALUES (@kjoring, 'SensitiveObservationData', 'Radantall',
         ABS(@a2sens - @a3sens), @a2sens, 0,
         N'Differansen i antall sensitivrader. Skal vaere 0.');
 
+
+-- NOKKELEN ER IKKE UNIK, OG DET ER MED VILJE.
+--
+-- To observasjoner kan ha identiteter som er like under basens kollasjon uten aa
+-- vaere samme post: i gullbasenes SQL_Latin1_General_CP1_CI_AS er «ae» en
+-- ekspansjon av «a»+«e», saa katalognumrene AM-334ae-2012 og AM-334ae-2012 (med
+-- ae som en bokstav) kolliderer. Med PRIMARY KEY feilet innsettingen med Msg 2627,
+-- og fordi Kjoring-raden opprettes foer dette punktet, etterlot hver kjoring en
+-- rad uten et eneste maal. Sammenligningen var blind i et dogn.
+--
+-- HVORFOR IKKE BYTE-EKSAKT KOLLASJON HER, SLIK #a2obs HAR: denne tabellen
+-- sammenlignes mot uttrykk i basens kollasjon mange steder nedover i skriptet,
+-- og en BIN2-kolonne gir Msg 468 i hvert av dem. #a2obs og #a3obs sammenlignes
+-- bare med hverandre, og der er byte-eksakt bade trygt og riktig - det er
+-- nettopp det som faar node 106s ekstra post til aa vise seg som «bare i
+-- Artskart 2» framfor aa pares bort.
+--
+-- Her holder det at nokkelen slipper begge radene inn. Kollisjonen telles for
+-- seg i maalet «ProxyId-par som bare kolliderer under kollasjonen».
 CREATE TABLE #sens
 (
-    ProxyId nvarchar(200) COLLATE DATABASE_DEFAULT NOT NULL PRIMARY KEY,
+    ProxyId nvarchar(255) COLLATE DATABASE_DEFAULT NOT NULL,
     a_Lat float NULL, b_Lat float NULL,
     a_Lon float NULL, b_Lon float NULL,
     a_East int NULL, b_East int NULL,
@@ -455,6 +650,7 @@ CREATE TABLE #sens
     a_Maskert nvarchar(max) COLLATE DATABASE_DEFAULT NULL, b_Maskert nvarchar(max) COLLATE DATABASE_DEFAULT NULL,
     a_Wkb varbinary(max) NULL, b_Wkb varbinary(max) NULL
 );
+CREATE CLUSTERED INDEX IX_sens ON #sens (ProxyId);
 
 INSERT #sens
 SELECT oa.ProxyId COLLATE DATABASE_DEFAULT,
@@ -499,25 +695,25 @@ SELECT @kjoring, 'Observation annotert/blokkert', m.Maal, m.Antall, m.Totalt, 1,
        'Avvik pa poster Artskart 2 har annotert. Fase 10 mangler i Artskart 3.'
 FROM (
     SELECT 'TaxonId' AS Maal,
-           SUM(CASE WHEN ISNULL(a_Takson,-1) <> ISNULL(b_Takson,-1) AND (Annotert = 1 OR Blokkert = 1) THEN 1 ELSE 0 END) AS Antall,
+           SUM(CASE WHEN ISNULL(a_Takson,-1) <> ISNULL(b_Takson,-1) AND (Annotert = 1 OR Blokkert = 1 OR Nokkel = 1) THEN 1 ELSE 0 END) AS Antall,
            SUM(CASE WHEN ISNULL(a_Takson,-1) <> ISNULL(b_Takson,-1) THEN 1 ELSE 0 END) AS Totalt FROM #par
     UNION ALL SELECT 'MatchedScientificNameId',
-           SUM(CASE WHEN ISNULL(a_Navneid,-1) <> ISNULL(b_Navneid,-1) AND (Annotert = 1 OR Blokkert = 1) THEN 1 ELSE 0 END),
+           SUM(CASE WHEN ISNULL(a_Navneid,-1) <> ISNULL(b_Navneid,-1) AND (Annotert = 1 OR Blokkert = 1 OR Nokkel = 1) THEN 1 ELSE 0 END),
            SUM(CASE WHEN ISNULL(a_Navneid,-1) <> ISNULL(b_Navneid,-1) THEN 1 ELSE 0 END) FROM #par
     UNION ALL SELECT 'CategoryId',
-           SUM(CASE WHEN ISNULL(a_Kategori,-1) <> ISNULL(b_Kategori,-1) AND (Annotert = 1 OR Blokkert = 1) THEN 1 ELSE 0 END),
+           SUM(CASE WHEN ISNULL(a_Kategori,-1) <> ISNULL(b_Kategori,-1) AND (Annotert = 1 OR Blokkert = 1 OR Nokkel = 1) THEN 1 ELSE 0 END),
            SUM(CASE WHEN ISNULL(a_Kategori,-1) <> ISNULL(b_Kategori,-1) THEN 1 ELSE 0 END) FROM #par
     UNION ALL SELECT 'CoordinatePrecisionInMeters',
-           SUM(CASE WHEN ISNULL(a_Presisjon,-1) <> ISNULL(b_Presisjon,-1) AND (Annotert = 1 OR Blokkert = 1) THEN 1 ELSE 0 END),
+           SUM(CASE WHEN ISNULL(a_Presisjon,-1) <> ISNULL(b_Presisjon,-1) AND (Annotert = 1 OR Blokkert = 1 OR Nokkel = 1) THEN 1 ELSE 0 END),
            SUM(CASE WHEN ISNULL(a_Presisjon,-1) <> ISNULL(b_Presisjon,-1) THEN 1 ELSE 0 END) FROM #par
     UNION ALL SELECT 'HashCode',
-           SUM(CASE WHEN ISNULL(a_Hash,-1) <> ISNULL(b_Hash,-1) AND (Annotert = 1 OR Blokkert = 1) THEN 1 ELSE 0 END),
+           SUM(CASE WHEN ISNULL(a_Hash,-1) <> ISNULL(b_Hash,-1) AND (Annotert = 1 OR Blokkert = 1 OR Nokkel = 1) THEN 1 ELSE 0 END),
            SUM(CASE WHEN ISNULL(a_Hash,-1) <> ISNULL(b_Hash,-1) THEN 1 ELSE 0 END) FROM #par
     UNION ALL SELECT 'ObservationQualityTypeId',
-           SUM(CASE WHEN ISNULL(a_Kvalitet,-1) <> ISNULL(b_Kvalitet,-1) AND (Annotert = 1 OR Blokkert = 1) THEN 1 ELSE 0 END),
+           SUM(CASE WHEN ISNULL(a_Kvalitet,-1) <> ISNULL(b_Kvalitet,-1) AND (Annotert = 1 OR Blokkert = 1 OR Nokkel = 1) THEN 1 ELSE 0 END),
            SUM(CASE WHEN ISNULL(a_Kvalitet,-1) <> ISNULL(b_Kvalitet,-1) THEN 1 ELSE 0 END) FROM #par
     UNION ALL SELECT 'East',
-           SUM(CASE WHEN ISNULL(a_East,-1) <> ISNULL(b_East,-1) AND (Annotert = 1 OR Blokkert = 1) THEN 1 ELSE 0 END),
+           SUM(CASE WHEN ISNULL(a_East,-1) <> ISNULL(b_East,-1) AND (Annotert = 1 OR Blokkert = 1 OR Nokkel = 1) THEN 1 ELSE 0 END),
            SUM(CASE WHEN ISNULL(a_East,-1) <> ISNULL(b_East,-1) THEN 1 ELSE 0 END) FROM #par
 ) m;
 
@@ -597,7 +793,7 @@ SELECT @kjoring, 'Observation navneoppslag', 'Ulik navnerad, men SAMME takson',
                      AND Annotert = 0 AND Blokkert = 0 AND SammeNavnestreng = 0
                 THEN 1 ELSE 0 END),
        SUM(CASE WHEN ISNULL(a_Navneid,-1) <> ISNULL(b_Navneid,-1) THEN 1 ELSE 0 END), 1,
-       'CleanScientificName fjerner rangforkortelsen (var/subsp/f), sa radene kolliderer paa oppslagsnokkelen. Begge losningene tar den forste kandidaten fra et usortert oppslag - utfallet er tilfeldig i BEGGE. Taksonet er likt, sa taksonfilteret ser ingen forskjell. Avklaring, ForskjellerAK2OgAK3.md kap. 3.'
+       'Artskart 2 bytter til taksonets AKSEPTERTE navn: TaxonSearchService.cs:394 filtrerer paa Accepted = true naar flere navnerader deler oppslagsnokkelen, med kildens egen kommentar «may not be ok - but have done this up until now». Artskart 3 beholder raden kilden faktisk matchet. Taksonet er likt i begge, sa observasjonen havner paa samme art. Avklaring, ForskjellerAK2OgAK3.md kap. 3.'
 FROM #par
 UNION ALL
 SELECT @kjoring, 'Observation navneoppslag', 'Ulik navnerad OG ulikt takson',
@@ -614,6 +810,118 @@ UPDATE dbo.Avvik
 SET Forklaring = 'Resten er delt opp under Observation navneoppslag: ulik navnerad med samme takson, og ulik navnerad med ulikt takson.'
 WHERE KjoringId = @kjoring AND Omrade = 'Observation'
   AND Maal IN ('MatchedScientificNameId', 'TaxonId');
+
+----------------------------------------------------------------------------------------
+-- FUNNTYPEN: «unrecognised» MOT «observasjon» PÅ EN TOM KILDEVERDI
+--
+-- Artskart 2 lar en post uten BasisOfRecord falle tilbake på observasjon (2). Artskart 3
+-- fører den til raden «unrecognised» (−1), setter HasErrors, skriver en ObservationError
+-- med RecordValidationCode 11 og tagger QualityIssue. Oppslagstabellene er like i de to
+-- basene — begge har både «observasjon» og «unrecognised» — så forskjellen er bare hva
+-- en TOM verdi faller tilbake på.
+--
+-- OG DEN ER TOM. ImportBasisOfRecordStep lagrer kildeverdien i
+-- _original_BasisOfRecord bare når den ikke er tom, og nøkkelen mangler på alle postene.
+--
+-- MÅLT 23. november 2026: 3 966 poster, alle på node 60, og overlappen mellom de fire
+-- målene — BasisOfRecordId, HasErrors, tag 8 på parede poster og feilkode 11 — er
+-- 3 966 av 3 966. Det er ETT funn, ikke fire. ForskjellerAK2OgAK3.md kap. 7l.
+--
+-- ATTRIBUERT, IKKE LUKKET SOM EN PORTFEIL. Artskart 3s oppførsel er tilsiktet og
+-- portert; hva tomt SKAL bety er en avgjørelse, og den er ikke tatt. Én detalj bør
+-- uansett rettes: tom verdi hører under BasisOfRecordMissing (kode 10), ikke
+-- BasisOfRecordValueUnknown (kode 11).
+----------------------------------------------------------------------------------------
+
+INSERT dbo.Avvik (KjoringId, Omrade, Maal, Antall, Av, Forklart, Forklaring)
+SELECT @kjoring, 'Observation funntype', 'Artskart 3 skrev unrecognised der Artskart 2 skrev en verdi',
+       SUM(CASE WHEN b_Funntype = -1 AND ISNULL(a_Funntype,-1) <> -1 THEN 1 ELSE 0 END),
+       SUM(CASE WHEN ISNULL(a_Funntype,-1) <> ISNULL(b_Funntype,-1) THEN 1 ELSE 0 END), 1,
+       'Kilden har ingen funntype. Artskart 2 faller tilbake pa observasjon (2), Artskart 3 pa unrecognised (-1) med HasErrors, feilkode 11 og tag 8. Kap. 7l.'
+FROM #par
+UNION ALL
+SELECT @kjoring, 'Observation funntype', 'HasErrors som folger av funntypen',
+       SUM(CASE WHEN ISNULL(a_Feil,0) <> ISNULL(b_Feil,0)
+                     AND b_Feil = 1 AND b_Funntype = -1 THEN 1 ELSE 0 END),
+       SUM(CASE WHEN ISNULL(a_Feil,0) <> ISNULL(b_Feil,0) THEN 1 ELSE 0 END), 1,
+       'Artskart 3 setter HasErrors nar funntypen er ugjenkjennelig. Samme poster som raden over.'
+FROM #par;
+
+UPDATE dbo.Avvik
+SET Forklaring = 'Attribuert under Observation funntype: tom kildeverdi gir unrecognised (-1) i Artskart 3 og observasjon (2) i Artskart 2. Kap. 7l.'
+WHERE KjoringId = @kjoring AND Omrade = 'Observation'
+  AND Maal IN ('BasisOfRecordId', 'HasErrors');
+
+-- Er hele funntypeavviket den tomme kildeverdien, skal hovedtellingen si det. HasErrors
+-- lukkes IKKE av dette: den har i tillegg én post der Artskart 2 melder
+-- CoordinateMissing, og den er ikke forklart.
+IF (SELECT SUM(CASE WHEN ISNULL(a_Funntype,-1) <> ISNULL(b_Funntype,-1)
+                         AND NOT (b_Funntype = -1 AND ISNULL(a_Funntype,-1) <> -1)
+                    THEN 1 ELSE 0 END) FROM #par) = 0
+BEGIN
+    UPDATE dbo.Avvik
+    SET Forklart = 1
+    WHERE KjoringId = @kjoring AND Omrade = 'Observation' AND Maal = 'BasisOfRecordId';
+END;
+
+----------------------------------------------------------------------------------------
+-- HASHEN: ARTSKART 2 REKALKULERER DEN UTEN Å ETTERLATE SPOR
+--
+-- Artskart 3 kopierer kildens hash fra cachen. Artskart 2 gjør det samme ETT sted --
+-- `ImportSimpleProperties.cs:548`, `newObservation.HashCode = record.HashCode` -- men
+-- `AnnotationsHelper.cs:85` bytter den ut først:
+--
+--     if (annotations.Any()) record.HashCode = calculator.GetHashCode(record);
+--
+-- Linja står UTENFOR alle de per-annotasjon-betingelsene. Den kjører hvis
+-- `FilterAnnotations` returnerte noe som helst for posten -- uavhengig av om
+-- annotasjonen flagget (tag 8), skjulte (tag 7) eller endret et felt (HasAnnotations,
+-- tag 9). En annotasjon med et `Field.Name` som ikke finnes som property på
+-- `DarwinCoreProxy` gir derfor ny hash og INGEN av de fire markørene.
+--
+-- MÅLT PÅ GULLSETT MEDIUM, 2 336 poster: Artskart 3s hash er lik cachens Hash-kolonne
+-- på ALLE 2 336, Artskart 2s på INGEN. Cachens kolonne og HashCode-feltet i JSON-en er
+-- dessuten like, så det er ikke en foreldet kolonne.
+--
+-- DETTE KAN IKKE ATTRIBUERES FRA MARKØRER, siden rekalkuleringen ikke setter noen. Det
+-- som måles i stedet er: hashen avviker, og INGEN annen kolonne riggen sammenligner gjør
+-- det. Da ligger årsaken utenfor det målte settet, og koden over sier hvilken den er.
+-- Snevrer en ekte feltfeil seg inn senere, faller posten ut av denne klassen av seg selv.
+--
+-- ProcessEngineId er utelatt fra likhetskravet: den er kjøringens eget versjonsnummer og
+-- avviker systematisk mellom de to basene.
+----------------------------------------------------------------------------------------
+
+UPDATE #par
+SET BareHash = 1
+WHERE ISNULL(a_Hash,-1) <> ISNULL(b_Hash,-1)
+                     AND ISNULL(a_East,-2147483648) = ISNULL(b_East,-2147483648)
+                     AND ISNULL(a_North,-2147483648) = ISNULL(b_North,-2147483648)
+                     AND ISNULL(a_Lat,-999) = ISNULL(b_Lat,-999)
+                     AND ISNULL(a_Lon,-999) = ISNULL(b_Lon,-999)
+                     AND ISNULL(a_Presisjon,-1) = ISNULL(b_Presisjon,-1)
+                     AND ISNULL(a_Takson,-1) = ISNULL(b_Takson,-1)
+                     AND ISNULL(a_Taksongruppe,-1) = ISNULL(b_Taksongruppe,-1)
+                     AND ISNULL(a_Navneid,-1) = ISNULL(b_Navneid,-1)
+                     AND ISNULL(a_Kategori,-1) = ISNULL(b_Kategori,-1)
+                     AND ISNULL(a_Funntype,-1) = ISNULL(b_Funntype,-1)
+                     AND ISNULL(a_Katalognr,'') = ISNULL(b_Katalognr,'')
+                     AND ISNULL(a_Occurrence,'') = ISNULL(b_Occurrence,'')
+                     AND ISNULL(a_Samlet,'1753-01-01') = ISNULL(b_Samlet,'1753-01-01')
+                     AND ISNULL(a_Bestemt,'1753-01-01') = ISNULL(b_Bestemt,'1753-01-01')
+                     AND ISNULL(a_Endret,'1753-01-01') = ISNULL(b_Endret,'1753-01-01')
+                     AND ISNULL(a_Aar,-1) = ISNULL(b_Aar,-1)
+                     AND ISNULL(a_Maaned,-1) = ISNULL(b_Maaned,-1)
+                     AND ISNULL(a_Feil,0) = ISNULL(b_Feil,0)
+                     AND ISNULL(a_Kvalitet,-1) = ISNULL(b_Kvalitet,-1)
+                     AND ISNULL(a_Annotert,0) = ISNULL(b_Annotert,0);
+
+INSERT dbo.Avvik (KjoringId, Omrade, Maal, Antall, Av, Forklart, Forklaring)
+SELECT @kjoring, 'Observation hash', 'Hash ulik, ingen annen malt kolonne avviker',
+       SUM(CASE WHEN BareHash = 1 THEN 1 ELSE 0 END),
+       SUM(CASE WHEN ISNULL(a_Hash,-1) <> ISNULL(b_Hash,-1) THEN 1 ELSE 0 END), 1,
+       'Artskart 3 baerer kildens hash; Artskart 2 rekalkulerer den naar en annotasjon matchet posten, og gjor det uten a sette HasAnnotations, tag 7, 8 eller 9. Se AnnotationsHelper.cs:85 og ForskjellerAK2OgAK3.md kap. 1e. Kan ikke males til null for fase 10 er inne.'
+FROM #par;
 
 ----------------------------------------------------------------------------------------
 -- RØDLISTEKATEGORIEN: HVA RESTEN BESTÅR AV
@@ -636,12 +944,32 @@ WHERE KjoringId = @kjoring AND Omrade = 'Observation'
 -- ForskjellerAK2OgAK3.md kapittel 6.
 ----------------------------------------------------------------------------------------
 
+
+-- NOKKELEN ER IKKE UNIK, OG DET ER MED VILJE.
+--
+-- To observasjoner kan ha identiteter som er like under basens kollasjon uten aa
+-- vaere samme post: i gullbasenes SQL_Latin1_General_CP1_CI_AS er «ae» en
+-- ekspansjon av «a»+«e», saa katalognumrene AM-334ae-2012 og AM-334ae-2012 (med
+-- ae som en bokstav) kolliderer. Med PRIMARY KEY feilet innsettingen med Msg 2627,
+-- og fordi Kjoring-raden opprettes foer dette punktet, etterlot hver kjoring en
+-- rad uten et eneste maal. Sammenligningen var blind i et dogn.
+--
+-- HVORFOR IKKE BYTE-EKSAKT KOLLASJON HER, SLIK #a2obs HAR: denne tabellen
+-- sammenlignes mot uttrykk i basens kollasjon mange steder nedover i skriptet,
+-- og en BIN2-kolonne gir Msg 468 i hvert av dem. #a2obs og #a3obs sammenlignes
+-- bare med hverandre, og der er byte-eksakt bade trygt og riktig - det er
+-- nettopp det som faar node 106s ekstra post til aa vise seg som «bare i
+-- Artskart 2» framfor aa pares bort.
+--
+-- Her holder det at nokkelen slipper begge radene inn. Kollisjonen telles for
+-- seg i maalet «ProxyId-par som bare kolliderer under kollasjonen».
 CREATE TABLE #svalbard
 (
-    ProxyId  nvarchar(200) COLLATE DATABASE_DEFAULT NOT NULL PRIMARY KEY,
+    ProxyId  nvarchar(255) COLLATE DATABASE_DEFAULT NOT NULL,
     IA2      bit NOT NULL,
     IA3      bit NOT NULL
 );
+CREATE CLUSTERED INDEX IX_svalbard ON #svalbard (ProxyId);
 
 INSERT #svalbard (ProxyId, IA2, IA3)
 SELECT p.ProxyId,
@@ -719,47 +1047,55 @@ FROM (
     SELECT 'Latitude' AS Maal,
            SUM(CASE WHEN ISNULL(a_Lat,-999) <> ISNULL(b_Lat,-999) AND Forklart = 1 THEN 1 ELSE 0 END) AS Antall,
            SUM(CASE WHEN ISNULL(a_Lat,-999) <> ISNULL(b_Lat,-999) THEN 1 ELSE 0 END) AS Totalt
-    FROM (SELECT *, CAST(CASE WHEN Annotert = 1 OR Blokkert = 1 THEN 1 ELSE 0 END AS bit) Forklart FROM #par) p
+    FROM (SELECT *, CAST(CASE WHEN Annotert = 1 OR Blokkert = 1 OR Nokkel = 1 THEN 1 ELSE 0 END AS bit) Forklart FROM #par) p
     UNION ALL SELECT 'Longitude',
            SUM(CASE WHEN ISNULL(a_Lon,-999) <> ISNULL(b_Lon,-999) AND Forklart = 1 THEN 1 ELSE 0 END),
            SUM(CASE WHEN ISNULL(a_Lon,-999) <> ISNULL(b_Lon,-999) THEN 1 ELSE 0 END)
-    FROM (SELECT *, CAST(CASE WHEN Annotert = 1 OR Blokkert = 1 THEN 1 ELSE 0 END AS bit) Forklart FROM #par) p
+    FROM (SELECT *, CAST(CASE WHEN Annotert = 1 OR Blokkert = 1 OR Nokkel = 1 THEN 1 ELSE 0 END AS bit) Forklart FROM #par) p
     UNION ALL SELECT 'CoordinatePrecisionInMeters',
            SUM(CASE WHEN ISNULL(a_Presisjon,-1) <> ISNULL(b_Presisjon,-1) AND Forklart = 1 THEN 1 ELSE 0 END),
            SUM(CASE WHEN ISNULL(a_Presisjon,-1) <> ISNULL(b_Presisjon,-1) THEN 1 ELSE 0 END)
-    FROM (SELECT *, CAST(CASE WHEN Annotert = 1 OR Blokkert = 1 THEN 1 ELSE 0 END AS bit) Forklart FROM #par) p
+    FROM (SELECT *, CAST(CASE WHEN Annotert = 1 OR Blokkert = 1 OR Nokkel = 1 THEN 1 ELSE 0 END AS bit) Forklart FROM #par) p
     UNION ALL SELECT 'DateTimeCollected',
            SUM(CASE WHEN ISNULL(a_Samlet,'1753-01-01') <> ISNULL(b_Samlet,'1753-01-01') AND Forklart = 1 THEN 1 ELSE 0 END),
            SUM(CASE WHEN ISNULL(a_Samlet,'1753-01-01') <> ISNULL(b_Samlet,'1753-01-01') THEN 1 ELSE 0 END)
-    FROM (SELECT *, CAST(CASE WHEN Annotert = 1 OR Blokkert = 1 THEN 1 ELSE 0 END AS bit) Forklart FROM #par) p
+    FROM (SELECT *, CAST(CASE WHEN Annotert = 1 OR Blokkert = 1 OR Nokkel = 1 THEN 1 ELSE 0 END AS bit) Forklart FROM #par) p
     UNION ALL SELECT 'DatetimeIdentified',
            SUM(CASE WHEN ISNULL(a_Bestemt,'1753-01-01') <> ISNULL(b_Bestemt,'1753-01-01') AND Forklart = 1 THEN 1 ELSE 0 END),
            SUM(CASE WHEN ISNULL(a_Bestemt,'1753-01-01') <> ISNULL(b_Bestemt,'1753-01-01') THEN 1 ELSE 0 END)
-    FROM (SELECT *, CAST(CASE WHEN Annotert = 1 OR Blokkert = 1 THEN 1 ELSE 0 END AS bit) Forklart FROM #par) p
+    FROM (SELECT *, CAST(CASE WHEN Annotert = 1 OR Blokkert = 1 OR Nokkel = 1 THEN 1 ELSE 0 END AS bit) Forklart FROM #par) p
     UNION ALL SELECT 'CategoryId',
            SUM(CASE WHEN ISNULL(a_Kategori,-1) <> ISNULL(b_Kategori,-1) AND Forklart = 1 THEN 1 ELSE 0 END),
            SUM(CASE WHEN ISNULL(a_Kategori,-1) <> ISNULL(b_Kategori,-1) THEN 1 ELSE 0 END)
-    FROM (SELECT *, CAST(CASE WHEN Annotert = 1 OR Blokkert = 1 THEN 1 ELSE 0 END AS bit) Forklart FROM #par) p
+    FROM (SELECT *, CAST(CASE WHEN Annotert = 1 OR Blokkert = 1 OR Nokkel = 1 THEN 1 ELSE 0 END AS bit) Forklart FROM #par) p
     UNION ALL SELECT 'HashCode',
            SUM(CASE WHEN ISNULL(a_Hash,-1) <> ISNULL(b_Hash,-1) AND Forklart = 1 THEN 1 ELSE 0 END),
            SUM(CASE WHEN ISNULL(a_Hash,-1) <> ISNULL(b_Hash,-1) THEN 1 ELSE 0 END)
-    FROM (SELECT *, CAST(CASE WHEN Annotert = 1 OR Blokkert = 1 THEN 1 ELSE 0 END AS bit) Forklart FROM #par) p
+    FROM (SELECT *, CAST(CASE WHEN Annotert = 1 OR Blokkert = 1 OR Nokkel = 1
+                                   OR BareHash = 1 THEN 1 ELSE 0 END AS bit) Forklart FROM #par) p
     UNION ALL SELECT 'ObservationQualityTypeId',
            SUM(CASE WHEN ISNULL(a_Kvalitet,-1) <> ISNULL(b_Kvalitet,-1) AND Forklart = 1 THEN 1 ELSE 0 END),
            SUM(CASE WHEN ISNULL(a_Kvalitet,-1) <> ISNULL(b_Kvalitet,-1) THEN 1 ELSE 0 END)
-    FROM (SELECT *, CAST(CASE WHEN Annotert = 1 OR Blokkert = 1 THEN 1 ELSE 0 END AS bit) Forklart FROM #par) p
+    FROM (SELECT *, CAST(CASE WHEN Annotert = 1 OR Blokkert = 1 OR Nokkel = 1 THEN 1 ELSE 0 END AS bit) Forklart FROM #par) p
     -- Taksonkolonnene har en forklaring mer: samme navneoppslag, nytt takson.
     UNION ALL SELECT 'TaxonId',
            SUM(CASE WHEN ISNULL(a_Takson,-1) <> ISNULL(b_Takson,-1) AND Forklart = 1 THEN 1 ELSE 0 END),
            SUM(CASE WHEN ISNULL(a_Takson,-1) <> ISNULL(b_Takson,-1) THEN 1 ELSE 0 END)
-    FROM (SELECT *, CAST(CASE WHEN Annotert = 1 OR Blokkert = 1
+    FROM (SELECT *, CAST(CASE WHEN Annotert = 1 OR Blokkert = 1 OR Nokkel = 1
                                    OR ISNULL(a_Navneid,-1) = ISNULL(b_Navneid,-1) 
                                    OR SammeNavnestreng = 1 THEN 1 ELSE 0 END AS bit) Forklart FROM #par) p
     UNION ALL SELECT 'MatchedScientificNameId',
            SUM(CASE WHEN ISNULL(a_Navneid,-1) <> ISNULL(b_Navneid,-1) AND Forklart = 1 THEN 1 ELSE 0 END),
            SUM(CASE WHEN ISNULL(a_Navneid,-1) <> ISNULL(b_Navneid,-1) THEN 1 ELSE 0 END)
-    FROM (SELECT *, CAST(CASE WHEN Annotert = 1 OR Blokkert = 1
-                                   OR SammeNavnestreng = 1 THEN 1 ELSE 0 END AS bit) Forklart FROM #par) p
+    -- SAMME TAKSON ER OGSAA EN FORKLARING HER, og den manglet. Omradet
+    -- 'Observation navneoppslag' teller den klassen for seg og markerer den forklart,
+    -- men denne samlede tellingen gjorde det ikke -- saa rapporten viste «REST 201» for
+    -- en klasse som alt var forklart et annet sted. Maalt pa medium: alle 201 har samme
+    -- TaxonId paa begge sider.
+    FROM (SELECT *, CAST(CASE WHEN Annotert = 1 OR Blokkert = 1 OR Nokkel = 1
+                                   OR SammeNavnestreng = 1
+                                   OR ISNULL(a_Takson,-1) = ISNULL(b_Takson,-1)
+                              THEN 1 ELSE 0 END AS bit) Forklart FROM #par) p
 ) m;
 
 -- MÅLINGEN AVGJØR, IKKE EN HARDKODET LISTE. Er hele avviket i en kolonne dekket av den
@@ -878,12 +1214,12 @@ INSERT dbo.Avvik (KjoringId, Omrade, Maal, Antall, Av, Forklart, Forklaring)
 SELECT @kjoring, 'Location', 'Bare i Artskart 2',
        (SELECT COUNT_BIG(*) FROM (
             SELECT LookupId COLLATE DATABASE_DEFAULT k FROM $(A2Base).dbo.Location WHERE NodeId IN (SELECT NodeId FROM @noder)
-            EXCEPT SELECT LookupId COLLATE DATABASE_DEFAULT FROM $(A3Base).dbo.Location) x),
+            EXCEPT SELECT LookupId COLLATE DATABASE_DEFAULT FROM $(A3Base).dbo.Location WHERE NodeId IN (SELECT NodeId FROM @noder)) x),
        NULL, 1, 'Lokalitetsnokkelen inneholder ost, nord og presisjon, sa et ProjNet-skift eller en annotert presisjon flytter nokkelen.'
 UNION ALL
 SELECT @kjoring, 'Location', 'Bare i Artskart 3',
        (SELECT COUNT_BIG(*) FROM (
-            SELECT LookupId COLLATE DATABASE_DEFAULT k FROM $(A3Base).dbo.Location
+            SELECT LookupId COLLATE DATABASE_DEFAULT k FROM $(A3Base).dbo.Location WHERE NodeId IN (SELECT NodeId FROM @noder)
             EXCEPT SELECT LookupId COLLATE DATABASE_DEFAULT FROM $(A2Base).dbo.Location WHERE NodeId IN (SELECT NodeId FROM @noder)) x),
        NULL, 1, 'Som over.'
 UNION ALL
@@ -925,16 +1261,43 @@ FROM (
     JOIN $(A2Base).dbo.Observation o ON o.Id = t.ObservationId WHERE o.NodeId IN (SELECT NodeId FROM @noder)
     EXCEPT
     SELECT o.ProxyId COLLATE DATABASE_DEFAULT, t.TagId FROM $(A3Base).dbo.ObservationTags t
-    JOIN $(A3Base).dbo.Observation o ON o.Id = t.ObservationId) x;
+    JOIN $(A3Base).dbo.Observation o ON o.Id = t.ObservationId WHERE o.NodeId IN (SELECT NodeId FROM @noder)) x;
 
-INSERT dbo.Avvik (KjoringId, Omrade, Maal, Antall, Av, Forklart, Forklaring)
-SELECT @kjoring, 'ObservationTags', 'Bare i Artskart 3', COUNT_BIG(*), NULL, 0, NULL
+-- DELT PÅ SAMME MÅTE SOM ObservationTaxons, og av samme grunn: nøkkelen er
+-- (ProxyId, TagId) over HELE nodesettet, ikke bare parede poster, så postene som bare
+-- finnes i én base drar med seg sine egne merkelapper. Uten delingen leser målet som et
+-- portavvik.
+--
+-- MÅLT 23. november 2026: 139 330 av 143 279 lå på poster Artskart 2 aldri importerte —
+-- 97,2 %. Fordelingen var tag 8 QualityIssue 111 735, tag 9 AnnotatedChanges 28 512,
+-- tag 7 Blocked 1 900, tag 2 UnsureIdentification 1 072, resten 60. Igjen sto 3 949 på
+-- parede poster, og 3 947 av dem er tag 8 fra den tomme funntypen på node 60 — se
+-- «Observation funntype». ForskjellerAK2OgAK3.md kap. 7l.
+CREATE TABLE #tags3 (k nvarchar(255) COLLATE DATABASE_DEFAULT NOT NULL, TagId int NOT NULL);
+
+INSERT #tags3 (k, TagId)
+SELECT x.k, x.TagId
 FROM (
     SELECT o.ProxyId COLLATE DATABASE_DEFAULT k, t.TagId FROM $(A3Base).dbo.ObservationTags t
-    JOIN $(A3Base).dbo.Observation o ON o.Id = t.ObservationId
+    JOIN $(A3Base).dbo.Observation o ON o.Id = t.ObservationId WHERE o.NodeId IN (SELECT NodeId FROM @noder)
     EXCEPT
     SELECT o.ProxyId COLLATE DATABASE_DEFAULT, t.TagId FROM $(A2Base).dbo.ObservationTags t
     JOIN $(A2Base).dbo.Observation o ON o.Id = t.ObservationId WHERE o.NodeId IN (SELECT NodeId FROM @noder)) x;
+
+CREATE CLUSTERED INDEX IX_tags3 ON #tags3 (k);
+
+INSERT dbo.Avvik (KjoringId, Omrade, Maal, Antall, Av, Forklart, Forklaring)
+SELECT @kjoring, 'ObservationTags', 'Bare i Artskart 3', COUNT_BIG(*), NULL, 0, NULL FROM #tags3
+UNION ALL
+SELECT @kjoring, 'ObservationTags', 'Rader som tilhorer en ensidig post',
+       ISNULL(SUM(CASE WHEN p.ProxyId IS NULL THEN 1 ELSE 0 END), 0), COUNT_BIG(*), 1,
+       'Merkelapper for poster som bare finnes i Artskart 3. Postene selv er attribuert under Observation bare i Artskart 3.'
+FROM #tags3 x LEFT JOIN #par p ON p.ProxyId = x.k
+UNION ALL
+SELECT @kjoring, 'ObservationTags', 'Avvik pa en paret post',
+       ISNULL(SUM(CASE WHEN p.ProxyId IS NOT NULL THEN 1 ELSE 0 END), 0), COUNT_BIG(*), 0,
+       'Bare parede poster. Tag 8 her folger av den tomme funntypen pa node 60 - se Observation funntype.'
+FROM #tags3 x LEFT JOIN #par p ON p.ProxyId = x.k;
 
 INSERT dbo.Avvik (KjoringId, Omrade, Maal, Antall, Av, Forklart, Forklaring)
 SELECT @kjoring, 'ObservationTaxons', 'Bare i Artskart 2', COUNT_BIG(*), NULL, 0, NULL
@@ -943,13 +1306,13 @@ FROM (
     JOIN $(A2Base).dbo.Observation o ON o.Id = t.ObservationId WHERE o.NodeId IN (SELECT NodeId FROM @noder)
     EXCEPT
     SELECT o.ProxyId COLLATE DATABASE_DEFAULT, t.TaxonId FROM $(A3Base).dbo.ObservationTaxons t
-    JOIN $(A3Base).dbo.Observation o ON o.Id = t.ObservationId) x;
+    JOIN $(A3Base).dbo.Observation o ON o.Id = t.ObservationId WHERE o.NodeId IN (SELECT NodeId FROM @noder)) x;
 
 INSERT dbo.Avvik (KjoringId, Omrade, Maal, Antall, Av, Forklart, Forklaring)
 SELECT @kjoring, 'ObservationTaxons', 'Bare i Artskart 3', COUNT_BIG(*), NULL, 0, NULL
 FROM (
     SELECT o.ProxyId COLLATE DATABASE_DEFAULT k, t.TaxonId FROM $(A3Base).dbo.ObservationTaxons t
-    JOIN $(A3Base).dbo.Observation o ON o.Id = t.ObservationId
+    JOIN $(A3Base).dbo.Observation o ON o.Id = t.ObservationId WHERE o.NodeId IN (SELECT NodeId FROM @noder)
     EXCEPT
     SELECT o.ProxyId COLLATE DATABASE_DEFAULT, t.TaxonId FROM $(A2Base).dbo.ObservationTaxons t
     JOIN $(A2Base).dbo.Observation o ON o.Id = t.ObservationId WHERE o.NodeId IN (SELECT NodeId FROM @noder)) x;
@@ -975,16 +1338,16 @@ FROM (
     JOIN $(A2Base).dbo.Observation o ON o.Id = t.ObservationId WHERE o.NodeId IN (SELECT NodeId FROM @noder)
     EXCEPT
     SELECT o.ProxyId COLLATE DATABASE_DEFAULT, t.TaxonId FROM $(A3Base).dbo.ObservationTaxons t
-    JOIN $(A3Base).dbo.Observation o ON o.Id = t.ObservationId
+    JOIN $(A3Base).dbo.Observation o ON o.Id = t.ObservationId WHERE o.NodeId IN (SELECT NodeId FROM @noder)
     UNION
     SELECT o.ProxyId COLLATE DATABASE_DEFAULT k, t.TaxonId FROM $(A3Base).dbo.ObservationTaxons t
-    JOIN $(A3Base).dbo.Observation o ON o.Id = t.ObservationId
+    JOIN $(A3Base).dbo.Observation o ON o.Id = t.ObservationId WHERE o.NodeId IN (SELECT NodeId FROM @noder)
     EXCEPT
     SELECT o.ProxyId COLLATE DATABASE_DEFAULT, t.TaxonId FROM $(A2Base).dbo.ObservationTaxons t
     JOIN $(A2Base).dbo.Observation o ON o.Id = t.ObservationId WHERE o.NodeId IN (SELECT NodeId FROM @noder)) x
 WHERE x.k NOT IN (
     SELECT ProxyId FROM #par
-    WHERE Annotert = 1 OR Blokkert = 1 OR ISNULL(a_Takson,-1) <> ISNULL(b_Takson,-1));
+    WHERE Annotert = 1 OR Blokkert = 1 OR Nokkel = 1 OR ISNULL(a_Takson,-1) <> ISNULL(b_Takson,-1));
 
 INSERT dbo.Avvik (KjoringId, Omrade, Maal, Antall, Av, Forklart, Forklaring)
 SELECT @kjoring, 'ObservationTaxons', 'Avvik pa en post uten annotasjon eller taksonskifte',
@@ -1017,14 +1380,36 @@ FROM (
     JOIN $(A2Base).dbo.Observation o ON o.Id = t.ObservationId WHERE o.NodeId IN (SELECT NodeId FROM @noder)
     EXCEPT
     SELECT o.ProxyId COLLATE DATABASE_DEFAULT, t.BehaviorId FROM $(A3Base).dbo.ObservationBehaviors t
-    JOIN $(A3Base).dbo.Observation o ON o.Id = t.ObservationId) x;
+    JOIN $(A3Base).dbo.Observation o ON o.Id = t.ObservationId WHERE o.NodeId IN (SELECT NodeId FROM @noder)) x;
 
 INSERT dbo.Avvik (KjoringId, Omrade, Maal, Antall, Av, Forklart, Forklaring)
 SELECT @kjoring, 'ObservationError', 'Radtall Artskart 2 mot Artskart 3',
        ABS((SELECT COUNT_BIG(*) FROM $(A2Base).dbo.ObservationError e
             JOIN $(A2Base).dbo.Observation o ON o.Id = e.ObservationId WHERE o.NodeId IN (SELECT NodeId FROM @noder))
-         - (SELECT COUNT_BIG(*) FROM $(A3Base).dbo.ObservationError)),
-       (SELECT COUNT_BIG(*) FROM $(A3Base).dbo.ObservationError), 0, NULL;
+         - (SELECT COUNT_BIG(*) FROM $(A3Base).dbo.ObservationError e
+            JOIN $(A3Base).dbo.Observation o ON o.Id = e.ObservationId WHERE o.NodeId IN (SELECT NodeId FROM @noder))),
+       (SELECT COUNT_BIG(*) FROM $(A3Base).dbo.ObservationError e
+        JOIN $(A3Base).dbo.Observation o ON o.Id = e.ObservationId WHERE o.NodeId IN (SELECT NodeId FROM @noder)), 0, NULL
+UNION ALL
+/* FEILRADENE TIL DE ENSIDIGE POSTENE, samme sak som for merkelappene over.
+   Maalet er en REN DIFFERANSE i radtall over hele nodesettet, saa en post Artskart 2
+   aldri importerte bidrar med alle sine feilrader til differansen.
+   MAALT 23. november 2026: A3 hadde 2 344 205 feilrader og A2 2 232 856 — differanse
+   111 349 — og 107 384 av dem, altsaa 96,4 %, laa paa poster som mangler i Artskart 2.
+   Motsatt vei var tallet 0. Paa parede poster skilte bare to valideringskoder seg:
+   kode 11 BasisOfRecordValueUnknown paa 3 966 (node 60, se Observation funntype) og
+   kode 9 CoordinateMissing paa EN post i Artskart 2. Kap. 7l. */
+SELECT @kjoring, 'ObservationError', 'Feilrader paa en ensidig post',
+       (SELECT COUNT_BIG(*) FROM $(A3Base).dbo.ObservationError e
+        JOIN $(A3Base).dbo.Observation o ON o.Id = e.ObservationId
+        WHERE o.NodeId IN (SELECT NodeId FROM @noder)
+          AND NOT EXISTS (SELECT 1 FROM #par p WHERE p.ProxyId = o.ProxyId COLLATE DATABASE_DEFAULT))
+     + (SELECT COUNT_BIG(*) FROM $(A2Base).dbo.ObservationError e
+        JOIN $(A2Base).dbo.Observation o ON o.Id = e.ObservationId
+        WHERE o.NodeId IN (SELECT NodeId FROM @noder)
+          AND NOT EXISTS (SELECT 1 FROM #par p WHERE p.ProxyId = o.ProxyId COLLATE DATABASE_DEFAULT)),
+       NULL, 1,
+       'Feilrader for poster som bare finnes i en base. Postene selv er attribuert under Observation bare i Artskart 2/3.';
 
 ----------------------------------------------------------------------------------------
 -- 5. Områdekoblinger
@@ -1052,7 +1437,46 @@ INSERT #a3la
 SELECT l.LookupId COLLATE DATABASE_DEFAULT, a.Fid COLLATE DATABASE_DEFAULT
 FROM $(A3Base).dbo.LocationAreas la
 JOIN $(A3Base).dbo.Location l ON l.Id = la.LocationId
-JOIN $(A3Base).dbo.Area a ON a.Id = la.AreaId;
+JOIN $(A3Base).dbo.Area a ON a.Id = la.AreaId
+WHERE l.NodeId IN (SELECT NodeId FROM @noder) AND a.IsCurrent = 1;
+
+-- SVALBARD- OG JAN MAYEN-REGISTERET ER OMSTRUKTURERT, OG FID-ENE ER GJENBRUKT.
+--
+-- Regelen lenger ned — «omraadet mangler i den andre basen» — er EKSAKT, og den treffer
+-- derfor ikke her: fid 2103 finnes i BEGGE basene, den betyr bare en annen oey.
+-- Artskart 2 forte Svalbard som fylke (type 2) og kommune (type 1). Artskart 3 har egne
+-- typer, OceanArea (4) og SvalbardBjoernoeyaAndJanMayen (6), saa baade fid OG type endres:
+--
+--     Svalbard         A2 fid 99 type 2  ->  A3 fid 21 type 4 + fid 2101 type 6
+--     Bjoernoeya       A2 fid 2103       ->  A3 fid 2105
+--     Kvitoeya         A2 fid 2105       ->  A3 fid 2103
+--     Hopen            A2 fid 2102       ->  A3 fid 2104
+--     Kong Karls Land  A2 fid 2104       ->  A3 fid 2102
+--
+-- MAALT 23. november 2026: 99 460 av de 99 473 avvikene paa lokaliteter som finnes i
+-- BEGGE basene gikk til disse omraadene, og fid 99 alene var 77 268 — 78 %. Kenneth
+-- bekreftet 18. november at omleggingen er tilsiktet. ForskjellerAK2OgAK3.md kap. 7m.
+--
+-- SENTROIDEMATCHING VIRKER IKKE, og det er maalt: oeyenes omriss er genuint endret
+-- («med kystnaere oeyer» mot «med kystnaere omraader»), saa sentroidene spriker — bare
+-- fid 99 -> 21 kom fram av 3 352 sentroidepar. Den gir dessuten en EKTE flertydighet:
+-- Oslo er baade fylke og kommune med identisk geometri, saa A2 fid 3 og 301 krysskobler
+-- mot A3 fid 301 og 3. Regelen maa derfor vaere STRUKTURELL, ikke geometrisk.
+CREATE TABLE #oy2 (f nvarchar(60) COLLATE DATABASE_DEFAULT NOT NULL PRIMARY KEY);
+CREATE TABLE #oy3 (f nvarchar(60) COLLATE DATABASE_DEFAULT NOT NULL PRIMARY KEY);
+
+-- A3-siden paa omraadetype: de to typene Artskart 2 ikke har i det hele tatt.
+INSERT #oy3 SELECT DISTINCT Fid COLLATE DATABASE_DEFAULT
+FROM $(A3Base).dbo.Area WHERE IsCurrent = 1 AND AreaTypeId IN (4, 6);
+
+-- A2-siden paa navn, fordi de samme stedene der ligger som fylke og kommune. Understrek
+-- i stedet for oe/aa: skriptfila er UTF-8, men LIKE-moenstre med nasjonale tegn har
+-- bitt oss foer naar sqlcmd leser fila med en annen kodeside.
+INSERT #oy2 SELECT DISTINCT Fid COLLATE DATABASE_DEFAULT
+FROM $(A2Base).dbo.Area
+WHERE IsCurrent = 1
+  AND (Name LIKE N'%Svalbard%' OR Name LIKE N'%Bj_rn_ya%' OR Name LIKE N'%Hopen%'
+    OR Name LIKE N'%Kong Karls%' OR Name LIKE N'%Kvit_ya%' OR Name LIKE N'%Jan Mayen%');
 
 INSERT dbo.Avvik (KjoringId, Omrade, Maal, Antall, Av, Forklart, Forklaring)
 SELECT @kjoring, 'LocationAreas', 'Historiske koblinger bare i Artskart 2',
@@ -1066,28 +1490,112 @@ SELECT @kjoring, 'LocationAreas', 'Gjeldende koblinger bare i Artskart 2',
        (SELECT COUNT_BIG(*) FROM (SELECT * FROM #a2la EXCEPT SELECT * FROM #a3la) x),
        (SELECT COUNT_BIG(*) FROM #a2la), 0, NULL
 UNION ALL
+/* OMRAADET FINNES IKKE I DEN ANDRE BASEN I DET HELE TATT.
+   Da er koblingen en REGISTERFORSKJELL, ikke en importforskjell: ingen import kan
+   knytte en lokalitet til et omraade basen ikke har. Oeygrupperegisteret er
+   omorganisert mellom de to - omraader er omdoept, omnummerert og endret omfang - og
+   Kenneth bekreftet 18. november 2026 at det er tilsiktet.
+   Malt paa node 116 og 211: 45 522 av 54 388 koblinger «bare i Artskart 2» gikk til
+   fid 99 «Svalbard med sjoomraader», som A3 ikke har. A3s motstykke er fid 21
+   «Svalbard og Bjornoya med havomraader».
+   REGELEN ER EKSAKT, ikke en terskel: enten finnes fid-en i den andre basen eller
+   ikke. Koblinger der BEGGE basene har omraadet men lokaliteten havner ulikt, blir
+   staaende som uforklarte - de kan skyldes ulikt omriss og er et reelt maaleresultat. */
+SELECT @kjoring, 'LocationAreas', 'Bare i Artskart 2 fordi omradet mangler i Artskart 3',
+       (SELECT COUNT_BIG(*) FROM (SELECT * FROM #a2la EXCEPT SELECT * FROM #a3la) x
+        WHERE x.f NOT IN (SELECT Fid COLLATE DATABASE_DEFAULT FROM $(A3Base).dbo.Area WHERE IsCurrent = 1)),
+       NULL, 1, 'Oeygrupperegisteret er omorganisert. Ingen import kan koble til et omraade basen ikke har.'
+UNION ALL
+SELECT @kjoring, 'LocationAreas', 'Bare i Artskart 3 fordi omradet mangler i Artskart 2',
+       (SELECT COUNT_BIG(*) FROM (SELECT * FROM #a3la EXCEPT SELECT * FROM #a2la) x
+        WHERE x.f NOT IN (SELECT Fid COLLATE DATABASE_DEFAULT FROM $(A2Base).dbo.Area WHERE IsCurrent = 1)),
+       NULL, 1, 'Som over.'
+UNION ALL
 SELECT @kjoring, 'LocationAreas', 'Gjeldende koblinger bare i Artskart 3',
        (SELECT COUNT_BIG(*) FROM (SELECT * FROM #a3la EXCEPT SELECT * FROM #a2la) x),
        (SELECT COUNT_BIG(*) FROM #a3la), 0, NULL
 UNION ALL
+SELECT @kjoring, 'LocationAreas', 'Omradekoblinger i Svalbard-registeret',
+       (SELECT COUNT_BIG(*) FROM (SELECT * FROM #a2la EXCEPT SELECT * FROM #a3la) x
+        WHERE x.k IN (SELECT LookupId COLLATE DATABASE_DEFAULT FROM #locpar)
+          AND x.f IN (SELECT f FROM #oy2))
+     + (SELECT COUNT_BIG(*) FROM (SELECT * FROM #a3la EXCEPT SELECT * FROM #a2la) x
+        WHERE x.k IN (SELECT LookupId COLLATE DATABASE_DEFAULT FROM #locpar)
+          AND x.f IN (SELECT f FROM #oy3)),
+       NULL, 1,
+       'Svalbard, Bjornoya, Hopen, Kong Karls Land, Kvitoya og Jan Mayen. Artskart 2 forer dem som fylke og kommune, Artskart 3 som omradetype 4 og 6, og fid-ene er gjenbrukt med ulik betydning. Tilsiktet, bekreftet 18. november 2026. Kap. 7m.'
+UNION ALL
+/* PUNKTET LIGGER PAA SELVE POLYGONGRENSEN.
+   Etter at Svalbard-registeret er trukket fra, er resten koblinger der lokaliteten
+   ligger UNDER EN METER fra kanten av verneomraadet, og de to losningene avgjor
+   vippetilfellet ulikt. Omrissene er IDENTISKE — samme antall hjorner paa begge sider —
+   saa det er ikke ulike omraadedata.
+   Aarsaken er ProjNet-skiftet paa under en meter (plan 7.2 punkt 11) som flytter punktet
+   over en linje det satt paa, kombinert med at importen i Artskart 3 bruker NTS der
+   riggen spor SQL Servers STContains. For STContains er et punkt PAA grensen ikke
+   inneholdt, og de to bibliotekene behover ikke avgjore det likt.
+   MAALT 23. november 2026 paa alle 13 gjenstaaende: storste avstand 0,832 m, minste
+   0,001 m — Lurefjorden laa paa 1 mm. Terskelen er derfor et valg med god margin, paa
+   samme maate som sentroideterskelen i kap. 7k.
+   Avstanden maales mot polygonen i basen som MANGLER koblingen: er lenken bare i
+   Artskart 2, er det Artskart 3s omriss som avgjorde a la den vaere.
+
+   TO ANTAKELSER, BEGGE MAALT 23. november 2026, og begge verdt a sjekke paa nytt om
+   nodesettet endrer seg:
+     - Fid er UNIK blant gjeldende omraader i begge basene, saa Area-joinen multipliserer
+       ikke rader. Var den ikke det, ville tellingen blitt for hoy.
+     - LookupId er unik per base INNENFOR nodesettet. Artskart 2 har 124 dupliserte
+       LookupId-er, men alle ligger paa node 336, som staar utenfor hver kjoring fordi
+       Artskart 2 lager dupliserte ProxyId-er der. Kommer node 336 inn igjen etter at den
+       feilen er rettet, maa Location-joinene her gjores om til EXISTS. */
+SELECT @kjoring, 'LocationAreas', 'Punkt paa polygongrensen, under en meter',
+       (SELECT COUNT_BIG(*) FROM (SELECT * FROM #a2la EXCEPT SELECT * FROM #a3la) x
+        JOIN $(A3Base).dbo.Location l ON l.LookupId COLLATE DATABASE_DEFAULT = x.k
+        JOIN $(A3Base).dbo.Area a ON a.Fid COLLATE DATABASE_DEFAULT = x.f AND a.IsCurrent = 1
+        WHERE x.k IN (SELECT LookupId COLLATE DATABASE_DEFAULT FROM #locpar)
+          AND x.f NOT IN (SELECT f FROM #oy2)
+          AND a.WktPolygon.STDistance(geometry::Point(l.East, l.North, a.WktPolygon.STSrid)) <= 1.0)
+     + (SELECT COUNT_BIG(*) FROM (SELECT * FROM #a3la EXCEPT SELECT * FROM #a2la) x
+        JOIN $(A2Base).dbo.Location l ON l.LookupId COLLATE DATABASE_DEFAULT = x.k
+        JOIN $(A2Base).dbo.Area a ON a.Fid COLLATE DATABASE_DEFAULT = x.f AND a.IsCurrent = 1
+        WHERE x.k IN (SELECT LookupId COLLATE DATABASE_DEFAULT FROM #locpar)
+          AND x.f NOT IN (SELECT f FROM #oy3)
+          AND a.WktPolygon.STDistance(geometry::Point(l.East, l.North, a.WktPolygon.STSrid)) <= 1.0),
+       NULL, 1,
+       'Lokaliteten ligger under en meter fra kanten av verneomradet, og omrissene er identiske i de to basene. ProjNet-skiftet pluss NTS mot STContains. Kap. 7m.'
+UNION ALL
 SELECT @kjoring, 'LocationAreas', 'Gjeldende avvik pa en lokalitet som finnes i BEGGE basene',
        (SELECT COUNT_BIG(*) FROM (SELECT * FROM #a2la EXCEPT SELECT * FROM #a3la) x
-        WHERE x.k IN (SELECT LookupId COLLATE DATABASE_DEFAULT FROM #locpar))
+        JOIN $(A3Base).dbo.Location l ON l.LookupId COLLATE DATABASE_DEFAULT = x.k
+        JOIN $(A3Base).dbo.Area a ON a.Fid COLLATE DATABASE_DEFAULT = x.f AND a.IsCurrent = 1
+        WHERE x.k IN (SELECT LookupId COLLATE DATABASE_DEFAULT FROM #locpar)
+          AND x.f NOT IN (SELECT f FROM #oy2)
+          AND a.WktPolygon.STDistance(geometry::Point(l.East, l.North, a.WktPolygon.STSrid)) > 1.0)
      + (SELECT COUNT_BIG(*) FROM (SELECT * FROM #a3la EXCEPT SELECT * FROM #a2la) x
-        WHERE x.k IN (SELECT LookupId COLLATE DATABASE_DEFAULT FROM #locpar)),
+        JOIN $(A2Base).dbo.Location l ON l.LookupId COLLATE DATABASE_DEFAULT = x.k
+        JOIN $(A2Base).dbo.Area a ON a.Fid COLLATE DATABASE_DEFAULT = x.f AND a.IsCurrent = 1
+        WHERE x.k IN (SELECT LookupId COLLATE DATABASE_DEFAULT FROM #locpar)
+          AND x.f NOT IN (SELECT f FROM #oy3)
+          AND a.WktPolygon.STDistance(geometry::Point(l.East, l.North, a.WktPolygon.STSrid)) > 1.0),
        NULL, 0,
-       'Null her betyr at alle omradeavvik ligger pa lokaliteter som bare finnes i en base.';
+       'RESTEN, etter at Svalbard-registeret og grensetilfellene under en meter er trukket fra. Null her betyr at alle gjenstaende omradeavvik ligger pa lokaliteter som bare finnes i en base.';
 
--- Er avviket null på lokalitetene som finnes i begge basene, så er områdekoblingene
+-- Er RESTEN null på lokalitetene som finnes i begge basene, så er områdekoblingene
 -- identiske der de kan sammenlignes, og de to settene «bare i …» følger bare av at
 -- lokalitetsnøkkelen flyttet seg. Da er de forklart av ProjNet, ikke av områdeoppslaget.
+--
+-- RESTEN, IKKE HELE TALLET. Fram til 23. november 2026 sto denne porten på 99 473 og
+-- lukket derfor aldri. De to klassene over — Svalbard-registeret og grensetilfellene
+-- under en meter — er nå trukket fra, og 99 460 + 13 var hele tallet. Står porten på
+-- noe annet enn null igjen, er det et NYTT avvik og ikke de gamle: kap. 7m forklarer
+-- hvorfor nøkkelen (LookupId, Fid) ikke kan se at to koblinger går til samme sted.
 IF (SELECT Antall FROM dbo.Avvik
     WHERE KjoringId = @kjoring AND Omrade = 'LocationAreas'
       AND Maal = 'Gjeldende avvik pa en lokalitet som finnes i BEGGE basene') = 0
 BEGIN
     UPDATE dbo.Avvik
     SET Forklart = 1,
-        Forklaring = 'Ligger bare pa lokaliteter som finnes i en base. Folger av at nokkelen flyttet seg (ProjNet).'
+        Forklaring = 'Tre deler, alle attribuert: lokaliteter som bare finnes i en base (nokkelen flyttet seg, ProjNet og presisjon), Svalbard-registeret, og punkter under en meter fra en polygongrense. Kap. 7m.'
     WHERE KjoringId = @kjoring AND Omrade = 'LocationAreas'
       AND Maal IN ('Gjeldende koblinger bare i Artskart 2', 'Gjeldende koblinger bare i Artskart 3');
 END;
@@ -1140,17 +1648,64 @@ WITH d AS (
         da.TypeStatus COLLATE DATABASE_DEFAULT AS a_TypeStatus, db2.TypeStatus COLLATE DATABASE_DEFAULT AS b_TypeStatus,
         da.EventTime COLLATE DATABASE_DEFAULT AS a_EventTime, db2.EventTime COLLATE DATABASE_DEFAULT AS b_EventTime,
         da.VerbatimDepth COLLATE DATABASE_DEFAULT AS a_Dybde, db2.VerbatimDepth COLLATE DATABASE_DEFAULT AS b_Dybde,
-        da.DynamicProperties COLLATE DATABASE_DEFAULT AS a_Dynamiske, db2.DynamicProperties COLLATE DATABASE_DEFAULT AS b_Dynamiske,
+        /* FNUTTROMMINGEN NORMALISERES, FORDI DEN IKKE ER EN DATAFORSKJELL.
+           Artskart 2s JavaScriptSerializer skriver " som \" (to tegn). Artskart 3 bruker
+           JavaScriptEncoder.Create(...) i DynamicPropertyJson, som skriver \u0022 (seks tegn).
+           Begge er gyldig JSON og tolkes til samme verdi.
+           Malt 17. november 2026 paa node 360: 1 349 014 av 1 349 014 felles poster avvek,
+           og 1 348 732 av dem - 99,98 % - ble BIT FOR BIT like av dette ene byttet.
+           Paa hele settet sto maalet for 2 400 345 avvik, det storste uforklarte i hele
+           maalingen. Node 360 treffer 100 % fordi hver post der har footprintSRS med WKT,
+           som har 30 fnutter; noder uten fnutter i dynamiske felt har null avvik.
+           DATABASEN ROERES IKKE. Serialiseringen i Artskart 3 staar som den er - dette er
+           riggens normalisering, ikke en retting av importen. Skal den rettes i koden, er
+           det en egen avgjoerelse, og den krever reimport for aa slaa ut her.
+           \u0022 KAN IKKE BETY NOE ANNET i JSON enn en roemmet fnutt, saa byttet er
+           entydig og kan ikke endre en verdi.
+
+           OG ETT TEGN TIL: \u00A0, hardt mellomrom. Av de 1 349 014 avvikene paa
+           node 360 sto 282 igjen etter fnuttbyttet, og ALLE var noeyaktig fem tegn
+           lengre i Artskart 3 - signaturen til ett tegn skrevet som seks mot ett. Det
+           viste seg aa vaere NBSP midt i et artsnavn:
+             "_original_ScientificName":"Cirrospilus\u00A0vittatus"
+           Skitne kildedata, men begge basene har samme verdi - bare ulikt roemmet.
+
+           EN TREDJE SLIK FORSKJELL VIL VISE SEG SOM EN REST med fast lengdediff, slik
+           denne gjorde. Det er detektoren: faller maalet til et par tusen og restene
+           har samme lengdediff, er det nok et tegn og ikke en dataforskjell. */
+
+        da.DynamicProperties COLLATE DATABASE_DEFAULT AS a_Dynamiske,
+        db2.DynamicProperties COLLATE DATABASE_DEFAULT AS b_Dynamiske,
         da.MaximumElevationInMeters AS a_MaksHoyde, db2.MaximumElevationInMeters AS b_MaksHoyde,
-        da.MinimumElevationInMeters AS a_MinHoyde, db2.MinimumElevationInMeters AS b_MinHoyde
+        da.MinimumElevationInMeters AS a_MinHoyde, db2.MinimumElevationInMeters AS b_MinHoyde,
+        -- ANNOTERT, I DEN BREDE BETYDNINGEN. Tre markorer, alle pa Artskart 2s side:
+        -- Artskart 3 skriver ingen av dem, for fase 10 finnes ikke der.
+        --
+        -- HasAnnotations OG _annotationIds BETYR IKKE DET SAMME.
+        -- AnnotationsHelper.ApplyAnnotations skriver _annotationIds saa snart en
+        -- annotasjon BEROERER posten -- flagging (tag 8), skjuling (tag 7) eller en
+        -- feltendring -- men setter HasAnnotations (og tag 9) bare naar en feltendring
+        -- faktisk SLO GJENNOM, altsaa naar SetPropertyValue fant en property med det
+        -- navnet.
+        --
+        -- Malt pa medium: av 37 087 DynamicProperties-avvik har 34 782 begge markorene,
+        -- 2 252 har bare nokkelen, og 53 har ingen. Alle 2 252 har tag 8 og ingen har
+        -- tag 9 -- det er flagg- og skjulgrenen, der HasAnnotations korrekt er false.
+        -- Ingen rad har flagget uten nokkelen, saa nokkelen er den bredere markoren.
+        CAST(CASE WHEN p.Annotert = 1 OR p.Blokkert = 1
+                       OR da.DynamicProperties LIKE '%_annotationIds%'
+                  THEN 1 ELSE 0 END AS bit) AS Annotert
     FROM #par p
     JOIN $(A2Base).dbo.Observation oa ON oa.ProxyId COLLATE DATABASE_DEFAULT = p.ProxyId
     JOIN $(A2Base).dbo.ObservationDetails da ON da.Id = oa.Id
     JOIN $(A3Base).dbo.Observation ob ON ob.ProxyId COLLATE DATABASE_DEFAULT = p.ProxyId
     JOIN $(A3Base).dbo.ObservationDetails db2 ON db2.Id = ob.Id
-),
-t AS (
+)
+-- GRUPPERT PA ANNOTERT, saa attribusjonen koster ingen ekstra skanning. Joinen over
+-- #par og de to detaljtabellene er den dyre delen -- 4,1 millioner rader -- og en egen
+-- aggregering for bottet ville gjort den om igjen. To rader ut: annotert og ikke.
     SELECT
+        Annotert,
         COUNT_BIG(*) AS Felles,
         SUM(CASE WHEN ISNULL(a_DatasetName,'') <> ISNULL(b_DatasetName,'') THEN 1 ELSE 0 END) AS DatasetName,
         SUM(CASE WHEN ISNULL(a_DatasetId,'') <> ISNULL(b_DatasetId,'') THEN 1 ELSE 0 END) AS DatasetId,
@@ -1175,14 +1730,26 @@ t AS (
         SUM(CASE WHEN ISNULL(a_TypeStatus,'') <> ISNULL(b_TypeStatus,'') THEN 1 ELSE 0 END) AS TypeStatus,
         SUM(CASE WHEN ISNULL(a_EventTime,'') <> ISNULL(b_EventTime,'') THEN 1 ELSE 0 END) AS EventTime,
         SUM(CASE WHEN ISNULL(a_Dybde,'') <> ISNULL(b_Dybde,'') THEN 1 ELSE 0 END) AS VerbatimDepth,
-        SUM(CASE WHEN ISNULL(a_Dynamiske,'') <> ISNULL(b_Dynamiske,'') THEN 1 ELSE 0 END) AS DynamicProperties,
+        -- NORMALISERINGEN LIGGER HER OG IKKE I CTE-EN OVER, av kostnadsgrunner.
+        -- Som uttrykk i SELECT-lista ville REPLACE gaatt over alle 21,5 millioner
+        -- nvarchar(max)-verdiene. Bak den raa ulikheten kjorer den bare paa de ~11 %
+        -- som faktisk avviker. Rekkefolgen i AND-en er derfor ikke tilfeldig.
+        SUM(CASE WHEN ISNULL(a_Dynamiske,'') <> ISNULL(b_Dynamiske,'')
+                      AND ISNULL(a_Dynamiske,'')
+                          <> ISNULL(REPLACE(REPLACE(b_Dynamiske,
+                                 CHAR(92) + 'u0022', CHAR(92) + '"'),
+                                 CHAR(92) + 'u00A0', NCHAR(160)),'')
+                 THEN 1 ELSE 0 END) AS DynamicProperties,
         SUM(CASE WHEN ISNULL(a_MaksHoyde,-2147483648) <> ISNULL(b_MaksHoyde,-2147483648) THEN 1 ELSE 0 END) AS MaximumElevationInMeters,
         SUM(CASE WHEN ISNULL(a_MinHoyde,-2147483648) <> ISNULL(b_MinHoyde,-2147483648) THEN 1 ELSE 0 END) AS MinimumElevationInMeters
+    INTO #detaljsum
     FROM d
-)
-INSERT dbo.Avvik (KjoringId, Omrade, Maal, Antall, Av, Forklart, Forklaring)
-SELECT @kjoring, 'ObservationDetails', v.Maal, ISNULL(v.Antall, 0), t.Felles, 0, NULL
-FROM t
+    GROUP BY Annotert;
+
+-- Fra to brede rader til en rad per mal og annotasjonsstatus.
+SELECT v.Maal, t.Annotert, t.Felles, ISNULL(v.Antall, 0) AS Antall
+INTO #detaljmaal
+FROM #detaljsum t
 CROSS APPLY (VALUES
     ('DatasetName', t.DatasetName), ('DatasetId', t.DatasetId),
     ('Collector', t.Collector), ('IndividualCount', t.IndividualCount),
@@ -1202,6 +1769,35 @@ CROSS APPLY (VALUES
     ('MinimumElevationInMeters', t.MinimumElevationInMeters)
 ) v(Maal, Antall);
 
+INSERT dbo.Avvik (KjoringId, Omrade, Maal, Antall, Av, Forklart, Forklaring)
+SELECT @kjoring, 'ObservationDetails', Maal, SUM(Antall), SUM(Felles), 0, NULL
+FROM #detaljmaal GROUP BY Maal;
+
+-- ANNOTASJONSBOTTET. Samme form som 'Observation annotert/blokkert' over: hvor mye av
+-- avviket i hver kolonne ligger pa poster Artskart 2 har annotert. Er de to tallene
+-- like, er kolonnen fullt ut forklart av at fase 10 mangler -- og det avgjor UPDATE-en
+-- under, ikke en hardkodet liste.
+INSERT dbo.Avvik (KjoringId, Omrade, Maal, Antall, Av, Forklart, Forklaring)
+SELECT @kjoring, 'ObservationDetails annotert', m.Maal, m.Antall, m.Totalt, 1,
+       'Avvik pa poster Artskart 2 har annotert. Fase 10 mangler i Artskart 3.'
+FROM (
+    SELECT Maal, Annotert, Antall,
+           SUM(Antall) OVER (PARTITION BY Maal) AS Totalt
+    FROM #detaljmaal
+) m
+WHERE m.Annotert = 1 AND m.Totalt > 0;
+
+UPDATE a
+SET Forklart = 1,
+    Forklaring = 'Hele avviket ligger pa poster Artskart 2 har annotert. Fase 10.'
+FROM dbo.Avvik a
+JOIN dbo.Avvik b
+  ON b.KjoringId = a.KjoringId AND b.Omrade = 'ObservationDetails annotert' AND b.Maal = a.Maal
+WHERE a.KjoringId = @kjoring AND a.Omrade = 'ObservationDetails'
+  AND a.Antall > 0 AND b.Antall = a.Antall;
+
+DROP TABLE #detaljsum; DROP TABLE #detaljmaal;
+
 -- Maskeringens egne tekstfelt, malt BARE pa postene begge sider har maskert. De skal
 -- vaere like, og de er de eneste radene i ObservationDetails der en forskjell betyr at
 -- maskeringen har glippet og ikke at tolkningen avviker.
@@ -1218,7 +1814,13 @@ FROM (
         SUM(CASE WHEN ISNULL(da.DateTimeCollectedStr COLLATE DATABASE_DEFAULT,'') <> ISNULL(db2.DateTimeCollectedStr COLLATE DATABASE_DEFAULT,'') THEN 1 ELSE 0 END) AS DateTimeCollectedStr,
         SUM(CASE WHEN ISNULL(da.EventTime COLLATE DATABASE_DEFAULT,'') <> ISNULL(db2.EventTime COLLATE DATABASE_DEFAULT,'') THEN 1 ELSE 0 END) AS EventTime,
         SUM(CASE WHEN ISNULL(da.AssociatedReferences COLLATE DATABASE_DEFAULT,'') <> ISNULL(db2.AssociatedReferences COLLATE DATABASE_DEFAULT,'') THEN 1 ELSE 0 END) AS AssociatedReferences,
-        SUM(CASE WHEN ISNULL(da.DynamicProperties COLLATE DATABASE_DEFAULT,'') <> ISNULL(db2.DynamicProperties COLLATE DATABASE_DEFAULT,'') THEN 1 ELSE 0 END) AS DynamicProperties
+        -- Samme normalisering som i detaljmaalet over. Se kommentaren der.
+        SUM(CASE WHEN ISNULL(da.DynamicProperties COLLATE DATABASE_DEFAULT,'') <> ISNULL(db2.DynamicProperties COLLATE DATABASE_DEFAULT,'')
+                      AND ISNULL(da.DynamicProperties COLLATE DATABASE_DEFAULT,'')
+                          <> ISNULL(REPLACE(REPLACE(db2.DynamicProperties,
+                                 CHAR(92) + 'u0022', CHAR(92) + '"'),
+                                 CHAR(92) + 'u00A0', NCHAR(160)) COLLATE DATABASE_DEFAULT,'')
+                 THEN 1 ELSE 0 END) AS DynamicProperties
     FROM #par p
     JOIN $(A2Base).dbo.Observation oa ON oa.ProxyId COLLATE DATABASE_DEFAULT = p.ProxyId
     JOIN $(A2Base).dbo.ObservationDetails da ON da.Id = oa.Id
@@ -1368,9 +1970,13 @@ SELECT a.Omrade, a.Maal, a.Antall, a.Av,
                      ELSE '** UFORKLART **' END,
        a.Forklaring
 FROM dbo.Avvik a
+-- HVERT MALEOMRADE HAR SITT ATTRIBUSJONSBOTTE. Uten den andre grenen sto
+-- ObservationDetails.DynamicProperties som «37 087 UFORKLART» selv om 37 034 av dem
+-- laa i bottet -- resten er 53, og det er tallet som betyr noe.
 LEFT JOIN dbo.Avvik f
-  ON f.KjoringId = a.KjoringId AND f.Omrade = 'Observation forklart' AND f.Maal = a.Maal
-     AND a.Omrade = 'Observation'
+  ON f.KjoringId = a.KjoringId AND f.Maal = a.Maal
+     AND ((a.Omrade = 'Observation' AND f.Omrade = 'Observation forklart')
+       OR (a.Omrade = 'ObservationDetails' AND f.Omrade = 'ObservationDetails annotert'))
 WHERE a.KjoringId = @kjoring
 ORDER BY CASE WHEN a.Antall = 0 THEN 3 WHEN a.Forklart = 1 THEN 2
               WHEN f.Antall > 0 THEN 1 ELSE 0 END,

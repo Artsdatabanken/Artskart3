@@ -1,5 +1,6 @@
 using Artskart3.Core.Application.Import.Steps;
 using Artskart3.Core.Application.Import.Sensitivity;
+using Artskart3.Core.Application.Import.Annotations;
 
 namespace Artskart3.Core.Application.Import.Writing;
 
@@ -79,9 +80,19 @@ public class ImportStepChainFactory
     /// Skriveren for ukjente funntyper og atferder, eller <c>null</c>. Utfallet for
     /// posten er det samme uansett; listen er bokføring.
     /// </param>
+    /// <param name="annotations">
+    /// Annotasjonene for noden, eller <c>null</c> for å kjøre uten dem.
+    ///
+    /// BYGGES AV KALLEREN, ikke her. Fabrikken har ingen <see cref="IAnnotationSource"/>,
+    /// og det er med vilje: matcheren indekserer datasettets annotasjoner på
+    /// <c>ProxyId</c>, så den hører til én nodekjøring på samme måte som
+    /// <paramref name="organizations"/> og <paramref name="variants"/>. Hvilken node det
+    /// er, vet bare kalleren.
+    /// </param>
     public ImportRecordProcessor Create(
         IOrganizationCreator? organizations = null,
-        IReferenceVariantWriter? variants = null) =>
+        IReferenceVariantWriter? variants = null,
+        AnnotationMatcher? annotations = null) =>
         new(
         [
             new ImportRecordIdStep(_organisasjoner, organizations),
@@ -96,5 +107,6 @@ public class ImportStepChainFactory
                 _sensitiveArter, _rutenett, _geografi, _transformator),
             new ImportStatusForRegionStep(_kategorier),
             new ImportCheckValidDatesStep(_klokke)
-        ]);
+        ],
+        annotations);
 }

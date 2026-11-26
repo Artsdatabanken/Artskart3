@@ -27,9 +27,11 @@ namespace Artskart3.Core.Application.Import.Writing;
 /// koster ingenting å beholde, og for 1010 er gjenbruken reell. Det er ikke trådtrygt,
 /// og importkøen har én arbeider, som i Artskart 2.
 ///
-/// FASE 9 ER IKKE MED ENNÅ: <c>ImportState</c>, feilhåndtering og gjenopptakelse hører
-/// dit. Krokene står klare — <see cref="IImportOutcomeSink"/> for avviste og slettede
-/// poster, <see cref="IImportProgressSink"/> for vannmerket etter hver runde.
+/// GJENOPPTAKELSE GÅR GJENNOM <see cref="IImportProgressSink"/>, som kalles etter hver
+/// publiserte runde. Sammen med <c>CacheReadOptions.StartAfterCacheRowId</c> gjør det en
+/// avbrutt node til en node som fortsetter. <see cref="IImportOutcomeSink"/> tar imot de
+/// avviste og slettede postene. <c>ImportState</c> og feilhåndteringen hører fortsatt
+/// til fase 9.
 /// </summary>
 public class ImportBatchProcessor
 {
@@ -41,6 +43,14 @@ public class ImportBatchProcessor
     private readonly IImportProgressSink? _framdrift;
     private readonly LocationIdCache _lokalitetsbuffer;
 
+    /// <summary>
+    /// Spørres mellom to runder, aldri inne i en. En node på 38,8 millioner poster
+    /// kjører i over et døgn, og et hardt drap koster da den runden som var underveis —
+    /// her stopper kjøringen i stedet på et punkt der alt er publisert og vannmerket
+    /// står riktig.
+    /// </summary>
+    private readonly Func<bool>? _stoppForespurt;
+
     public ImportBatchProcessor(
         ICacheRecordReader leser,
         IObservationWriter skriver,
@@ -48,7 +58,8 @@ public class ImportBatchProcessor
         ILogger<ImportBatchProcessor> logger,
         IImportOutcomeSink? utfall = null,
         IImportProgressSink? framdrift = null,
-        LocationIdCache? lokalitetsbuffer = null)
+        LocationIdCache? lokalitetsbuffer = null,
+        Func<bool>? stoppForespurt = null)
     {
         _leser = leser;
         _skriver = skriver;
@@ -57,6 +68,7 @@ public class ImportBatchProcessor
         _utfall = utfall;
         _framdrift = framdrift;
         _lokalitetsbuffer = lokalitetsbuffer ?? new LocationIdCache();
+        _stoppForespurt = stoppForespurt;
     }
 
     public async Task<ImportNodeResult> RunAsync(
@@ -71,6 +83,7 @@ public class ImportBatchProcessor
         var klokke = Stopwatch.StartNew();
         var kjede = _kjedefabrikk();
         var bunt = new ImportBatch();
+        var stoppet = false;
         var telling = new Telling();
 
         _logger.LogInformation(
@@ -128,12 +141,38 @@ public class ImportBatchProcessor
 
             if (bunt.Count >= request.BatchSize)
             {
-                await Publiser(bunt, telling, cancellationToken);
+                await Publiser(nodeId, bunt, telling, cancellationToken);
+
+                // STOPPUNKTET LIGGER HER OG INGEN ANDRE STEDER: runden er publisert,
+                // bunten er tom og vannmerket er skrevet. Stopper vi her, er det
+                // ingenting halvgjort å rydde opp i.
+                if (_stoppForespurt?.Invoke() == true)
+                {
+                    stoppet = true;
+
+                    _logger.LogInformation(
+                        "Node {Node}: stopp bedt om — stanser etter runde {Runde}, "
+                        + "{Lest} poster lest så langt.",
+                        nodeId, telling.Runder, telling.Lest);
+
+                    break;
+                }
             }
         }
 
         // Halen. En node med færre poster enn bunten har bare denne.
-        await Publiser(bunt, telling, cancellationToken);
+        await Publiser(nodeId, bunt, telling, cancellationToken);
+
+        // AVSLUTTENDE TØMMING, UAVHENGIG AV RUNDER.
+        //
+        // `Publiser` returnerer tidlig på en tom bunt, og `FlushAsync` ligger inne i
+        // den. Avvises ALT, publiseres ingen runde — og da ble utfallene aldri
+        // tømt. Målt på node 220, 9. november 2026: 1 515 poster avvist, `Runder 0`,
+        // og avvisningsgrunnene forsvant selv med en oppsamler koblet inn.
+        //
+        // Det er nettopp noden der alt avvises som trenger årsakene mest, så
+        // tømmingen kan ikke henge på at noe ble skrevet.
+        if (_utfall is not null) await _utfall.FlushAsync(cancellationToken);
 
         klokke.Stop();
 
@@ -147,7 +186,11 @@ public class ImportBatchProcessor
             telling.Ødelagte,
             telling.Runder,
             telling.Lokaliteter,
-            klokke.Elapsed);
+            klokke.Elapsed,
+            stoppet,
+            telling.SisteTrackInfoDateImported,
+            telling.SisteKatalognummer,
+            telling.SisteDateLastModified);
 
         _logger.LogInformation(
             "Node {Node} ferdig: {Lest} lest, {Importerte} importert, {Avviste} avvist, "
@@ -171,11 +214,68 @@ public class ImportBatchProcessor
     /// Skriver bunten og tømmer den. En tom bunt gjør ingenting — det er billigere enn
     /// å la kalleren huske å sjekke.
     /// </summary>
-    private async Task Publiser(ImportBatch bunt, Telling telling, CancellationToken cancellationToken)
+    private async Task Publiser(
+        int nodeId,
+        ImportBatch bunt,
+        Telling telling,
+        CancellationToken cancellationToken)
     {
         if (bunt.Count == 0) return;
 
-        var resultat = await _skriver.PublishAsync(bunt, _lokalitetsbuffer, cancellationToken);
+        PublishResult resultat;
+
+        try
+        {
+            resultat = await _skriver.PublishAsync(bunt, _lokalitetsbuffer, cancellationToken);
+        }
+        catch (DuplicateIdentityException feil)
+        {
+            // EN KOLLISJON SKAL IKKE FELLE NODEN.
+            //
+            // MÅLT PÅ NODE 106, 10. november 2026: to poster med katalognumrene
+            // `AM-334ae-2012` og `AM-334æ-2012` — to FORSKJELLIGE observasjoner — får
+            // samme identitet fordi `æ` er en ekspansjon av `ae` i gullbasens
+            // kollasjon. Vakten kastet, publiseringen rullet tilbake, og alle 367
+            // postene i noden gikk tapt på grunn av de to. Artskart 2 skrev 352 uten å
+            // nevne noe.
+            //
+            // Nå tas den tapende posten ut og runden publiseres på nytt, så de øvrige
+            // går inn. Ingenting er skrevet når vi kommer hit — sjekken ligger før
+            // transaksjonen i skriveren.
+            //
+            // FORSKJELLEN SKAL IKKE FORSVINNE. Begge byteformene står i meldingen, og
+            // den logges på Warning fordi det er nivået gullsett-testen fanger. Det var
+            // nettopp slik paret ble funnet. En post som slippes her er et tap, og et
+            // tap skal være sporbart.
+            //
+            // I PRODUKSJON OPPSTÅR DETTE IKKE. Der er kollasjonen
+            // `Danish_Norwegian_CI_AS`, og da er `æ` en egen bokstav. Se
+            // ForskjellerAK2OgAK3.md kapittel 7d og 7h.
+            var fjernet = bunt.Fjern(feil.Losers);
+
+            _logger.LogWarning(
+                "Node {Node}: {Fjernet} post(er) sluppet fordi databasen ikke kan skille "
+                + "identitetene fra hverandre. {Detaljer}",
+                nodeId,
+                fjernet,
+                feil.Description);
+
+            // Traff ingen, er bunten og databasen uenige om hva som ligger der, og da
+            // er det ikke vår kollisjon å rette opp.
+            if (fjernet == 0) throw;
+
+            telling.Importerte -= fjernet;
+            telling.Avviste += fjernet;
+
+            if (bunt.Count == 0)
+            {
+                bunt.Clear();
+
+                return;
+            }
+
+            resultat = await _skriver.PublishAsync(bunt, _lokalitetsbuffer, cancellationToken);
+        }
 
         telling.Runder++;
         telling.Lokaliteter += resultat.Locations;

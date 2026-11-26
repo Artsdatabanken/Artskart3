@@ -336,6 +336,35 @@ public class GeographyService : IGeographyService
         return uten.ToLowerInvariant().Trim();
     }
 
+    /// <summary>
+    /// Stedsnavnene kildedata bruker om Svalbard og Jan Mayen, med fid-en de peker på i
+    /// Artskart 3.
+    ///
+    /// HVORFOR EN TABELL OG IKKE EN NAVNEREGEL. Områdene i type 6 heter «Svalbard med
+    /// kystnære områder», «Jan Mayen med kystnære områder» og så videre, mens kilden
+    /// skriver stedsnavnet alene. Alternativet var å kutte haleleddet av navnet, men det
+    /// ville gjort oppslaget avhengig av en navnekonvensjon i dataene. Fid-en er det
+    /// stabile i Artskart 3s egen geografi, og tabellen sier eksplisitt hva den
+    /// oversetter.
+    ///
+    /// NAVNENE STÅR NORMALISERT — små bokstaver, trimmet — slik <see cref="Normaliser"/>
+    /// leverer dem, så tabellen ikke trenger normaliseres ved hver lasting.
+    ///
+    /// FID-ENE GJELDER ARTSKART 3, OG BARE DEN. Artskart 2s fid 2102 er Hopen, Artskart
+    /// 3s er Kong Karls Land — fid-ene er gjenbrukt mellom basene, så ingen av dem kan
+    /// antas å bety det samme. <see cref="Last"/> advarer hvis en fid her ikke finnes
+    /// blant områdene, slik at en omnummerering ikke kan slå ut i stillhet.
+    /// </summary>
+    private static readonly (string Navn, string Fid)[] Øygruppestedsnavn =
+    [
+        ("svalbard", "2101"),
+        ("kong karls land", "2102"),
+        ("kvitøya", "2103"),
+        ("hopen", "2104"),
+        ("bjørnøya", "2105"),
+        ("jan mayen", "2201")
+    ];
+
     private static Point Punkt(int east, int north) =>
         new(new Coordinate(east, north)) { SRID = CoordinateSystems.Etrs89UtmZone33N };
 
@@ -387,7 +416,21 @@ public class GeographyService : IGeographyService
         // STRtree må bygges før første spørring, og er uforanderlig etterpå.
         tre.Build();
 
-        _sentroider = ByggSentroider(områder);
+        var manglendeØygruppefider = new List<string>();
+
+        _sentroider = ByggSentroider(områder, manglendeØygruppefider);
+
+        if (manglendeØygruppefider.Count > 0)
+        {
+            // HARDKODEDE FID-ER SKAL IKKE KUNNE SLUTTE AA VIRKE I STILLHET. Finner vi
+            // ikke fid-en et stedsnavn peker paa, mister postene som bare har det
+            // navnet posisjonen sin — og det var nettopp feilen tabellen ble lagt inn
+            // for aa rette. Da skal det staa i loggen, ikke oppdages i en maaling.
+            _logger.LogWarning(
+                "Sentroidoppslaget mangler {Antall} oygruppeomrade(r): {Fider}. Poster "
+                + "som bare har disse stedsnavnene far ingen posisjon.",
+                manglendeØygruppefider.Count, string.Join(", ", manglendeØygruppefider));
+        }
         _tre = tre;
 
         klokke.Stop();
@@ -410,7 +453,8 @@ public class GeographyService : IGeographyService
     /// fylkesnavn i stedet, slik at de øvrige kommunene fortsatt kan slås opp.
     /// </summary>
     private static Dictionary<(string Municipality, string County), CentroidHit> ByggSentroider(
-        IReadOnlyList<AreaGeometry> områder)
+        IReadOnlyList<AreaGeometry> områder,
+        List<string> manglendeØygruppefider)
     {
         var fylkerPåFid = områder
             .Where(x => x.AreaTypeId == 2)
@@ -449,7 +493,64 @@ public class GeographyService : IGeographyService
             LeggTil((string.Empty, Normaliser(fylke.Name)), fylke);
         }
 
+        // SVALBARD, BJØRNØYA OG JAN MAYEN LIGGER I TYPE 6, IKKE I 1 ELLER 2.
+        //
+        // MÅLT 11. november 2026: 5 644 observasjoner mistet posisjonen sin fordi
+        // ordboken bare ble bygget av kommuner og fylker. I Artskart 2 er Svalbard
+        // BÅDE fylke (fid 21) og kommune (fid 2101), så navnet sto der. I Artskart 3
+        // har de samme stedene fått en egen områdetype — «Svalbard, Bjørnøya and Jan
+        // Mayen», type 6 — og falt dermed ut av oppslaget.
+        //
+        // FØLGEN VAR IKKE BARE EN MANGLENDE KOORDINAT. Uten posisjon havnet posten på
+        // 0,0 i Guineabukta, traff ingen av de 4 349 områdene, fikk ikke
+        // Svalbard-vurderingen, og endte på fastlandets rødlistekategori. 2 955 av
+        // 3 923 CategoryId-avvik i paritetsriggen kom herfra, og det var også dette
+        // som gjorde at områdeindeksen manglet rader på nodene 405 og 460.
+        //
+        // TO REGISTRERINGER PER OMRÅDE, OG BEGGE TRENGS.
+        //
+        // Først områdets eget navn, slik det står i dataene. Så stedsnavnet kilden
+        // faktisk skriver, oversatt gjennom <see cref="Øygruppestedsnavn"/>: ingen
+        // område i Artskart 3 heter «Svalbard» eller «Jan Mayen» alene — målt til 0
+        // treff på eksakt navn over alle typer — så uten tabellen ville dette
+        // tillegget ikke endret noe i det hele tatt.
+        //
+        // OG I BEGGE NØKKELFORMENE. Av de 5 644 kom 5 557 fra Artskart 2s FYLKE
+        // «Svalbard» og 65 fra KOMMUNEN med samme navn. Oppslaget prøver formene i tur,
+        // så begge må finnes for at begge tilfellene skal treffe.
+        //
+        // KOORDINATEN BLIR IKKE DEN SAMME SOM I ARTSKART 2, og det er ikke mulig:
+        // Artskart 3s fid 21 har overtatt Artskart 2s fid 99-geometri, så
+        // senterpunktet for fylket «Svalbard» finnes ikke lenger. Nærmeste motstykke
+        // er fid 2101 — 6,4 km fra Artskart 2s kommunesenter, 24 km fra fylkessenteret.
+        // Se ForskjellerAK2OgAK3.md kapittel 7i.
+        var øygrupperPåFid = områder
+            .Where(x => x.AreaTypeId == 6)
+            .GroupBy(x => x.Fid, StringComparer.Ordinal)
+            .ToDictionary(x => x.Key, x => x.First(), StringComparer.Ordinal);
+
+        foreach (var øygruppe in øygrupperPåFid.Values)
+        {
+            LeggTilBeggeFormer(Normaliser(øygruppe.Name), øygruppe);
+        }
+
+        foreach (var (navn, fid) in Øygruppestedsnavn)
+        {
+            if (øygrupperPåFid.TryGetValue(fid, out var område)) LeggTilBeggeFormer(navn, område);
+            else manglendeØygruppefider.Add($"{fid} ({navn})");
+        }
+
         return resultat;
+
+        // Kilden kan skrive stedsnavnet i kommunefeltet eller i fylkesfeltet, og
+        // oppslaget prøver formene i tur. Begge nøklene koster én oppføring hver.
+        void LeggTilBeggeFormer(string navn, AreaGeometry område)
+        {
+            if (string.IsNullOrEmpty(navn)) return;
+
+            LeggTil((navn, string.Empty), område);
+            LeggTil((string.Empty, navn), område);
+        }
     }
 
     /// <summary>

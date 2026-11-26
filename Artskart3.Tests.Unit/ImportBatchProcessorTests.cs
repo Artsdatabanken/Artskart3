@@ -56,11 +56,23 @@ public class ImportBatchProcessorTests
 
         public List<List<string>> Runder { get; } = [];
 
+        public List<string>? KastMedTapere { get; set; }
+
         public Task<PublishResult> PublishAsync(
             ImportBatch batch,
             LocationIdCache? locationIds = null,
             CancellationToken cancellationToken = default)
         {
+            // Settes av en test for aa la FOERSTE publisering kaste. Nullstilles
+            // etter kastet, slik det er i virkeligheten: andre forsoek skjer med
+            // posten ute av bunten, og da finnes ingen kollisjon.
+            if (KastMedTapere is { } tapere)
+            {
+                KastMedTapere = null;
+
+                throw new DuplicateIdentityException(tapere, "test: " + string.Join(",", tapere));
+            }
+
             Runder.Add(batch.Observations.Select(x => x.ProxyId!).ToList());
 
             var lokaliteter = batch.Locations.Count;
@@ -166,7 +178,10 @@ public class ImportBatchProcessorTests
             DateLastModified = new DateTime(2026, 9, 1, 0, 0, 0, DateTimeKind.Utc)
         });
 
-    private ImportBatchProcessor Prosessor(FakeLeser leser, LocationIdCache? buffer = null) =>
+    private ImportBatchProcessor Prosessor(
+        FakeLeser leser,
+        LocationIdCache? buffer = null,
+        Func<bool>? stoppForespurt = null) =>
         new(
             leser,
             _skriver,
@@ -174,7 +189,8 @@ public class ImportBatchProcessorTests
             NullLogger<ImportBatchProcessor>.Instance,
             _utfall,
             _framdrift,
-            buffer);
+            buffer,
+            stoppForespurt);
 
     [Fact]
     public async Task Tom_node_skriver_ingenting()
@@ -286,7 +302,38 @@ public class ImportBatchProcessorTests
         await Prosessor(leser).RunAsync(
             new ImportNodeRequest { Settings = Innstillinger, BatchSize = 2 }, CancellationToken.None);
 
-        _utfall.Flusher.Should().Be(2, "én flush per publisert runde");
+        // To runder, pluss én avsluttende tømming. Den siste er ikke overflødig —
+        // se testen under.
+        _utfall.Flusher.Should().Be(3, "én flush per publisert runde, pluss én til slutt");
+    }
+
+    /// <summary>
+    /// En node der ALT avvises publiserer ingen runde, og `Publiser` returnerer
+    /// tidlig på en tom bunt. Lå tømmingen bare der, forsvant avvisningsgrunnene
+    /// nettopp for den noden som trengte dem mest.
+    ///
+    /// MÅLT på node 220 mot produksjonscachen, 9. november 2026: 25 241 rader lest,
+    /// 1 515 avvist, 0 importert, `Runder 0` — og ikke én grunn logget, selv med en
+    /// utfallssamler koblet inn. A2 importerte 940 av de samme postene, så
+    /// forskjellen var reell og uforklarlig på samme tid.
+    /// </summary>
+    [Fact]
+    public async Task Avvisningene_tommes_ogsaa_naar_ingen_runde_publiseres()
+    {
+        // Kjeden avviser alt, så ingen bunt blir publisert.
+        var leser = new FakeLeser(Post(1, "a", avvis: true), Post(2, "b", avvis: true));
+
+        var resultat = await Prosessor(leser).RunAsync(
+            new ImportNodeRequest { Settings = Innstillinger }, CancellationToken.None);
+
+        resultat.Imported.Should().Be(0);
+        resultat.Rejected.Should().Be(2);
+        resultat.Rounds.Should().Be(0, "ingenting ble publisert");
+
+        _utfall.Flusher.Should().BeGreaterThan(0,
+            "utfallene maa tommes selv naar ingen runde publiseres - ellers er en node "
+            + "der alt avvises stille datatap");
+        _utfall.Avviste.Should().HaveCount(2);
     }
 
     // --- Overstyringene ----------------------------------------------------
@@ -309,6 +356,56 @@ public class ImportBatchProcessorTests
             CancellationToken.None);
 
         _skriver.Runder.Should().ContainSingle().Which.Should().Equal("overstyrt");
+    }
+
+    // --- Ren stopp ---------------------------------------------------------
+
+    /// <summary>
+    /// Stoppen skal komme ETTER en publisert runde, ikke midt i en: det er bare der
+    /// bunten er tom og vannmerket står ved det som faktisk er skrevet.
+    /// </summary>
+    [Fact]
+    public async Task Stopper_etter_forste_runde_nar_det_bes_om_det()
+    {
+        var leser = new FakeLeser(Post(1, "a"), Post(2, "b"), Post(3, "c"), Post(4, "d"));
+
+        var resultat = await Prosessor(leser, stoppForespurt: () => true).RunAsync(
+            new ImportNodeRequest { Settings = Innstillinger, BatchSize = 2 }, CancellationToken.None);
+
+        resultat.Stopped.Should().BeTrue();
+        resultat.Rounds.Should().Be(1);
+        resultat.Imported.Should().Be(2, "post 3 og 4 ble aldri lest");
+
+        _framdrift.Runder.Should().ContainSingle()
+            .Which.LastCacheRowId.Should().Be(2, "gjenopptakelsen fortsetter etter post 2");
+    }
+
+    [Fact]
+    public async Task Kjorer_noden_ut_nar_ingen_stopp_bes_om()
+    {
+        var leser = new FakeLeser(Post(1, "a"), Post(2, "b"), Post(3, "c"), Post(4, "d"));
+
+        var resultat = await Prosessor(leser, stoppForespurt: () => false).RunAsync(
+            new ImportNodeRequest { Settings = Innstillinger, BatchSize = 2 }, CancellationToken.None);
+
+        resultat.Stopped.Should().BeFalse();
+        resultat.Imported.Should().Be(4);
+    }
+
+    /// <summary>
+    /// En node som akkurat passer i én bunt publiserer bare halen, og halen er ikke et
+    /// stoppunkt — det er ingenting igjen å stoppe før.
+    /// </summary>
+    [Fact]
+    public async Task Halen_regnes_ikke_som_en_stopp()
+    {
+        var leser = new FakeLeser(Post(1, "a"), Post(2, "b"));
+
+        var resultat = await Prosessor(leser, stoppForespurt: () => true).RunAsync(
+            new ImportNodeRequest { Settings = Innstillinger, BatchSize = 100 }, CancellationToken.None);
+
+        resultat.Stopped.Should().BeFalse();
+        resultat.Imported.Should().Be(2);
     }
 
     // --- Vannmerket --------------------------------------------------------
@@ -457,5 +554,61 @@ public class ImportBatchProcessorTests
         await prosessor.RunAsync(forespørsel, CancellationToken.None);
 
         antall.Should().Be(2);
+    }
+
+    // --- Identiteter databasen ikke kan skille ------------------------------
+
+    [Fact]
+    public async Task Uskillbar_identitet_feller_ikke_noden()
+    {
+        // MÅLT PÅ NODE 106, 10. november 2026: katalognumrene `AM-334ae-2012` og
+        // `AM-334æ-2012` er to FORSKJELLIGE observasjoner, men `æ` er en ekspansjon av
+        // `ae` i gullbasens kollasjon, så identitetene kolliderer. Før rettingen tok de
+        // to med seg alle 367 postene i noden.
+        var leser = new FakeLeser(Post(1, "a"), Post(2, "b"), Post(3, "c"));
+
+        _skriver.KastMedTapere = ["b"];
+
+        var resultat = await Prosessor(leser).RunAsync(
+            new ImportNodeRequest { Settings = Innstillinger, BatchSize = 10 }, CancellationToken.None);
+
+        _skriver.Runder.Should().HaveCount(1, "runden publiseres på nytt uten den tapende posten");
+        _skriver.Runder[0].Should().BeEquivalentTo(["a", "c"]);
+
+        resultat.Imported.Should().Be(2, "tellingen skal stemme med det som faktisk ble skrevet");
+        resultat.Rejected.Should().Be(1, "den sluppede posten er et tap og telles som avvist");
+    }
+
+    [Fact]
+    public async Task Uskillbar_identitet_som_ikke_finnes_i_bunten_kastes_videre()
+    {
+        // Treffer ingen, er bunten og databasen uenige om hva som ligger i staging. Da
+        // er det ikke vår kollisjon å rette opp, og noden skal feile synlig framfor å
+        // publisere videre på et uklart grunnlag.
+        var leser = new FakeLeser(Post(1, "a"), Post(2, "b"));
+
+        _skriver.KastMedTapere = ["finnes-ikke"];
+
+        var kall = async () => await Prosessor(leser).RunAsync(
+            new ImportNodeRequest { Settings = Innstillinger, BatchSize = 10 }, CancellationToken.None);
+
+        await kall.Should().ThrowAsync<DuplicateIdentityException>();
+    }
+
+    [Fact]
+    public async Task Hele_runden_sluppet_gir_ingen_publisering()
+    {
+        // Kolliderer alt i runden, er det ingenting å skrive — men noden skal fortsatt
+        // gjøre seg ferdig, ikke kaste.
+        var leser = new FakeLeser(Post(1, "a"));
+
+        _skriver.KastMedTapere = ["a"];
+
+        var resultat = await Prosessor(leser).RunAsync(
+            new ImportNodeRequest { Settings = Innstillinger, BatchSize = 10 }, CancellationToken.None);
+
+        _skriver.Runder.Should().BeEmpty();
+        resultat.Imported.Should().Be(0);
+        resultat.Rejected.Should().Be(1);
     }
 }

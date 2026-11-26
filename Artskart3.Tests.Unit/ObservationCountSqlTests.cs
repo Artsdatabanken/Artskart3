@@ -18,23 +18,75 @@ public class ObservationCountSqlTests
     }
 
     /// <summary>
-    /// Hver prosedyre nullstiller kolonnen før den fyller den, så en rad uten
-    /// observasjoner ender med <c>NULL</c> og ikke med gammelt tall. Uten
-    /// nullstillingen ville et område som har mistet sine observasjoner beholdt
-    /// tellingen fra forrige kjøring.
+    /// INVARIANTEN: en rad som har MISTET sine observasjoner skal ende med <c>NULL</c>,
+    /// ikke med tellingen fra forrige kjøring. Et område som ikke lenger har funn skal
+    /// ikke stå med gammelt tall i fasettlista.
+    ///
+    /// TO MØNSTRE OPPFYLLER DEN. Å nullstille kolonnen først er ett. Å <c>LEFT JOIN</c>-e
+    /// mot aggregatet er et annet, og det er det de sju enkle tabellene bruker: rader
+    /// uten treff får <c>t.Antall = NULL</c> og settes til <c>NULL</c>, akkurat som
+    /// nullstillingen ga dem.
     /// </summary>
     [Fact]
-    public void Nullstiller_alltid_for_den_fyller()
+    public void Rader_uten_observasjoner_ender_med_null()
     {
         foreach (var mål in ObservationCountSql.Targets)
         {
             var nullstilling = mål.Sql.IndexOf("= NULL", StringComparison.Ordinal);
+            var venstrejoin = mål.Sql.Contains("LEFT JOIN", StringComparison.Ordinal);
+
+            (nullstilling > -1 || venstrejoin).Should().BeTrue(
+                $"{mål.Table} må enten nullstille først eller LEFT JOIN-e mot aggregatet");
+
+            // Nullstiller den, må nullstillingen komme før fyllingen — ellers viskes
+            // tallet ut i stedet for å bli satt.
             var fylling = mål.Sql.IndexOf("ObservationCount = t.Antall", StringComparison.Ordinal);
 
-            nullstilling.Should().BeGreaterThan(-1, $"{mål.Table} skal nullstille først");
-
-            if (fylling > -1) nullstilling.Should().BeLessThan(fylling);
+            if (nullstilling > -1 && fylling > -1)
+            {
+                nullstilling.Should().BeLessThan(fylling);
+            }
         }
+    }
+
+    /// <summary>
+    /// INGEN AV TABELLENE SKAL HA ET SYNLIG MELLOMSTADIUM. Basen kjører med
+    /// <c>READ_COMMITTED_SNAPSHOT</c>, så en egen nullstillingssetning blir synlig med
+    /// én gang den committer — og den dyre skanningen ligger etter den. For
+    /// <c>Area</c> betyr det minutter der grensesnittet viser tomme fasettall.
+    /// </summary>
+    [Fact]
+    public void Ingen_tabell_nullstiller_i_en_egen_setning()
+    {
+        foreach (var mål in ObservationCountSql.Targets)
+        {
+            mål.Sql.Should().NotContain("= NULL",
+                $"{mål.Table} skal ikke nullstille synlig - leserne ser det umiddelbart");
+
+            mål.Sql.Should().Contain("LEFT JOIN",
+                $"{mål.Table} trenger LEFT JOIN for at tomme rader fortsatt skal bli NULL");
+        }
+    }
+
+    /// <summary>
+    /// <c>Taxon</c> kan ikke klare seg med én setning: den kumulative løkken må lese
+    /// sine egne delresultater for å summere oppover hierarkiet. Den skal derfor regne
+    /// ferdig i mellomtabellen FØR den rører <c>dbo.Taxon</c> — ellers ville leserne
+    /// sett 24 runder med halvferdige kumulative tall.
+    /// </summary>
+    [Fact]
+    public void Taxon_regner_ferdig_i_mellomtabellen_for_den_skriver()
+    {
+        var sql = Sql("Taxon");
+
+        sql.Should().Contain("INTO #tx").And.Contain("DROP TABLE #tx");
+
+        var løkkeslutt = sql.LastIndexOf("SET @rang", StringComparison.Ordinal);
+        var førsteSkriving = sql.IndexOf("t.ObservationCount", StringComparison.Ordinal);
+
+        løkkeslutt.Should().BeGreaterThan(-1, "den kumulative løkken skal finnes");
+        førsteSkriving.Should().BeGreaterThan(løkkeslutt,
+            "dbo.Taxon skal ikke skrives før hele regnestykket er ferdig");
     }
 
     /// <summary>

@@ -45,8 +45,22 @@ public class CacheRecordReader : ICacheRecordReader
         ArgumentOutOfRangeException.ThrowIfLessThan(options.BatchSize, 1);
 
         var inkrementelt = options.ChangedAfter.HasValue;
+
+        // GJENOPPTAKELSE GIR BARE MENING I ID-REKKEFØLGE. Den inkrementelle stien
+        // sorterer på (TrackInfoDateImported, Id), og en rad-id alene plasserer ingen
+        // entydig grense der: alt med et tidligere tidsstempel og en høyere id ville
+        // blitt hoppet over. Å feile her er riktigere enn å lese halve noden stille.
+        if (inkrementelt && options.StartAfterCacheRowId > 0)
+        {
+            throw new ArgumentException(
+                "StartAfterCacheRowId kan ikke kombineres med ChangedAfter: den inkrementelle "
+                + "lesingen sorterer på (TrackInfoDateImported, Id), og en rad-id alene er ikke "
+                + "en entydig grense i den rekkefølgen.",
+                nameof(options));
+        }
+
         var lest = 0;
-        var sisteId = 0;
+        var sisteId = options.StartAfterCacheRowId;
         DateTime? sisteTrackDate = null;
 
         while (options.MaxRecords is null || lest < options.MaxRecords)
