@@ -200,6 +200,7 @@ public static class ServiceCollectionExtensions
 
         // Etterarbeidet: tellingene på oppslagstabellene (plan 4.5 punkt 12).
         services.AddScoped<IObservationCountService, ObservationCountService>();
+        services.AddScoped<ICountCacheMaintenance, CountCacheMaintenance>();
 
         // Skrivingen eier sin egen tilkobling: staging-tabellene lever i sesjonen, så
         // den kan ikke dele EFs. Innstillingene registreres der workeren starter.

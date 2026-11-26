@@ -123,6 +123,7 @@ public class ImportJob
 {
     private readonly ImportService _importService;
     private readonly IObservationCountService _tellinger;
+    private readonly ICountCacheMaintenance _buffere;
 
     /// <summary>
     /// JOBBEN OG IKKE EN TJENESTE, fordi det ikke finnes noen tjeneste å injisere:
@@ -136,11 +137,13 @@ public class ImportJob
     public ImportJob(
         ImportService importService,
         IObservationCountService tellinger,
+        ICountCacheMaintenance buffere,
         DatabaseMaintenanceJob vedlikehold,
         ILogger<ImportJob> logger)
     {
         _importService = importService;
         _tellinger = tellinger;
+        _buffere = buffere;
         _vedlikehold = vedlikehold;
         _logger = logger;
     }
@@ -158,6 +161,15 @@ public class ImportJob
     [DisableConcurrentExecution(timeoutInSeconds: 60)]
     public async Task ExecuteAsync(CancellationToken cancellationToken)
     {
+        // FØR FØRSTE RAD SKRIVES, ikke etterpå. Står bufferne som 'Ready' gjennom
+        // importen, svarer de fra gamle tall i hele import- og byggevinduet — og
+        // kontrakten er at en buffer skal gi nøyaktig det tellingen gir.
+        //
+        // SourceRows-vakten dekker ikke dette: den fanger bare en import som endrer
+        // radantallet i ObservationEntityIndex, og slipper forbi en UPDATE som bytter
+        // verdier, en sletting og innsetting som går opp i null, og en koordinatretting.
+        await _buffere.UgyldiggjørAsync(cancellationToken);
+
         var resultater = await _importService.ImportActiveNodesAsync(cancellationToken);
 
         foreach (var resultat in resultater)
@@ -211,9 +223,24 @@ public class ImportJob
 
         if (!endret)
         {
+            // BUFFERNE SKAL TILBAKE TIL 'Ready'. De ble ugyldiggjort før importen, og
+            // uten dette ville en stille natt etterlatt dem ugyldige til neste
+            // ombygging — altså tregt til noen oppdaget det. Ingen rad ble skrevet, så
+            // innholdet er like gyldig som før.
             _logger.LogInformation(
-                "Ingen poster ble importert eller slettet, så tellingene hoppes over. "
-                + "De står som de var, og det er riktig.");
+                "Ingen poster ble importert eller slettet. Tellingene hoppes over og "
+                + "bufferne settes tilbake.");
+
+            try
+            {
+                await _buffere.GjenopprettAsync(cancellationToken);
+            }
+            catch (Exception feil)
+            {
+                _logger.LogError(feil,
+                    "Klarte ikke sette bufferne tilbake til Ready. De svarer riktig, "
+                    + "men tregt, til neste ombygging.");
+            }
 
             return;
         }
@@ -229,6 +256,33 @@ public class ImportJob
         catch (Exception feil)
         {
             _logger.LogError(feil, "Tellingene ble ikke oppdatert. Importen er uberørt.");
+        }
+
+        // Uavhengig av bufferne — ingen av byggeskriptene deres leser tabellen — så
+        // rekkefølgen mot dem er fri.
+        try
+        {
+            await _buffere.ByggHistoriskeOmrådekoblingerAsync(cancellationToken);
+        }
+        catch (Exception feil)
+        {
+            _logger.LogError(feil,
+                "HistoricalAreaLocation ble ikke bygget. Filteret pa historiske omrader "
+                + "mangler da de nye lokalitetene.");
+        }
+
+        // SIST, OG DET TAR TID: målt 827 s + 632 s over 134,7 mill. indeksrader.
+        // Bufferne står som 'Building' til dette er ferdig, så kallene aggregerer live
+        // i mellomtiden — riktige svar, bare tregere.
+        try
+        {
+            await _buffere.ByggOmAsync(cancellationToken);
+        }
+        catch (Exception feil)
+        {
+            _logger.LogError(feil,
+                "Tellebufferne ble ikke bygget om. De staar som Building, saa oppslaget "
+                + "aggregerer live: riktig, men tregt til neste kjoring.");
         }
     }
 
