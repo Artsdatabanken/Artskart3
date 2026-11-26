@@ -138,7 +138,14 @@ public static class ServiceCollectionExtensions
         // Geografitjenesten holder 4 224 områdegeometrier i minnet og må derfor være
         // singleton — én kopi per prosess, lastet ved første oppslag.
         services.AddSingleton<IAreaGeometrySource, EfAreaGeometrySource>();
-        services.AddSingleton<IGeographyService, GeographyService>();
+        // Innstillingene sendes med fordi CurrentAreasOnly avgjør om oppslaget
+        // filtrerer. Er de ikke kjent her, faller tjenesten tilbake på Artskart 2s
+        // oppførsel: ingen filtrering.
+        services.AddSingleton<IGeographyService>(sp => new GeographyService(
+            sp.GetRequiredService<IAreaGeometrySource>(),
+            sp.GetRequiredService<ICoordinateTransformer>(),
+            sp.GetRequiredService<ILogger<GeographyService>>(),
+            importOptions));
 
         // Navneoppslaget holder hele taksonomien i minnet og er singleton av samme
         // grunn som geografitjenesten.

@@ -91,4 +91,28 @@ public class ImportOptions
     /// </summary>
     public bool SkipDeletedRecords { get; set; }
 
+    /// <summary>
+    /// Kobler lokaliteter BARE til gjeldende områder (<c>IsCurrent = 1</c>).
+    ///
+    /// STANDARD ER FALSE, altså samme oppførsel som Artskart 2: oppslaget filtrerer
+    /// ikke, og en lokalitet kobles til hvert område som dekker koordinaten —
+    /// gjeldende eller utgått.
+    ///
+    /// HVORFOR FILTERET FANTES. Det ble lagt inn for å gjøre paritetsmålingen enklere,
+    /// og det virket på node 43: uten det skrev importen 444 ekstra rader for nodens
+    /// 133 lokaliteter, og <c>Area.ObservationCount</c> ble 48 629 mot Artskart 2s
+    /// 20 160.
+    ///
+    /// MEN PREMISSET HOLDT IKKE. Begrunnelsen var at Artskart 2s data «likevel bare
+    /// inneholder gjeldende områder i LocationAreas». Det er ikke en egenskap, bare en
+    /// observasjon på node 43: riggen teller 13 466 084 historiske koblinger bare i
+    /// Artskart 2, og Pasvik-lokalitetene har BARE historiske. Artskart 2s koblinger ble
+    /// skrevet da andre generasjoner av områderegisteret var gjeldende.
+    ///
+    /// SETT DEN TRUE for en kjøring der <c>Area.ObservationCount</c> skal sammenlignes
+    /// mot Artskart 2 — men vit at den da avviser poster som bare dekkes av et utgått
+    /// område. Se ForskjellerAK2OgAK3.md kap. 7n.
+    /// </summary>
+    public bool CurrentAreasOnly { get; set; }
+
 }

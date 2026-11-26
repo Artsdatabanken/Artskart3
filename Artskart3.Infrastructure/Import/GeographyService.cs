@@ -1,5 +1,6 @@
 using Artskart3.Core.Application.Import;
 using Artskart3.Core.Application.Import.Models;
+using Artskart3.Core.Application.Import.Writing;
 using Microsoft.Extensions.Logging;
 using NetTopologySuite;
 using NetTopologySuite.Geometries.Prepared;
@@ -73,14 +74,22 @@ public class GeographyService : IGeographyService
     private STRtree<IndeksertOmrade>? _tre;
     private Dictionary<(string Municipality, string County), CentroidHit>? _sentroider;
 
+    /// <summary>
+    /// <c>ImportOptions.CurrentAreasOnly</c>. Se den for hvorfor standarden er å IKKE
+    /// filtrere, altså samme oppførsel som Artskart 2.
+    /// </summary>
+    private readonly bool _bareGjeldende;
+
     public GeographyService(
         IAreaGeometrySource source,
         ICoordinateTransformer transformer,
-        ILogger<GeographyService> logger)
+        ILogger<GeographyService> logger,
+        ImportOptions? innstillinger = null)
     {
         _source = source;
         _transformer = transformer;
         _logger = logger;
+        _bareGjeldende = innstillinger?.CurrentAreasOnly ?? false;
 
         _norge = _wktReader.Read(NorgePolygonWkt);
         _norge.SRID = CoordinateSystems.Etrs89UtmZone33N;
@@ -94,32 +103,38 @@ public class GeographyService : IGeographyService
         // Søketreet gir kandidater ut fra omsluttende rektangler; omrisset må testes
         // presist etterpå.
         //
-        // BARE GJELDENDE OMRÅDER. Artskart 2s oppslag filtrerer ikke — verken
-        // `TryAreasForCoordinate`, `ImportGeometry` eller `StoreLocation` — men dataene
-        // dens inneholder likevel bare gjeldende områder i `LocationAreas`. Uten
-        // filteret her skrev importen 444 ekstra rader for node 43s 133 lokaliteter
-        // (219 historiske kommuner, 225 historiske fylker), og `Area.ObservationCount`
-        // ble 48 629 mot Artskart 2s 20 160 for samme node.
+        // FILTRERER IKKE SOM STANDARD, slik Artskart 2 ikke gjør: verken
+        // `TryAreasForCoordinate`, `ImportGeometry` eller `StoreLocation` filtrerer der.
+        // En lokalitet kobles til hvert område som dekker koordinaten, gjeldende eller
+        // utgått.
         //
-        // Det er bare tellingen som ser forskjellen: `ObservationEntityIndex` filtrerer
-        // på `IsCurrent = 1` selv, og stemte rad for rad begge veier. Filteret ligger
-        // derfor her, ved kilden, slik at `LocationAreas` og tellingene blir enige.
+        // FILTERET VAR PÅ FOR Å LETTE PARITETSMÅLINGEN, og det kostet poster. Et punkt
+        // som bare dekkes av et utgått område ga tom liste, og da avviser
+        // `ImportGeometryStep` HELE posten — 32 poster i Pasvik lå 2,7 til 14,5 m
+        // utenfor den gjeldende kommunegrensen fordi den nye generasjonen av registeret
+        // har fem ganger så mange hjørner. Se ForskjellerAK2OgAK3.md kap. 7n.
         //
-        // Sentroidtabellen under laster fortsatt historiske områder med vilje: en post
-        // som navngir en kommune som ikke finnes lenger skal fortsatt kunne plasseres.
+        // PRISEN FOR Å SLÅ DET AV er at `Area.ObservationCount` spriker mot Artskart 2:
+        // målt på node 43 ga det 444 ekstra koblinger for 133 lokaliteter og en telling
+        // på 48 629 mot Artskart 2s 20 160. `ObservationEntityIndex` filtrerer på
+        // `IsCurrent = 1` selv, så søket ser det ikke — bare tellingen gjør det.
+        //
+        // Sentroidtabellen under laster historiske områder uansett: en post som navngir
+        // en kommune som ikke finnes lenger skal fortsatt kunne plasseres.
         var treff = tre.Query(punkt.EnvelopeInternal)
             .Where(x => x.Inneholder(punkt))
             .Select(x => x.Område)
-            .Where(x => x.IsCurrent)
+            .Where(x => !_bareGjeldende || x.IsCurrent)
             .ToList();
 
         // Ingen påkrevd områdetype blant treffene betyr utenfor Norge, og da skal
         // ingenting returneres — heller ikke verneområdet koordinaten tilfeldigvis
         // ligger i.
         //
-        // SJEKKEN KOMMER ETTER FILTERET, så kravet er at posten ligger i et *gjeldende*
-        // påkrevd område. En koordinat som bare treffer en historisk kommune er utenfor
-        // dagens Norge, og det er riktig svar.
+        // EN HISTORISK KOMMUNE TELLER SOM PÅKREVD TREFF når filteret er av. Det er
+        // meningen: koordinaten ligger i Norge, registeret har bare ikke en gjeldende
+        // polygon som dekker den. Slås `CurrentAreasOnly` på, må treffet være gjeldende,
+        // og da forsvinner posten — se kommentaren over.
         if (!treff.Any(x => x.IsRequired)) return [];
 
         return treff

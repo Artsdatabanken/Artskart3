@@ -39,14 +39,15 @@ namespace Artskart3.Workers.Import;
 ///   revideres, er bulk delete + insert billigere enn UPDATE-in-place.
 /// - Kjør DatabaseMaintenanceJob (REORGANIZE) etter importen, se den klassen.
 ///
-/// MERK: ObservationTaxonHierarchy har i dag ingen oppdateringssti — den populeres
-/// kun én gang i migrasjon 20260702113806. Den må også vedlikeholdes herfra, og det
-/// er fase 7 (<c>DerivedTableMaintainer</c>); ellers blir taksonfiltrering stående på
-/// et frosset øyeblikksbilde.
+/// ObservationTaxonHierarchy VEDLIKEHOLDES AV PUBLISERINGEN. Fase 7 er på plass:
+/// <c>DerivedTableSql.Steps</c> kjedes inn i <c>ObservationWriter</c> og skriver både
+/// hierarkiet, <c>ObservationEntityIndex</c> og de tre utledede kolonnene på
+/// <c>Observation</c> per runde. Migrasjon 20260702113806 var førstegangsbygget.
 ///
-/// Det samme gjelder HistoricalAreaLocation, som bygges av
-/// Scripts/BuildHistoricalAreaLocations.sql. Nye lokasjoner må kobles til de
-/// historiske områdene de ligger i, ellers mangler de i filteret på historiske områder.
+/// HistoricalAreaLocation hører derimot ikke der — den bygges av
+/// Scripts/BuildHistoricalAreaLocations.sql, og kjøres fra <c>KjørEtterarbeid</c>
+/// nedenfor. Nye lokasjoner må kobles til de historiske områdene de ligger i, ellers
+/// mangler de i filteret på historiske områder.
 ///
 /// DE DENORMALISERTE KOLONNENE MÅ OGSÅ TØMMES, IKKE BARE FYLLES
 /// ObservationEntityIndex bærer kopier av verdier fra Observation — LocationId,

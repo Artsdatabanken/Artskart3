@@ -1,5 +1,6 @@
 using Artskart3.Core.Application.Import;
 using Artskart3.Core.Application.Import.Models;
+using Artskart3.Core.Application.Import.Writing;
 using Artskart3.Infrastructure.Import;
 using FluentAssertions;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -42,8 +43,9 @@ public class GeographyServiceTests
         string? parentFid = null) =>
         new(id, fid, navn, areaTypeId, isRequired, isCurrent, parentFid, geometri);
 
-    private static GeographyService Tjeneste(IAreaGeometrySource kilde) =>
-        new(kilde, new ProjNetCoordinateTransformer(), NullLogger<GeographyService>.Instance);
+    private static GeographyService Tjeneste(IAreaGeometrySource kilde, bool bareGjeldende = false) =>
+        new(kilde, new ProjNetCoordinateTransformer(), NullLogger<GeographyService>.Instance,
+            new ImportOptions { CurrentAreasOnly = bareGjeldende });
 
     // --- Områdeoppslag ------------------------------------------------------
 
@@ -98,22 +100,18 @@ public class GeographyServiceTests
     }
 
     /// <summary>
-    /// BARE GJELDENDE OMRÅDER. Artskart 2s oppslag filtrerer ikke — verken
-    /// <c>TryAreasForCoordinate</c>, <c>ImportGeometry</c> eller <c>StoreLocation</c> —
-    /// men dataene dens inneholder likevel bare gjeldende områder i
-    /// <c>LocationAreas</c>.
+    /// STANDARD ER Å TA MED HISTORISKE OMRÅDER, slik Artskart 2 gjør: oppslaget der
+    /// filtrerer ikke, verken i <c>TryAreasForCoordinate</c>, <c>ImportGeometry</c> eller
+    /// <c>StoreLocation</c>.
     ///
-    /// MÅLT PÅ NODE 43: uten filteret skrev importen 747 rader der Artskart 2 har 305,
-    /// og de 444 ekstra pekte alle på historiske kommuner og fylker.
-    /// <c>Area.ObservationCount</c> ble da 48 629 mot Artskart 2s 20 160. Med filteret
-    /// er begge 20 160.
-    ///
-    /// SENTROIDTABELLEN BEHOLDER DE HISTORISKE — se
-    /// <see cref="Gjeldende_omrade_vinner_over_historisk"/>: en post som navngir en
-    /// kommune som ikke finnes lenger skal fortsatt kunne plasseres.
+    /// Begrunnelsen for filteret var at Artskart 2s data «likevel bare inneholder
+    /// gjeldende områder i LocationAreas». Det er ikke en egenskap: riggen teller
+    /// 13 466 084 historiske koblinger bare i Artskart 2, og Pasvik-lokalitetene har
+    /// bare historiske. Artskart 2s koblinger ble skrevet da andre generasjoner av
+    /// registeret var gjeldende. ForskjellerAK2OgAK3.md kap. 7n.
     /// </summary>
     [Fact]
-    public void Utelater_historiske_omrader()
+    public void Tar_med_historiske_omrader_som_standard()
     {
         var kilde = new FakeKilde(
             Område(1, "0301", "Oslo", 1, true, Rute(0, 0, 100, 100)),
@@ -121,22 +119,49 @@ public class GeographyServiceTests
 
         var treff = Tjeneste(kilde).GetAreasForCoordinate(50, 50);
 
+        treff.Should().HaveCount(2, "Artskart 2 kobler til begge");
+    }
+
+    /// <summary>
+    /// MED FLAGGET PÅ faller de historiske bort. Det er kjøringen der
+    /// <c>Area.ObservationCount</c> skal sammenlignes mot Artskart 2: målt på node 43
+    /// skrev importen uten filteret 747 rader der Artskart 2 har 305, og tellingen ble
+    /// 48 629 mot 20 160.
+    /// </summary>
+    [Fact]
+    public void Utelater_historiske_omrader_naar_flagget_er_paa()
+    {
+        var kilde = new FakeKilde(
+            Område(1, "0301", "Oslo", 1, true, Rute(0, 0, 100, 100)),
+            Område(2, "0101_2019", "Halden gammel", 1, true, Rute(0, 0, 100, 100), isCurrent: false));
+
+        var treff = Tjeneste(kilde, bareGjeldende: true).GetAreasForCoordinate(50, 50);
+
         treff.Should().ContainSingle().Which.Id.Should().Be(1);
     }
 
     /// <summary>
-    /// Treffer koordinaten bare et historisk påkrevd område, ligger den utenfor dagens
-    /// Norge — og da skal ingenting returneres, heller ikke verneområdet den tilfeldigvis
-    /// ligger i. Filteret må altså komme før påkrevd-sjekken.
+    /// DETTE ER POSTEN SOM BLE BORTE. Treffer koordinaten bare et historisk påkrevd
+    /// område, returnerte oppslaget tom liste med filteret på — og da avviser
+    /// <c>ImportGeometryStep</c> HELE posten, ikke bare områdekoblingen. 32 poster i
+    /// Pasvik lå 2,7 til 14,5 m utenfor den gjeldende kommunegrensen, fordi den nye
+    /// generasjonen av registeret har fem ganger så mange hjørner.
+    ///
+    /// Uten filteret beholdes posten, og den kobles til det historiske området — som er
+    /// nøyaktig det Artskart 2 gjør for de samme postene.
     /// </summary>
     [Fact]
-    public void Gir_ingen_omrader_naar_bare_et_historisk_pakrevd_omrade_treffer()
+    public void Historisk_pakrevd_omrade_er_nok_til_a_beholde_posten()
     {
         var kilde = new FakeKilde(
             Område(1, "0101_2019", "Halden gammel", 1, true, Rute(0, 0, 100, 100), isCurrent: false),
             Område(2, "Naturbase VV123", "Et verneområde", 3, false, Rute(0, 0, 100, 100)));
 
-        Tjeneste(kilde).GetAreasForCoordinate(50, 50).Should().BeEmpty();
+        Tjeneste(kilde).GetAreasForCoordinate(50, 50)
+            .Should().HaveCount(2, "det historiske omradet teller som pakrevd treff");
+
+        Tjeneste(kilde, bareGjeldende: true).GetAreasForCoordinate(50, 50)
+            .Should().BeEmpty("med filteret paa forsvinner posten");
     }
 
     [Fact]
