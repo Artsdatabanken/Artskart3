@@ -235,7 +235,7 @@ public class ImportService
         //
         // Er kilden ikke registrert, kjører importen uten annotasjoner. Det er riktig
         // standard: fase 10 er ikke i drift, og gullsettriggen slår den på med vilje.
-        var annotasjoner = ByggAnnotasjonsmatcher(nodeId);
+        var annotasjoner = await ByggAnnotasjonsmatcherAsync(nodeId, konfig.GbifDataSetId, cancellationToken);
 
         // UTFALLSSAMLEREN LAGRER AVVISNINGENE, og teller dem.
         //
@@ -414,7 +414,8 @@ public class ImportService
     /// manglende eller ødelagt fikstur betyr at målingen blir feil på en måte som ser ut
     /// som et porteringsavvik, og det er verre enn å feile.
     /// </summary>
-    private AnnotationMatcher? ByggAnnotasjonsmatcher(int nodeId)
+    private async Task<AnnotationMatcher?> ByggAnnotasjonsmatcherAsync(
+        int nodeId, Guid gbifDataSetId, CancellationToken cancellationToken)
     {
         if (_annotasjonskilde is null)
         {
@@ -425,8 +426,8 @@ public class ImportService
             return null;
         }
 
-        var globale = _annotasjonskilde.LoadGlobal();
-        var forNoden = _annotasjonskilde.LoadForNode(nodeId);
+        var globale = await _annotasjonskilde.LoadGlobalAsync(cancellationToken);
+        var forNoden = await _annotasjonskilde.LoadForNodeAsync(nodeId, gbifDataSetId, cancellationToken);
 
         _logger.LogInformation(
             "Node {Node}: {Globale} globale og {Node_} nodespesifikke annotasjoner.",

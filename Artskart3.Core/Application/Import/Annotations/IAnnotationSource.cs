@@ -18,7 +18,8 @@ public interface IAnnotationSource
     /// <summary>
     /// De globale, filterbaserte annotasjonene. Hentes én gang per kjøring, ikke per node.
     /// </summary>
-    IReadOnlyList<AnnotationDto> LoadGlobal();
+    /// <param name="cancellationToken">Avbryter hentingen.</param>
+    Task<IReadOnlyList<AnnotationDto>> LoadGlobalAsync(CancellationToken cancellationToken = default);
 
     /// <summary>
     /// Annotasjonene for én node.
@@ -28,5 +29,13 @@ public interface IAnnotationSource
     /// — 5 405 annotasjoner i begge. Matcheren fjerner duplikatene, så det er dobbelt
     /// arbeid og ikke dobbel anvendelse, men kilden skal ikke skjule det.
     /// </summary>
-    IReadOnlyList<AnnotationDto> LoadForNode(int nodeId);
+    /// <param name="nodeId">Noden. Snapshotkilden slår opp filen på denne.</param>
+    /// <param name="gbifDataSetId">
+    /// Nøkkelen tjenesten henter på. Den følger med fordi importen allerede har
+    /// <c>DataSourceConfig</c> i hånden der matcheren bygges — kilden skal ikke slå opp
+    /// registeret på nytt for å finne noe kalleren vet.
+    /// </param>
+    /// <param name="cancellationToken">Avbryter hentingen.</param>
+    Task<IReadOnlyList<AnnotationDto>> LoadForNodeAsync(
+        int nodeId, Guid gbifDataSetId, CancellationToken cancellationToken = default);
 }

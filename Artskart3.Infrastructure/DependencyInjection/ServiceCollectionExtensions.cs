@@ -186,12 +186,45 @@ public static class ServiceCollectionExtensions
         //
         // Singleton fordi det globale settet er 5 405 annotasjoner i 17 MB JSON, og det
         // leses ellers på nytt for hver node.
+        //
+        // SNAPSHOTET VINNER OVER TJENESTEN. Er en fikstur oppgitt, er det en
+        // paritetskjøring, og da skal den levende kilden ikke slå inn selv om den er
+        // konfigurert — ellers måler riggen mot et sett som endrer seg under føttene.
         if (!string.IsNullOrWhiteSpace(importOptions?.AnnotationFixtureDirectory))
         {
             var katalog = importOptions.AnnotationFixtureDirectory;
 
             services.AddSingleton<IAnnotationSource>(sp => new FileAnnotationSource(
                 katalog, sp.GetRequiredService<ILogger<FileAnnotationSource>>()));
+        }
+        else if (importOptions?.AnnotationService.ErKonfigurert == true)
+        {
+            var innstillinger = importOptions.AnnotationService;
+
+            // NAVNGITTE KLIENTER OG SINGLETON-TJENESTER, ikke typede klienter. En typet
+            // klient registreres transient, og da ville globalsettet på 17 MB blitt lastet
+            // ned på nytt for hver node i stedet for én gang per kjøring.
+            //
+            // Tokenklienten går til utstederen og ikke til tjenesten, så den har sitt eget,
+            // kortere tidsavbrudd — 30 sekunder mot tjenestens 120.
+            services.AddHttpClient(AnnotationTokenProvider.KlientNavn,
+                klient => klient.Timeout = TimeSpan.FromSeconds(30));
+
+            services.AddHttpClient(HttpAnnotationSource.KlientNavn,
+                klient => klient.Timeout = TimeSpan.FromSeconds(innstillinger.TimeoutSeconds));
+
+            services.AddSingleton(innstillinger);
+
+            services.AddSingleton<IAnnotationTokenProvider>(sp => new AnnotationTokenProvider(
+                sp.GetRequiredService<IHttpClientFactory>(),
+                innstillinger,
+                sp.GetRequiredService<ILogger<AnnotationTokenProvider>>()));
+
+            services.AddSingleton<IAnnotationSource>(sp => new HttpAnnotationSource(
+                sp.GetRequiredService<IHttpClientFactory>(),
+                sp.GetRequiredService<IAnnotationTokenProvider>(),
+                innstillinger,
+                sp.GetRequiredService<ILogger<HttpAnnotationSource>>()));
         }
 
         // Organisasjonsregisteret er 25 943 rader og slås opp per post. Singleton av

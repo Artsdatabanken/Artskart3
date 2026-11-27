@@ -55,10 +55,20 @@ public sealed class FileAnnotationSource : IAnnotationSource
         LoggManifest();
     }
 
-    public IReadOnlyList<AnnotationDto> LoadGlobal() => Les("globale.json", påkrevd: true);
+    /// <summary>
+    /// Disken er rask nok til å leses synkront, og resultatet bufres. Kontrakten er
+    /// asynkron fordi den andre implementasjonen går over nettet.
+    /// </summary>
+    public Task<IReadOnlyList<AnnotationDto>> LoadGlobalAsync(CancellationToken cancellationToken = default) =>
+        Task.FromResult(Les("globale.json", påkrevd: true));
 
-    public IReadOnlyList<AnnotationDto> LoadForNode(int nodeId) =>
-        Les($"node-{nodeId}.json", påkrevd: false);
+    /// <summary>
+    /// <paramref name="gbifDataSetId"/> brukes ikke: snapshotet er navngitt etter noden,
+    /// og filnavnet er kontrakten med <c>10-FrysAnnotasjoner.ps1</c>.
+    /// </summary>
+    public Task<IReadOnlyList<AnnotationDto>> LoadForNodeAsync(
+        int nodeId, Guid gbifDataSetId, CancellationToken cancellationToken = default) =>
+        Task.FromResult(Les($"node-{nodeId}.json", påkrevd: false));
 
     private IReadOnlyList<AnnotationDto> Les(string filnavn, bool påkrevd)
     {

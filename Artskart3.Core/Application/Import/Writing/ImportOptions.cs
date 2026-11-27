@@ -115,4 +115,64 @@ public class ImportOptions
     /// </summary>
     public bool CurrentAreasOnly { get; set; }
 
+    /// <summary>
+    /// Den levende annotasjonstjenesten. Brukes bare når
+    /// <see cref="AnnotationFixtureDirectory"/> ikke er satt — snapshotet vinner, slik at
+    /// paritetsriggen ikke plutselig måler mot en levende kilde.
+    /// </summary>
+    public AnnotationServiceOptions AnnotationService { get; set; } = new();
+}
+
+/// <summary>
+/// Annotasjonstjenesten importen henter fra. Fase 10, plan 4.11.
+///
+/// TO RUTER, BARE DEN ENE KREVER TOKEN. Funndetaljene i API-et leser
+/// <c>api/public-annotations/forObservation</c>, som er åpen. Importen trenger
+/// <c>api/annotations/forDataSet</c>, og den svarer 401 uten bearer-token — målt mot
+/// både <c>artskart</c> og <c>artskart2</c>.
+///
+/// HEMMELIGHETEN KOMMER FRA KEY VAULT, ikke fra denne filen. Workeren laster vaulten inn
+/// i <c>IConfiguration</c> ved oppstart (<c>Program.cs</c>, utenfor Development), så en
+/// hemmelighet der blir en vanlig konfigurasjonsnøkkel. Key Vault oversetter <c>--</c> til
+/// <c>:</c>, så <see cref="ClientSecret"/> fylles av hemmeligheten
+/// <c>Import--AnnotationService--ClientSecret</c>. I utvikling settes den med
+/// <c>dotnet user-secrets</c> eller en miljøvariabel.
+/// </summary>
+public class AnnotationServiceOptions
+{
+    /// <summary>Tjenesten. Samme vert som <c>10-FrysAnnotasjoner.ps1</c> bruker.</summary>
+    public string BaseUrl { get; set; } = "https://artskart.artsdatabanken.no";
+
+    /// <summary>Stien til API-et under <see cref="BaseUrl"/>.</summary>
+    public string ApiPath { get; set; } = "/annotationapi/api";
+
+    /// <summary>
+    /// Utstederen av tokenet. Token-endepunktet slås opp i
+    /// <c>/.well-known/openid-configuration</c> og hardkodes ikke, slik Artskart 2 gjør
+    /// det med IdentityModel.
+    /// </summary>
+    public string Authority { get; set; } = "https://id.artsdatabanken.no";
+
+    public string ClientId { get; set; } = "ArtskartAdmin";
+
+    /// <summary>
+    /// Tom betyr at den levende kilden ikke er konfigurert, og importen kjører uten
+    /// annotasjoner. Verdien skal aldri stå i en sporet fil.
+    /// </summary>
+    public string ClientSecret { get; set; } = string.Empty;
+
+    public string Scope { get; set; } = "annotations_api";
+
+    /// <summary>
+    /// Globalsettet er 17 MB, og skriptet som henter det samme settet bruker 120
+    /// sekunder. API-ets egen klient står på 10, men den henter ett funn.
+    /// </summary>
+    public int TimeoutSeconds { get; set; } = 120;
+
+    /// <summary>Om den levende kilden har nok konfigurasjon til å brukes.</summary>
+    public bool ErKonfigurert =>
+        !string.IsNullOrWhiteSpace(ClientSecret)
+        && !string.IsNullOrWhiteSpace(ClientId)
+        && !string.IsNullOrWhiteSpace(Authority)
+        && !string.IsNullOrWhiteSpace(BaseUrl);
 }
