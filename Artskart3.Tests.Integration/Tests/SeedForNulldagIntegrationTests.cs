@@ -1,0 +1,155 @@
+using Artskart3.Infrastructure.Migrations;
+using Artskart3.Tests.Integration.Fixtures;
+using FluentAssertions;
+using Microsoft.Data.SqlClient;
+using Microsoft.EntityFrameworkCore.Migrations.Operations;
+using Tag = Artskart3.Core.Domain.Enums.Tag;
+
+namespace Artskart3.Tests.Integration.Tests;
+
+/// <summary>
+/// SQL-en i migrasjonen <c>SeedImportPrerequisites</c>, kjørt mot ekte SQL Server.
+///
+/// HVORFOR DEN IKKE BARE LESER FIXTURE-BASEN. Fixturen bygger skjemaet med
+/// <c>EnsureCreatedAsync()</c>, altså fra MODELLEN — den kjører aldri migrasjonene. En
+/// grønn suite sier derfor ingenting om <c>migrationBuilder.Sql</c>-innholdet, og
+/// seed-radene finnes ikke der. Testen henter SQL-en fra migrasjonen selv
+/// (<c>Migration.UpOperations</c>) og kjører den.
+///
+/// HVORFOR DET MÅ TESTES. De tre tabellene er harde stopp for nulldagsimporten:
+/// <c>ProsessEngineHistory</c> tom får <c>HentProsessmotorId</c> til å kaste,
+/// <c>Tag</c> tom gir fremmednøkkelbrudd som velter hele runden, og
+/// <c>MediaFileType</c> tom feller enhver node med bilder.
+///
+/// RULLES TILBAKE. Fixture-basen deles med resten av suiten.
+/// </summary>
+[Collection(nameof(DatabaseCollection))]
+public sealed class SeedForNulldagIntegrationTests
+{
+    private readonly DatabaseFixture _db;
+
+    public SeedForNulldagIntegrationTests(DatabaseFixture db) => _db = db;
+
+    /// <summary>SQL-setningene migrasjonen faktisk kjører, i rekkefølge.</summary>
+    private static List<string> Seedsetninger() =>
+        [.. new SeedImportPrerequisites().UpOperations
+            .OfType<SqlOperation>()
+            .Select(x => x.Sql)];
+
+    /// <summary>
+    /// Kjører seeden i en transaksjon som rulles tilbake, og leser radene tilbake.
+    /// </summary>
+    /// <param name="ganger">
+    /// Antall ganger seeden kjøres. To ganger måler at den er idempotent — migrasjonen
+    /// kjøres mot baser som alt har radene fra Artskart 2.
+    /// </param>
+    private async Task<Dictionary<string, List<(int Id, string? Tekst)>>> Kjør(int ganger = 1)
+    {
+        await using var tilkobling = new SqlConnection(_db.ConnectionString);
+        await tilkobling.OpenAsync();
+        await using var transaksjon = (SqlTransaction)await tilkobling.BeginTransactionAsync();
+
+        var setninger = Seedsetninger();
+
+        setninger.Should().HaveCount(3, "migrasjonen seeder tre tabeller");
+
+        for (var i = 0; i < ganger; i++)
+        {
+            foreach (var sql in setninger)
+            {
+                await using var kommando = new SqlCommand(sql, tilkobling, transaksjon);
+                await kommando.ExecuteNonQueryAsync();
+            }
+        }
+
+        var svar = new Dictionary<string, List<(int, string?)>>
+        {
+            ["ProsessEngineHistory"] = await Les(
+                "SELECT Id, Name FROM dbo.ProsessEngineHistory ORDER BY Id;", tilkobling, transaksjon),
+            ["Tag"] = await Les(
+                "SELECT Id, Name FROM dbo.Tag ORDER BY Id;", tilkobling, transaksjon),
+            ["MediaFileType"] = await Les(
+                "SELECT Id, MimeType FROM dbo.MediaFileType ORDER BY Id;", tilkobling, transaksjon)
+        };
+
+        await transaksjon.RollbackAsync();
+
+        return svar;
+    }
+
+    private static async Task<List<(int Id, string? Tekst)>> Les(
+        string sql, SqlConnection tilkobling, SqlTransaction transaksjon)
+    {
+        await using var kommando = new SqlCommand(sql, tilkobling, transaksjon);
+        await using var leser = await kommando.ExecuteReaderAsync();
+
+        var rader = new List<(int, string?)>();
+
+        while (await leser.ReadAsync())
+        {
+            rader.Add((leser.GetInt32(0), leser.IsDBNull(1) ? null : leser.GetString(1)));
+        }
+
+        return rader;
+    }
+
+    /// <summary>
+    /// <c>MAX(Id)</c> skal bli 4: det er verdien begge gullbasene har på hver eneste
+    /// observasjon, så en annen verdi ville gjort kolonnen til et paritetsavvik.
+    /// </summary>
+    [Fact]
+    public async Task Prosessmotoren_far_artskart_2s_fem_rader()
+    {
+        var rader = (await Kjør())["ProsessEngineHistory"];
+
+        rader.Should().HaveCount(5);
+        rader.Max(x => x.Id).Should().Be(4);
+        rader.Should().Contain(x => x.Tekst == "Added intepretation of datum on lat lon coordinates");
+    }
+
+    /// <summary>
+    /// TAGGENE MÅ STEMME MED ENUMEN, ikke bare finnes. Importen skriver
+    /// <c>(int)Tag.QualityIssue</c> inn i <c>ObservationTags.TagId</c>, så en manglende
+    /// rad gir fremmednøkkelbrudd, og en rad med feil navn gir en tagg som betyr noe annet
+    /// enn koden tror.
+    ///
+    /// Skrevet mot enumen og ikke mot en liste her, slik at en ny <c>Tag</c>-verdi uten
+    /// tilsvarende seed feiler her i stedet for på nulldagen.
+    /// </summary>
+    [Fact]
+    public async Task Taggene_dekker_hele_enumen_med_samme_navn()
+    {
+        var rader = (await Kjør())["Tag"];
+
+        foreach (var tagg in Enum.GetValues<Tag>())
+        {
+            rader.Should().Contain(
+                x => x.Id == (int)tagg && x.Tekst == tagg.ToString(),
+                $"Tag.{tagg} = {(int)tagg} må finnes i tabellen med samme navn");
+        }
+    }
+
+    [Fact]
+    public async Task Mediefiltypene_dekker_bilde_og_lyd()
+    {
+        var rader = (await Kjør())["MediaFileType"];
+
+        rader.Should().Contain(x => x.Id == 1 && x.Tekst == "image/jpeg");
+        rader.Should().Contain(x => x.Id == 2 && x.Tekst == "audio/mp3");
+    }
+
+    /// <summary>
+    /// Migrasjonen kjøres mot alle miljøer, også baser som alt har radene. To kjøringer
+    /// skal gi samme antall — uten <c>NOT EXISTS</c>-vakten ville andre kjøring brutt
+    /// primærnøkkelen.
+    /// </summary>
+    [Fact]
+    public async Task Er_idempotent()
+    {
+        var svar = await Kjør(ganger: 2);
+
+        svar["ProsessEngineHistory"].Should().HaveCount(5);
+        svar["Tag"].Should().HaveCount(Enum.GetValues<Tag>().Length);
+        svar["MediaFileType"].Should().HaveCount(2);
+    }
+}
