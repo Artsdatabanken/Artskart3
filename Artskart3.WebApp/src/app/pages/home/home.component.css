@@ -54,8 +54,8 @@
     position: fixed;
     left: 0;
     right: 0;
-    top: 80px;
-    height: calc(100dvh - 80px);
+    top: calc(80px + var(--home-open-gap));
+    height: calc(100dvh - 80px - var(--home-open-gap));
     width: 100%;
     z-index: 200;
     border-right: none;
@@ -68,7 +68,7 @@
   }
 
   .sidebar.open {
-    transform: translateY(var(--home-open-gap));
+    transform: none;
   }
 
   .sidebar.dragging {
