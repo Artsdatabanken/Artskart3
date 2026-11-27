@@ -41,6 +41,7 @@ public class ImportService
     private readonly IReferenceVariantWriter _variantskriver;
     private readonly IArtsKartDbContext _context;
     private readonly IImportStateStore _tilstand;
+    private readonly IImportLogStore _kjøringslogg;
     private readonly ImportOptions _innstillinger;
     private readonly TimeProvider _klokke;
     private readonly ILogger<ImportService> _logger;
@@ -68,6 +69,7 @@ public class ImportService
         IReferenceVariantWriter variantskriver,
         IArtsKartDbContext context,
         IImportStateStore tilstand,
+        IImportLogStore kjøringslogg,
         ImportOptions innstillinger,
         TimeProvider klokke,
         ILogger<ImportService> logger,
@@ -75,6 +77,7 @@ public class ImportService
         IAnnotationSource? annotasjonskilde = null)
     {
         _tilstand = tilstand;
+        _kjøringslogg = kjøringslogg;
         _cacheRecordReader = cacheRecordReader;
         _dataSources = dataSources;
         _kjedefabrikk = kjedefabrikk;
@@ -100,9 +103,30 @@ public class ImportService
     public async Task<IReadOnlyList<ImportNodeResult>> ImportActiveNodesAsync(
         CancellationToken cancellationToken)
     {
-        var noder = _innstillinger.Nodes.Length > 0
-            ? _innstillinger.Nodes
-            : (await _dataSources.ActiveNodesAsync(cancellationToken)).Select(x => x.NodeId).ToArray();
+        var start = _klokke.GetUtcNow().UtcDateTime;
+
+        // Navnene brukes bare i kjøringsloggen, der Artskart 2 skriver DataSourceName på
+        // en node som feilet. Er nodene overstyrt, er de ikke hentet, og da står navnet
+        // tomt framfor at vi gjør et ekstra oppslag for en loggkolonne.
+        var navn = new Dictionary<int, string?>();
+
+        int[] noder;
+
+        if (_innstillinger.Nodes.Length > 0)
+        {
+            noder = _innstillinger.Nodes;
+        }
+        else
+        {
+            var aktive = await _dataSources.ActiveNodesAsync(cancellationToken);
+
+            noder = [.. aktive.Select(x => x.NodeId)];
+
+            foreach (var node in aktive)
+            {
+                navn[node.NodeId] = node.Name;
+            }
+        }
 
         if (noder.Length == 0)
         {
@@ -116,6 +140,7 @@ public class ImportService
         _logger.LogInformation("Importerer {Antall} noder: {Noder}", noder.Length, string.Join(", ", noder));
 
         var resultater = new List<ImportNodeResult>();
+        var feilede = new List<ImportNodeFailure>();
 
         foreach (var nodeId in noder)
         {
@@ -158,6 +183,12 @@ public class ImportService
                 }
 
                 _logger.LogError(feil, "Node {Node} feilet. Fortsetter med neste.", nodeId);
+
+                feilede.Add(new ImportNodeFailure(
+                    nodeId,
+                    navn.GetValueOrDefault(nodeId),
+                    feil.Message,
+                    _klokke.GetUtcNow().UtcDateTime));
             }
         }
 
@@ -168,6 +199,12 @@ public class ImportService
             noder.Length,
             resultater.Sum(x => x.Imported),
             resultater.Sum(x => x.Rejected));
+
+        // ETTER TELLINGEN, FØR RETUR. Loggen hører til kjøringen og ikke til etterarbeidet
+        // — Artskart 2s Runtime måler importen, ikke vedlikeholdet som følger etter.
+        await _kjøringslogg.LagreAsync(
+            new ImportRunLog(start, _klokke.GetUtcNow().UtcDateTime, noder, resultater, feilede),
+            cancellationToken);
 
         return resultater;
     }

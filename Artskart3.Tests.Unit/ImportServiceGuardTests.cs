@@ -105,6 +105,7 @@ public class ImportServiceGuardTests
             // går gjennom ImportNodeAsync, som ikke leser tilstanden — men den SKRIVES
             // etter en fullført node, og uten en attrapp ville hver test kastet.
             Mock.Of<IImportStateStore>(),
+            Mock.Of<IImportLogStore>(),
             innstillinger,
             TimeProvider.System,
             NullLogger<ImportService>.Instance,

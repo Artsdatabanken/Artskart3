@@ -238,6 +238,7 @@ public static class ServiceCollectionExtensions
         // Scoped, som registeret over: raden leses før og skrives etter hver node, og
         // den skal være den som gjelder nå — ikke den som gjaldt da prosessen startet.
         services.AddScoped<IImportStateStore, EfImportStateStore>();
+        services.AddScoped<IImportLogStore, EfImportLogStore>();
 
         // Opprettelsen av manglende organisasjoner skriver, og er derfor scoped.
         // Registreringen gjør den tilgjengelig; om den faktisk brukes avgjøres der
