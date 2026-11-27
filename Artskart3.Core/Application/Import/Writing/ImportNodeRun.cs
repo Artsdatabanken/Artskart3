@@ -73,6 +73,10 @@ public class ImportNodeRequest
 /// katalognummeret til gjenoppretting, og de er med for at en base som senere leses av
 /// Artskart 2 skal se det den forventer.
 /// </param>
+/// <param name="Unchanged">
+/// Poster som alt sto riktig i index og ikke ble skrevet om. Speiler Artskart 2s
+/// <c>NonChangedObservations</c>.
+/// </param>
 public sealed record ImportNodeResult(
     int NodeId,
     int Read,
@@ -81,6 +85,7 @@ public sealed record ImportNodeResult(
     int Deleted,
     int DeletedWithoutIdentity,
     int Malformed,
+    int Unchanged,
     int Rounds,
     int Locations,
     TimeSpan Elapsed,
@@ -122,8 +127,9 @@ public sealed record ImportRoundSummary(
 /// <summary>
 /// Tar imot postene som ikke ble importert.
 ///
-/// DE SKRIVES IKKE HER. Artskart 2 lagrer dem i <c>RejectedRecord</c> og
-/// <c>DeletedRecords</c>, og det hører til fase 9 sammen med <c>ImportState</c>.
+/// DE SKRIVES IKKE HER, men av implementasjonen: <c>DatabaseUtfallssamler</c> lagrer dem
+/// i <c>RejectedRecord</c>, <c>ProcessRecordResult</c> og <c>DeletedItem</c> — de samme
+/// tabellene Artskart 2 bruker.
 /// Grensesnittet finnes nå fordi tellingene alene ikke er nok: en avvist post som
 /// ingen kan slå opp er stille datatap, og det er hele grunnen til at tabellen finnes.
 ///

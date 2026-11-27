@@ -1,6 +1,8 @@
 using Artskart3.Core.Application.Import.Writing;
 using Artskart3.Core.Application.Maintenance;
+using Artskart3.Core.Application.Import;
 using Artskart3.Workers.Maintenance;
+using Artskart3.Workers.Taxonomy;
 using Hangfire;
 
 namespace Artskart3.Workers.Import;
@@ -132,6 +134,9 @@ public class ImportJob
     /// grensesnitt for én kaller er mer omflytting enn det er verdt.
     /// </summary>
     private readonly DatabaseMaintenanceJob _vedlikehold;
+    private readonly TaxonomyRefreshService _taksonomispeiling;
+    private readonly TaxonomyOptions _taksonomi;
+    private readonly IImportStateStore _tilstand;
 
     private readonly ILogger<ImportJob> _logger;
 
@@ -140,12 +145,18 @@ public class ImportJob
         IObservationCountService tellinger,
         ICountCacheMaintenance buffere,
         DatabaseMaintenanceJob vedlikehold,
+        TaxonomyRefreshService taksonomispeiling,
+        TaxonomyOptions taksonomi,
+        IImportStateStore tilstand,
         ILogger<ImportJob> logger)
     {
         _importService = importService;
         _tellinger = tellinger;
         _buffere = buffere;
         _vedlikehold = vedlikehold;
+        _taksonomispeiling = taksonomispeiling;
+        _taksonomi = taksonomi;
+        _tilstand = tilstand;
         _logger = logger;
     }
 
@@ -171,6 +182,8 @@ public class ImportJob
         // verdier, en sletting og innsetting som går opp i null, og en koordinatretting.
         await _buffere.UgyldiggjørAsync(cancellationToken);
 
+        await SpeilTaksonomien(cancellationToken);
+
         var resultater = await _importService.ImportActiveNodesAsync(cancellationToken);
 
         foreach (var resultat in resultater)
@@ -189,6 +202,71 @@ public class ImportJob
         }
 
         await KjørEtterarbeid(resultater, cancellationToken);
+    }
+
+    /// <summary>
+    /// Taksonomien speiles fra Artskart 2s RavenDB, og nodene med endrede taksoner
+    /// markeres for omkjøring.
+    ///
+    /// FØRST I KJEDEN, FØR IMPORTEN. Redigeringen av taksonomien lever i Artskart 2
+    /// inntil videre, så endringer kommer underveis — og de må være på plass FØR
+    /// postene tolkes, ellers matcher natten mot gårsdagens taksonomi.
+    ///
+    /// MARKERINGEN ER DET SOM GJØR SPEILINGEN NYTTIG. En taksonomiendring rører verken
+    /// cachens hash eller prosessmotor-id-en, så hopp-over-uendret ville hoppet over
+    /// nøyaktig de postene som nettopp fikk foreldet taksonkobling. Uten dette steget
+    /// ville speilingen oppdatert <c>Taxon</c> mens observasjonene pekte feil videre.
+    ///
+    /// ARTSKART 2 GJØR DET FINERE. <c>TaxonomyMaintenanceService.UpdateObservations</c>
+    /// retter de enkelte postene — TaxonId, hierarkiet, artsgruppen og
+    /// rødlistekategoriene — i bunter på 250, drevet av en hendelsesstrøm med vannmerke.
+    /// Her tolkes hele noden om i stedet. Samme resultat, dyrere vei, og en brøkdel av
+    /// koden.
+    ///
+    /// KASTER IKKE VIDERE. Hangfire kjører en feilet jobb på nytt, og en retry her ville
+    /// reimportert alt fordi RavenDB ikke svarte. Importen kjører videre på den
+    /// taksonomien som alt står i basen — gårsdagens, i verste fall.
+    /// </summary>
+    private async Task SpeilTaksonomien(CancellationToken cancellationToken)
+    {
+        if (!_taksonomi.RefreshBeforeImport)
+        {
+            _logger.LogInformation(
+                "Taksonomispeilingen er av (Taxonomy:RefreshBeforeImport). Importen bruker "
+                + "taksonomien som står i basen.");
+
+            return;
+        }
+
+        try
+        {
+            var resultat = await _taksonomispeiling.RefreshAsync(cancellationToken);
+
+            if (resultat.ChangedTaxonIds.Count == 0)
+            {
+                _logger.LogInformation(
+                    "Taksonomien er speilet fra {Kilde} og ingenting var endret.", resultat.Source);
+
+                return;
+            }
+
+            var markerte = await _tilstand.MarkerForTaksonomiomkjøringAsync(
+                resultat.ChangedTaxonIds, cancellationToken);
+
+            _logger.LogInformation(
+                "Taksonomien er speilet fra {Kilde}: {Taksoner} taksoner endret, "
+                + "{Noder} noder markert for omkjøring{Liste}",
+                resultat.Source,
+                resultat.ChangedTaxonIds.Count,
+                markerte.Count,
+                markerte.Count == 0 ? "." : ": " + string.Join(", ", markerte));
+        }
+        catch (Exception feil)
+        {
+            _logger.LogError(feil,
+                "Taksonomispeilingen feilet. Importen kjører videre på taksonomien som "
+                + "står i basen.");
+        }
     }
 
     /// <summary>

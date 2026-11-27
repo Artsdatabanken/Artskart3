@@ -37,4 +37,16 @@ public class ImportRunSettings
     /// i fase 8.
     /// </summary>
     public bool IsDatasetSensitive { get; init; }
+
+    /// <summary>
+    /// Da noden sist ble fullført, fra <c>ImportState.DateLastProcessedFinished</c>.
+    ///
+    /// DEN AVGJØR OM EN ANNOTASJON ER NY. Hopp-over-uendret kan ikke bare se på hashen:
+    /// annotasjonstjenesten er levende, og en annotasjon lagt til eller endret etter
+    /// forrige kjøring endrer posten uten at cachens hash rører seg. Artskart 2
+    /// sammenligner mot samme felt (<c>RecordsProcessor.cs:185</c>).
+    ///
+    /// <c>null</c> betyr at noden aldri er fullført, og da hoppes ingenting over.
+    /// </summary>
+    public DateTime? LastFinished { get; init; }
 }

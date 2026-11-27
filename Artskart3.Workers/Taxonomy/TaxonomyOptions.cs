@@ -47,4 +47,19 @@ public sealed class TaxonomyOptions
     /// og det er beholdt.
     /// </summary>
     public int BatchSize { get; init; } = 1000;
+
+    /// <summary>
+    /// Kjør speilingen som første steg i den nattlige importen, og marker nodene med
+    /// endrede taksoner for omkjøring.
+    ///
+    /// KJEDET OG IKKE EN EGEN CRON. Samme begrunnelse som for etterarbeidet i
+    /// <c>ImportJob</c>: en egen cron rett før importen ville vært et veddemål på hvor
+    /// lenge speilingen tar, og en speiling som fortsatt kjører når importen starter
+    /// ville latt importen lese en halvskrevet taksonomi.
+    ///
+    /// AV SOM STANDARD, FOR RIGGENS SKYLD. Paritetskjøringene skal lese den FROSNE
+    /// Raven-kopien, og Artskart 2s egen import SKRIVER til RavenDB — en speiling midt i
+    /// en måling ville flyttet grunnlaget under føttene. Produksjon slår den på.
+    /// </summary>
+    public bool RefreshBeforeImport { get; init; }
 }

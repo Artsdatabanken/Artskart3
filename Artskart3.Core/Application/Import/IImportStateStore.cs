@@ -33,6 +33,26 @@ public interface IImportStateStore
         int nodeId,
         string feilmelding,
         CancellationToken cancellationToken);
+
+    /// <summary>
+    /// Setter <c>UpdateMode = RetryTaxons</c> på nodene som har poster på ett av disse
+    /// taksonene, og gir tilbake nodene som ble markert.
+    ///
+    /// HVORFOR DET TRENGS. En taksonomiendring rører verken cachens hash eller
+    /// prosessmotor-id-en, så hopp-over-uendret ville hoppet over nøyaktig de postene som
+    /// nå har foreldet taksonkobling. <c>RetryTaxons</c> er modusen som leser noden helt
+    /// og tolker alt om — <see cref="ImportModeSelector"/> setter
+    /// <c>StolPåHash: false</c> for den.
+    ///
+    /// EN DEAKTIVERT NODE RØRES IKKE. <c>Disabled</c>, <c>Deleted</c> og
+    /// <c>ErrorDisabled</c> er satt av et menneske eller av feiltelleren, og en
+    /// taksonomiendring skal ikke vekke dem.
+    /// </summary>
+    /// <param name="taxonIds">Taksonene som er endret.</param>
+    /// <param name="cancellationToken">Avbryter markeringen.</param>
+    Task<IReadOnlyList<int>> MarkerForTaksonomiomkjøringAsync(
+        IReadOnlyCollection<int> taxonIds,
+        CancellationToken cancellationToken = default);
 }
 
 /// <summary>

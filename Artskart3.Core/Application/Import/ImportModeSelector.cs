@@ -22,11 +22,20 @@ namespace Artskart3.Core.Application.Import;
 /// mellom «inkrementelt fra i går» og «full import som hoppet over slettede» er ikke
 /// mulig å lese ut av radtallet alene.
 /// </param>
+/// <param name="StolPåHash">
+/// Om uendrede poster kan hoppes over. Tilsvarer at Artskart 2 IKKE kjører
+/// <c>ReprocessNoHash</c> — se <see cref="ImportModeSelector"/>.
+///
+/// USANN FOR REINDEX OG RETRYTAXONS. Begge finnes nettopp for å tolke postene om, og
+/// hashen er uendret når det bare er tolkningen som er ny. Ble den trodd der, ville en
+/// reindeks hoppet over alt og sett ut som en kjøring som gikk fint på to minutter.
+/// </param>
 public sealed record ImportModeDecision(
     bool Kjør,
     DateTime? ChangedAfter,
     bool HoppOverSlettede,
-    string Begrunnelse);
+    string Begrunnelse,
+    bool StolPåHash = true);
 
 /// <summary>
 /// Velger lesemodus for en node. Plan 4.7.2.
@@ -105,14 +114,16 @@ public static class ImportModeSelector
             // nettopp de som skal fjerne rader fra index.
             case ImportUpdateMode.ReIndex:
                 return new ImportModeDecision(true, null, false,
-                    "full reimport: UpdateMode = ReIndex, slettemerkede poster leses");
+                    "full reimport: UpdateMode = ReIndex, slettemerkede poster leses, "
+                    + "uendrede poster tolkes om", StolPåHash: false);
 
             // TAKSONOMIEN SKAL SLÅS OPP PÅ NYTT. Artskart 3 har ingen egen sti for det
             // ennå, så noden leses helt. Det gir riktig resultat og er bare dyrere enn
             // nødvendig.
             case ImportUpdateMode.RetryTaxons:
                 return new ImportModeDecision(true, null, false,
-                    "full lesing: UpdateMode = RetryTaxons (ingen egen taksonomisti enna)");
+                    "full lesing: UpdateMode = RetryTaxons (ingen egen taksonomisti enna), "
+                    + "uendrede poster tolkes om", StolPåHash: false);
         }
 
         var vannmerke = tilstand?.TrackDateOfLastRecordProcessed;

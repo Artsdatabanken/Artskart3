@@ -44,7 +44,8 @@ public class EfImportStateStore : IImportStateStore
                 x.Id,
                 x.UpdateMode,
                 x.TrackDateOfLastRecordProcessed,
-                x.FailCount
+                x.FailCount,
+                x.DateLastProcessedFinished
             })
             .FirstOrDefaultAsync(cancellationToken);
 
@@ -54,7 +55,8 @@ public class EfImportStateStore : IImportStateStore
             rad.Id,
             (ImportUpdateMode)rad.UpdateMode,
             ErAldri(rad.TrackDateOfLastRecordProcessed) ? null : rad.TrackDateOfLastRecordProcessed,
-            rad.FailCount ?? 0);
+            rad.FailCount ?? 0,
+            ErAldri(rad.DateLastProcessedFinished) ? null : rad.DateLastProcessedFinished);
     }
 
     public async Task LagreSuksessAsync(ImportNodeOutcome utfall, CancellationToken cancellationToken)
@@ -125,6 +127,61 @@ public class EfImportStateStore : IImportStateStore
         rad.LastProcessResult = feilmelding.Length > 255 ? feilmelding[..255] : feilmelding;
 
         await _context.SaveChangesAsync(cancellationToken);
+    }
+
+    public async Task<IReadOnlyList<int>> MarkerForTaksonomiomkjøringAsync(
+        IReadOnlyCollection<int> taxonIds,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(taxonIds);
+
+        if (taxonIds.Count == 0) return [];
+
+        var ider = taxonIds.ToArray();
+
+        // Oppslaget går på IX_Observation_TaxonId. NodeId er ikke i indeksen, så det
+        // koster et nøkkeloppslag per treff — greit for en håndfull endrede taksoner,
+        // og settet er tomt de nettene ingenting er endret i Artskart 2.
+        var noder = await _context.Set<Observation>()
+            .AsNoTracking()
+            .Where(x => ider.Contains(x.TaxonId))
+            .Select(x => x.NodeId)
+            .Distinct()
+            .ToListAsync(cancellationToken);
+
+        if (noder.Count == 0) return [];
+
+        var markerte = new List<int>();
+
+        foreach (var nodeId in noder)
+        {
+            var rad = await _context.Set<ImportState>()
+                .FirstOrDefaultAsync(x => x.Id == nodeId, cancellationToken);
+
+            // INGEN RAD BETYR EN NODE SOM ALDRI ER KJØRT. Den leser alt ved
+            // førstegangsimporten uansett, så det er ingenting å markere.
+            if (rad is null) continue;
+
+            var modus = (ImportUpdateMode)rad.UpdateMode;
+
+            if (modus is ImportUpdateMode.Disabled
+                      or ImportUpdateMode.Deleted
+                      or ImportUpdateMode.ErrorDisabled)
+            {
+                continue;
+            }
+
+            // ReIndex er allerede en full omtolkning. Å skrive RetryTaxons over den ville
+            // vært å gjøre en bredere kjøring smalere.
+            if (modus is ImportUpdateMode.ReIndex) continue;
+
+            rad.UpdateMode = (int)ImportUpdateMode.RetryTaxons;
+            markerte.Add(nodeId);
+        }
+
+        await _context.SaveChangesAsync(cancellationToken);
+
+        return markerte;
     }
 
     private async Task<ImportState> HentEllerOpprettAsync(int nodeId, CancellationToken cancellationToken)

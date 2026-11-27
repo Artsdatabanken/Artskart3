@@ -28,6 +28,21 @@ namespace Artskart3.Workers.Taxonomy;
 /// </summary>
 public sealed class TaxonomyRefreshService
 {
+    /// <summary>
+    /// Taksonene denne kjøringen rørte — lagt til eller endret, og de som mistet et navn.
+    ///
+    /// HVA DE BRUKES TIL. En taksonomiendring rører verken cachens hash eller
+    /// prosessmotor-id-en, så hopp-over-uendret ville hoppet over nøyaktig de postene som
+    /// nå har foreldet taksonkobling. Settet gjør det mulig å markere de berørte nodene
+    /// med <c>RetryTaxons</c>, som leser noden helt og tolker alt om.
+    ///
+    /// GROVERE ENN ARTSKART 2, som retter de enkelte postene i
+    /// <c>TaxonomyMaintenanceService.UpdateObservations</c> — TaxonId, hierarkiet,
+    /// artsgruppen og rødlistekategoriene, i bunter på 250. Her tolkes hele noden om i
+    /// stedet. Riktig resultat, dyrere vei.
+    /// </summary>
+    private readonly HashSet<int> _endrede = [];
+
     private readonly ITaxonomySource _kilde;
     private readonly ArtskartDbContext _db;
     private readonly TaxonomyOptions _innstillinger;
@@ -52,6 +67,10 @@ public sealed class TaxonomyRefreshService
     {
         var start = _klokke.GetUtcNow();
 
+        // Tjenesten er scoped, men å nullstille her gjør den trygg å kalle to ganger på
+        // samme instans — ellers ville andre kjøring arvet første kjørings endringer.
+        _endrede.Clear();
+
         _logger.LogInformation("Speiler taksonomien fra {Kilde}", _kilde.Describe());
 
         var ranger = await OppdaterRanger(cancellationToken);
@@ -60,7 +79,7 @@ public sealed class TaxonomyRefreshService
 
         var resultat = new TaxonomyRefreshResult(
             _kilde.Describe(), ranger, grupper, taksoner, navn, populærnavn, egenskaper,
-            _klokke.GetUtcNow() - start);
+            _klokke.GetUtcNow() - start, [.. _endrede]);
 
         _logger.LogInformation(
             "Taksonomien er speilet: {Ranger} ranger, {Grupper} grupper, {Taksoner} taksoner, "
@@ -68,6 +87,9 @@ public sealed class TaxonomyRefreshService
             resultat.Ranks, resultat.Groups, resultat.Taxa, resultat.Names,
             resultat.PopularNames, resultat.Properties,
             Math.Round(resultat.Elapsed.TotalSeconds, 1));
+
+        _logger.LogInformation(
+            "{Antall} taksoner ble lagt til eller endret.", resultat.ChangedTaxonIds.Count);
 
         return resultat;
     }
@@ -224,12 +246,23 @@ public sealed class TaxonomyRefreshService
             if (eksisterende.TryGetValue(dokument.Id, out var rad))
             {
                 TaxonomyMapping.Apply(rad, dokument, nå);
+
+                // ENDRINGSSPORINGEN AVGJØR, IKKE EN SAMMENLIGNING VI SKRIVER SELV.
+                // `Apply` setter alle feltene uansett; bare EF vet om noen av dem
+                // faktisk fikk en ny verdi. Et eget feltoppgjør her ville måttet
+                // vedlikeholdes i takt med `Apply` og stille gått ut av synk.
+                if (_db.Entry(rad).State == EntityState.Modified) _endrede.Add(dokument.Id);
             }
             else
             {
                 var ny = new Taxon { Id = dokument.Id, CreatedAt = nå };
                 TaxonomyMapping.Apply(ny, dokument, nå);
                 _db.Taxons.Add(ny);
+
+                // ET NYTT TAKSON TELLER OGSÅ. Artskart 2 begrunner det selv: «try rematch
+                // for species and subspecies - where only genus or species has been
+                // matched before». En post som bare nådde slekten kan nå nå arten.
+                _endrede.Add(dokument.Id);
             }
         }
 
@@ -269,13 +302,29 @@ public sealed class TaxonomyRefreshService
         {
             if (eksisterende.TryGetValue(navn.ScientificNameId, out var rad))
             {
+                // DET GAMLE TAKSONET MÅ MED, IKKE BARE DET NYE. Flytter et navn seg fra
+                // ett takson til et annet, er det postene som peker på det GAMLE som nå
+                // står med feil `TaxonId` — nettopp Artskart 2s `errorInTaxonid`. Leses
+                // verdien etter `Apply`, er den overskrevet.
+                var forrigeTakson = rad.TaxonId;
+
                 TaxonomyMapping.Apply(rad, navn, takson, nå);
+
+                if (_db.Entry(rad).State == EntityState.Modified)
+                {
+                    _endrede.Add(takson);
+
+                    // Et navn uten takson har ingen poster som peker feil.
+                    if (forrigeTakson is { } forrige) _endrede.Add(forrige);
+                }
             }
             else
             {
                 var ny = new TaxonName { Id = navn.ScientificNameId, CreatedAt = nå };
                 TaxonomyMapping.Apply(ny, navn, takson, nå);
                 _db.TaxonNames.Add(ny);
+
+                _endrede.Add(takson);
             }
         }
 
@@ -335,6 +384,14 @@ public sealed class TaxonomyRefreshService
 /// <param name="PopularNames">Populærnavn skrevet.</param>
 /// <param name="Properties">Taksonegenskaper skrevet.</param>
 /// <param name="Elapsed">Tiden speilingen tok.</param>
+/// <param name="ChangedTaxonIds">
+/// Taksonene som ble lagt til eller endret, pluss de som mistet et navn til et annet
+/// takson.
+///
+/// SKILLER SEG FRA <paramref name="Taxa"/>: den teller alt som ble SPEILET, altså hele
+/// settet hver gang. Dette er bare det som faktisk fikk en ny verdi — tomt på en kjøring
+/// der ingenting er endret i Artskart 2.
+/// </param>
 public sealed record TaxonomyRefreshResult(
     string Source,
     int Ranks,
@@ -343,4 +400,5 @@ public sealed record TaxonomyRefreshResult(
     int Names,
     int PopularNames,
     int Properties,
-    TimeSpan Elapsed);
+    TimeSpan Elapsed,
+    IReadOnlyList<int> ChangedTaxonIds);

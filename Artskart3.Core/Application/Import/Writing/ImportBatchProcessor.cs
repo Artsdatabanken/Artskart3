@@ -30,8 +30,8 @@ namespace Artskart3.Core.Application.Import.Writing;
 /// GJENOPPTAKELSE GÅR GJENNOM <see cref="IImportProgressSink"/>, som kalles etter hver
 /// publiserte runde. Sammen med <c>CacheReadOptions.StartAfterCacheRowId</c> gjør det en
 /// avbrutt node til en node som fortsetter. <see cref="IImportOutcomeSink"/> tar imot de
-/// avviste og slettede postene. <c>ImportState</c> og feilhåndteringen hører fortsatt
-/// til fase 9.
+/// avviste og slettede postene, og <c>DatabaseUtfallssamler</c> skriver dem til basen.
+/// <c>ImportState</c> skrives av <c>ImportService</c> etter hver fullførte node.
 /// </summary>
 public class ImportBatchProcessor
 {
@@ -51,6 +51,15 @@ public class ImportBatchProcessor
     /// </summary>
     private readonly Func<bool>? _stoppForespurt;
 
+    /// <summary>
+    /// Oppslaget hopp-over-uendret bruker, eller <c>null</c> for å tolke alt om.
+    ///
+    /// NULL ER BRYTEREN, satt av <c>ImportService</c> etter
+    /// <c>ImportModeDecision.StolPåHash</c>. Det tilsvarer Artskart 2s
+    /// <c>ReprocessNoHash</c>, som sender et tomt oppslag inn i samme sjekk.
+    /// </summary>
+    private readonly IProcessedRecordIndex? _uendretIndeks;
+
     public ImportBatchProcessor(
         ICacheRecordReader leser,
         IObservationWriter skriver,
@@ -59,7 +68,8 @@ public class ImportBatchProcessor
         IImportOutcomeSink? utfall = null,
         IImportProgressSink? framdrift = null,
         LocationIdCache? lokalitetsbuffer = null,
-        Func<bool>? stoppForespurt = null)
+        Func<bool>? stoppForespurt = null,
+        IProcessedRecordIndex? uendretIndeks = null)
     {
         _leser = leser;
         _skriver = skriver;
@@ -69,6 +79,35 @@ public class ImportBatchProcessor
         _framdrift = framdrift;
         _lokalitetsbuffer = lokalitetsbuffer ?? new LocationIdCache();
         _stoppForespurt = stoppForespurt;
+        _uendretIndeks = uendretIndeks;
+    }
+
+    /// <summary>
+    /// Tilstanden index har for postene i porsjonen, eller <c>null</c> når ingenting skal
+    /// hoppes over.
+    ///
+    /// SLETTEMERKEDE POSTER SPØRRES DET IKKE PÅ. De skal fjernes uansett hva index har, og
+    /// de er 98 % av postene på de store nodene — å ta dem med ville gjort oppslaget
+    /// femti ganger større til ingen nytte.
+    /// </summary>
+    private async Task<IProcessedRecordLookup?> HentUendretAsync(
+        ImportNodeRequest request,
+        List<CacheReadItem> poster,
+        CancellationToken cancellationToken)
+    {
+        if (_uendretIndeks is null) return null;
+
+        var ider = poster
+            .Where(x => !x.IsMalformed && x.Record is { IsDeleted: false })
+            .Select(x => x.Record!.OccurrenceID)
+            .Where(x => !string.IsNullOrEmpty(x))
+            .Select(x => x!)
+            .Distinct(StringComparer.Ordinal)
+            .ToArray();
+
+        if (ider.Length == 0) return null;
+
+        return await _uendretIndeks.HentAsync(request.Settings.NodeId, ider, cancellationToken);
     }
 
     public async Task<ImportNodeResult> RunAsync(
@@ -92,10 +131,51 @@ public class ImportBatchProcessor
             request.Read.ChangedAfter is null ? " (full)" : $" (endret etter {request.Read.ChangedAfter:O})",
             request.BatchSize);
 
+        // PORSJONENE FINNES FOR HOPP-OVER-UENDRET, og de er grunnen til at løkka ikke
+        // behandler postene rett fra leseren.
+        //
+        // Sjekken trenger å vite hva index alt har for posten, og det kan ikke slås opp
+        // per post: node 1010 har 38,8 millioner. Artskart 2 leser en SIDE om gangen og
+        // henter tilstanden for hele siden i én spørring (RecordsProcessor.cs:79). Her
+        // strømmer leseren, så porsjonen gjenskaper den siden — stor nok til at
+        // spørringen er verdt det, liten nok til at minnet er avgrenset.
+        var porsjon = new List<CacheReadItem>(request.BatchSize);
+
         await foreach (var post in _leser.ReadNodeAsync(nodeId, request.Read, cancellationToken))
         {
             cancellationToken.ThrowIfCancellationRequested();
 
+            porsjon.Add(post);
+
+            if (porsjon.Count < request.BatchSize) continue;
+
+            if (await BehandlePorsjon(porsjon)) break;
+
+            porsjon.Clear();
+        }
+
+        // Halen av porsjonen — men IKKE om vi stoppet. Ble løkka brutt på stopp, står
+        // porsjonen uryddet, og uten denne vakten ville halen behandlet de samme postene
+        // en gang til: dobbelt telt, og de uferdige postene i porsjonen skrevet etter at
+        // vannmerket sa at runden var ferdig.
+        if (!stoppet && porsjon.Count > 0) await BehandlePorsjon(porsjon);
+
+        async Task<bool> BehandlePorsjon(List<CacheReadItem> poster)
+        {
+            var oppslag = await HentUendretAsync(request, poster, cancellationToken);
+
+            foreach (var post in poster)
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+
+                if (await Behandle(post, oppslag)) return true;
+            }
+
+            return false;
+        }
+
+        async Task<bool> Behandle(CacheReadItem post, IProcessedRecordLookup? oppslag)
+        {
             telling.Lest++;
 
             if (post.IsMalformed)
@@ -103,7 +183,7 @@ public class ImportBatchProcessor
                 telling.Ødelagte++;
                 _utfall?.RecordMalformed(post);
 
-                continue;
+                return false;
             }
 
             var record = post.Record!;
@@ -111,7 +191,7 @@ public class ImportBatchProcessor
             // Overstyringene settes her, før kjeden — samme sted som i Artskart 2.
             request.Overrides.ApplyTo(record);
 
-            var utfall = kjede.Process(record, request.Settings);
+            var utfall = kjede.Process(record, request.Settings, oppslag);
 
             switch (utfall.Status)
             {
@@ -140,6 +220,15 @@ public class ImportBatchProcessor
                     telling.SlettedeUtenIdentitet++;
                     break;
 
+                // POSTEN STÅR ALT RIKTIG I INDEX. Den telles, men skrives ikke — og
+                // vannmerket merkes likevel, for posten ER behandlet. Uten `Merk` ville
+                // en node der alt er uendret stått stille på vannmerket og lest det
+                // samme spennet hver natt.
+                case ImportRecordStatus.Unchanged:
+                    telling.Uendrede++;
+                    telling.Merk(post, record);
+                    break;
+
                 default:
                     throw new InvalidOperationException($"Ukjent utfall {utfall.Status}.");
             }
@@ -160,9 +249,11 @@ public class ImportBatchProcessor
                         + "{Lest} poster lest så langt.",
                         nodeId, telling.Runder, telling.Lest);
 
-                    break;
+                    return true;
                 }
             }
+
+            return false;
         }
 
         // Halen. En node med færre poster enn bunten har bare denne.
@@ -189,6 +280,7 @@ public class ImportBatchProcessor
             telling.Slettede,
             telling.SlettedeUtenIdentitet,
             telling.Ødelagte,
+            telling.Uendrede,
             telling.Runder,
             telling.Lokaliteter,
             klokke.Elapsed,
@@ -328,6 +420,8 @@ public class ImportBatchProcessor
         public int SlettedeUtenIdentitet { get; set; }
 
         public int Ødelagte { get; set; }
+
+        public int Uendrede { get; set; }
 
         public int Runder { get; set; }
 

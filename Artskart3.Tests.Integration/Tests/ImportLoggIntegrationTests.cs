@@ -38,6 +38,7 @@ public sealed class ImportLoggIntegrationTests
             Deleted: slettet,
             DeletedWithoutIdentity: 0,
             Malformed: 0,
+            Unchanged: 0,
             Rounds: 1,
             Locations: 0,
             Elapsed: TimeSpan.FromMinutes(1));
@@ -122,6 +123,10 @@ public sealed class ImportLoggIntegrationTests
             start, start.AddMinutes(1), [43], [Node(43, 1, 1, 0, 0)], []));
 
         rad.ModeCommand.Should().Be(1);
+
+        // ImportServiceProcessMode.Normal. Riggens rader staar paa 2, ReprocessNoHash,
+        // men det er en maalemodus og ikke driftsmodusen var.
+        rad.ModeProcessMode.Should().Be(0);
         rad.ModePartitionYear.Should().Be(2008);
         rad.ModeSensitiveRecords.Should().BeFalse();
         rad.ModeFilePath.Should().BeNull();

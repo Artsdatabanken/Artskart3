@@ -27,8 +27,13 @@ namespace Artskart3.Core.Application.Import;
 /// <param name="FailCount">
 /// Antall feil på rad. Hver femte deaktiverer kilden, se <see cref="ImportStateRules"/>.
 /// </param>
+/// <param name="DateLastProcessedFinished">
+/// Da noden sist ble fullført, eller <c>null</c> om den aldri er det. Hopp-over-uendret
+/// måler annotasjonenes alder mot denne.
+/// </param>
 public sealed record ImportNodeState(
     int NodeId,
     ImportUpdateMode UpdateMode,
     DateTime? TrackDateOfLastRecordProcessed,
-    int FailCount);
+    int FailCount,
+    DateTime? DateLastProcessedFinished = null);

@@ -35,12 +35,23 @@ public sealed class EfImportLogStore(
     private const int Partisjonsår = 2008;
 
     /// <summary>
-    /// Verdien Artskart 2s nyeste kjøringer bruker. Enumen ligger i Artskart 2 og er ikke
-    /// kjent her; av de 615 radene har 117 modus 2 og 498 modus 0, og modus 0 slutter
-    /// 9. november mens 2 fortsetter. Begge er brukt for enkeltnodekjøringer, så verdien
-    /// skiller ikke full kjøring fra én node.
+    /// <c>ImportServiceProcessMode.Normal</c> — 0 i Artskart 2s enum
+    /// (<c>Enums/ImportServiceCommand.cs</c>): Normal, Reprocess, ReprocessNoHash,
+    /// ReprocessOccurenceId, ReprocessOccurenceIdNoHash, Recover, RetryRejects,
+    /// UpdateStatistics, Unrecognized.
+    ///
+    /// DEN NATTLIGE KJØRINGEN ER «NORMAL». Gullbasen har 117 rader med modus 2,
+    /// <c>ReprocessNoHash</c> — men det er paritetsriggen som kjørte dem, og den slo
+    /// hash-sjekken av med vilje for at hver måling skulle tolke alt om. Å arve 2 hit
+    /// ville sagt at driftskjøringen vår aldri stoler på hashen, og det er ikke sant:
+    /// <see cref="Core.Application.Import.ImportModeSelector"/> slår den av bare for
+    /// ReIndex og RetryTaxons.
+    ///
+    /// Modusen logges per kjøring, og kjøringen tar flere noder med ulik modus, så
+    /// kolonnen kan ikke si noe presist om den enkelte noden. Begrunnelsen per node
+    /// ligger i <c>ImportModeDecision.Begrunnelse</c> og går til loggen.
     /// </summary>
-    private const int Prosessmodus = 2;
+    private const int Prosessmodus = 0;
 
     /// <summary>Artskart 2 skriver 3 for en node som feilet, i alle 68 radene som har feltet.</summary>
     private const int FeiletImportResultat = 3;

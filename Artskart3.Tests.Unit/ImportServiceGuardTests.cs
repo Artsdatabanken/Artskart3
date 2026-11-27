@@ -106,6 +106,7 @@ public class ImportServiceGuardTests
             // etter en fullført node, og uten en attrapp ville hver test kastet.
             Mock.Of<IImportStateStore>(),
             Mock.Of<IImportLogStore>(),
+            Mock.Of<IProcessedRecordIndex>(),
             innstillinger,
             TimeProvider.System,
             NullLogger<ImportService>.Instance,

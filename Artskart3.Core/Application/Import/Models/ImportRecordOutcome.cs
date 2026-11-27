@@ -23,7 +23,15 @@ public enum ImportRecordStatus
     /// Posten er slettet i cachen, men identiteten kunne ikke bestemmes. Da finnes det
     /// ingenting å slette, og Artskart 2 hopper stille over den.
     /// </summary>
-    DeletedWithoutIdentity
+    DeletedWithoutIdentity,
+
+    /// <summary>
+    /// Posten står alt i index med samme hash, skrevet av samme tolkningsversjon, og
+    /// ingen annotasjon har endret seg siden noden sist ble fullført. Den skrives ikke
+    /// om. Speiler Artskart 2s <c>NonChangedObservations</c>
+    /// (<c>RecordsProcessor.cs:183</c>).
+    /// </summary>
+    Unchanged
 }
 
 /// <summary>

@@ -42,6 +42,7 @@ public class ImportService
     private readonly IArtsKartDbContext _context;
     private readonly IImportStateStore _tilstand;
     private readonly IImportLogStore _kjøringslogg;
+    private readonly IProcessedRecordIndex _uendretIndeks;
     private readonly ImportOptions _innstillinger;
     private readonly TimeProvider _klokke;
     private readonly ILogger<ImportService> _logger;
@@ -70,6 +71,7 @@ public class ImportService
         IArtsKartDbContext context,
         IImportStateStore tilstand,
         IImportLogStore kjøringslogg,
+        IProcessedRecordIndex uendretIndeks,
         ImportOptions innstillinger,
         TimeProvider klokke,
         ILogger<ImportService> logger,
@@ -78,6 +80,7 @@ public class ImportService
     {
         _tilstand = tilstand;
         _kjøringslogg = kjøringslogg;
+        _uendretIndeks = uendretIndeks;
         _cacheRecordReader = cacheRecordReader;
         _dataSources = dataSources;
         _kjedefabrikk = kjedefabrikk;
@@ -297,6 +300,27 @@ public class ImportService
             ? await HentVannmerkeAsync(nodeId, cancellationToken)
             : 0;
 
+        // HOPP OVER UENDREDE POSTER, men ikke i alle modi.
+        //
+        // Oppslaget sendes bare inn når modusen tåler det — ReIndex og RetryTaxons finnes
+        // nettopp for å tolke postene om, og der er hashen uendret selv om resultatet
+        // skal bli nytt. Det tilsvarer Artskart 2s ReprocessNoHash.
+        //
+        // «Aldri fullført» slår det også av: uten DateLastProcessedFinished kan ikke
+        // annotasjonenes alder måles, og da er det tredje leddet i sjekken blindt.
+        var tilstand = await _tilstand.HentAsync(nodeId, cancellationToken);
+        var sistFullført = tilstand?.DateLastProcessedFinished;
+
+        var hoppOverUendrede = valg.StolPåHash && sistFullført is not null;
+
+        if (!hoppOverUendrede)
+        {
+            _logger.LogInformation(
+                "Node {Node}: uendrede poster tolkes om ({Grunn}).",
+                nodeId,
+                valg.StolPåHash ? "noden er aldri fullført" : "modusen ber om full omtolkning");
+        }
+
         var prosessor = new ImportBatchProcessor(
             _cacheRecordReader,
             _skriver,
@@ -309,7 +333,8 @@ public class ImportService
             _lokalitetsbuffer,
             // Uten vannmerke ville en stopp bare kastet bort arbeidet som var gjort, så
             // de to henger sammen: stoppen er trygg nettopp fordi merket står.
-            stoppForespurt: kanGjenopptas ? LagStoppsjekk() : null);
+            stoppForespurt: kanGjenopptas ? LagStoppsjekk() : null,
+            uendretIndeks: hoppOverUendrede ? _uendretIndeks : null);
 
         var forespørsel = new ImportNodeRequest
         {
@@ -319,7 +344,8 @@ public class ImportService
                 ProcessEngineId = motorId,
                 ProcessedAt = nå,
                 ImportedAt = nå,
-                IsDatasetSensitive = konfig.IsSensitive
+                IsDatasetSensitive = konfig.IsSensitive,
+                LastFinished = sistFullført
             },
             Read = new CacheReadOptions
             {

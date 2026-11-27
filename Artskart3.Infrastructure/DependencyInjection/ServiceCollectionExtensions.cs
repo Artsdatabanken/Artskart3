@@ -239,6 +239,7 @@ public static class ServiceCollectionExtensions
         // den skal være den som gjelder nå — ikke den som gjaldt da prosessen startet.
         services.AddScoped<IImportStateStore, EfImportStateStore>();
         services.AddScoped<IImportLogStore, EfImportLogStore>();
+        services.AddScoped<IProcessedRecordIndex, EfProcessedRecordIndex>();
 
         // Opprettelsen av manglende organisasjoner skriver, og er derfor scoped.
         // Registreringen gjør den tilgjengelig; om den faktisk brukes avgjøres der
