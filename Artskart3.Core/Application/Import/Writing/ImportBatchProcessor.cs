@@ -129,6 +129,11 @@ public class ImportBatchProcessor
                 case ImportRecordStatus.Deleted:
                     telling.Slettede++;
                     _utfall?.RecordDeleted(post, utfall.Observation.ProxyId!);
+
+                    // IDENTITETEN BLIR MED I BUNTEN, slik at raden faktisk fjernes fra
+                    // index i rundens transaksjon. For dette ble den bare talt opp, og
+                    // en post som var fjernet i kilden ble staaende i index for alltid.
+                    bunt.AddDeleted(utfall.Observation.ProxyId!);
                     break;
 
                 case ImportRecordStatus.DeletedWithoutIdentity:
@@ -139,7 +144,7 @@ public class ImportBatchProcessor
                     throw new InvalidOperationException($"Ukjent utfall {utfall.Status}.");
             }
 
-            if (bunt.Count >= request.BatchSize)
+            if (bunt.TotalCount >= request.BatchSize)
             {
                 await Publiser(nodeId, bunt, telling, cancellationToken);
 
@@ -220,7 +225,8 @@ public class ImportBatchProcessor
         Telling telling,
         CancellationToken cancellationToken)
     {
-        if (bunt.Count == 0) return;
+        // TotalCount, ikke Count: en runde med bare slettinger er ikke tom.
+        if (bunt.TotalCount == 0) return;
 
         PublishResult resultat;
 
@@ -267,6 +273,10 @@ public class ImportBatchProcessor
             telling.Importerte -= fjernet;
             telling.Avviste += fjernet;
 
+            // Her er Count riktig: kollisjonsryddingen fjerner OBSERVASJONER, og er
+            // det ingen igjen, er det ingenting aa skrive paa nytt. Eventuelle
+            // slettinger ble publisert av forsoket som feilet, eller rulles tilbake
+            // med det.
             if (bunt.Count == 0)
             {
                 bunt.Clear();

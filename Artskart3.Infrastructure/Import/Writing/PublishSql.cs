@@ -68,6 +68,7 @@ public static class PublishSql
     private static List<PublishStep> Bygg() =>
     [
         new("Kontroll", Kontroll),
+        new("Slettet", Slettet),
         new("Location", Location),
         new("LocationAreas", LocationAreas),
         new("Observation", Observation),
@@ -401,6 +402,68 @@ public static class PublishSql
     /// SLETTINGEN ER PÅ ALLE OBSERVASJONENE I RUNDEN, ikke bare på de som har rader i
     /// staging — en post som har mistet den siste taggen sin skal også miste raden.
     /// </summary>
+    /// <summary>
+    /// Fjerner radene for identitetene i <c>#stg_Slettet</c> — postene som er
+    /// slettemerket i cachen.
+    ///
+    /// REKKEFØLGEN ER FREMMEDNØKLENE, ikke en preferanse. Fem av barnetabellene har
+    /// <c>ON DELETE CASCADE</c> og forsvinner av seg selv: <c>ObservationBehaviors</c>,
+    /// <c>ObservationError</c>, <c>ObservationProject</c>, <c>ObservationTags</c> og
+    /// <c>ObservationTaxons</c>. De fem her har det ikke, og må bort først.
+    ///
+    /// <c>ObservationLink</c> MÅ RYDDES I BEGGE RETNINGER. Tabellen har to
+    /// fremmednøkler mot <c>Observation</c> — <c>ObservationId</c> og
+    /// <c>LinkedObservationId</c> — så lenker en annen post til den vi sletter, blokkerer
+    /// nøkkelen slettingen. Det er den ene som er lett å gå glipp av.
+    ///
+    /// <c>ObservationEntityIndex</c> og <c>ObservationTaxonHierarchy</c> har ingen
+    /// fremmednøkkel i det hele tatt, bare en <c>ObservationId</c>-kolonne. Da sier
+    /// databasen ingenting om de blir stående, og en foreldet indeksrad gir et treff i
+    /// søket på en observasjon som ikke finnes.
+    ///
+    /// STEGET KOMMER FØR INNSETTINGENE. Cachen kan ha både en slettemerket og en levende
+    /// rad med samme identitet — da er den levende dagens tilstand, og en innsetting
+    /// etterpå skal vinne. Motsatt rekkefølge ville slettet en post som nettopp ble
+    /// skrevet.
+    /// </summary>
+    private static string Slettet =>
+        """
+        DELETE l
+        FROM dbo.ObservationLink l
+        INNER JOIN dbo.Observation o
+            ON o.Id = l.ObservationId OR o.Id = l.LinkedObservationId
+        INNER JOIN #stg_Slettet s ON s.ProxyId = o.ProxyId;
+
+        DELETE d
+        FROM dbo.SensitiveObservationData d
+        INNER JOIN dbo.Observation o ON o.Id = d.ObservationId
+        INNER JOIN #stg_Slettet s ON s.ProxyId = o.ProxyId;
+
+        DELETE m
+        FROM dbo.MediaFile m
+        INNER JOIN dbo.Observation o ON o.Id = m.Observation_Id
+        INNER JOIN #stg_Slettet s ON s.ProxyId = o.ProxyId;
+
+        DELETE i
+        FROM dbo.ObservationEntityIndex i
+        INNER JOIN dbo.Observation o ON o.Id = i.ObservationId
+        INNER JOIN #stg_Slettet s ON s.ProxyId = o.ProxyId;
+
+        DELETE h
+        FROM dbo.ObservationTaxonHierarchy h
+        INNER JOIN dbo.Observation o ON o.Id = h.ObservationId
+        INNER JOIN #stg_Slettet s ON s.ProxyId = o.ProxyId;
+
+        DELETE d
+        FROM dbo.ObservationDetails d
+        INNER JOIN dbo.Observation o ON o.Id = d.Id
+        INNER JOIN #stg_Slettet s ON s.ProxyId = o.ProxyId;
+
+        DELETE o
+        FROM dbo.Observation o
+        INNER JOIN #stg_Slettet s ON s.ProxyId = o.ProxyId;
+        """;
+
     private static string Koblingstabell(string tabell, string verdikolonne) =>
         $"""
          DELETE c

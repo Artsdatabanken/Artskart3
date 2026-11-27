@@ -271,6 +271,22 @@ public static class ImportStagingSchema
         ("GeometryWkb", "varbinary(max)", x => TilWkb(x.Data.Geometry)));
 
     /// <summary>
+    /// Identitetene runden skal slette fra index, fordi de er slettemerket i cachen.
+    ///
+    /// EGEN STAGING-TABELL OG IKKE AD-HOC SQL, av samme grunn som alt annet her:
+    /// slettingen skal skje inne i rundens transaksjon. Går publiseringen galt, er
+    /// ingenting slettet — og lykkes den, er radene borte sammen med innsettingene.
+    ///
+    /// MÅLTABELLEN HETER «Slettet» og finnes ikke i basen. Navnet styrer bare hva
+    /// staging-tabellen kalles (<c>#stg_Slettet</c>); setningen i
+    /// <see cref="PublishSql"/> rører sju tabeller, og eier rekkefølgen selv.
+    /// </summary>
+    public static StagingTable<string> Slettet { get; } = new(
+        "Slettet",
+        batch => batch.Deleted,
+        ("ProxyId", "nvarchar(255)", x => x));
+
+    /// <summary>
     /// Tabellene i publiseringsrekkefølge: lokaliteter først fordi observasjonene peker
     /// på dem, så observasjonene, så barna deres.
     ///
@@ -290,7 +306,8 @@ public static class ImportStagingSchema
         MediaFile,
         ObservationError,
         ObservationLink,
-        SensitiveObservationData
+        SensitiveObservationData,
+        Slettet
     ];
 
     /// <summary>

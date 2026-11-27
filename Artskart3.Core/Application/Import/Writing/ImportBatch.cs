@@ -35,8 +35,29 @@ public class ImportBatch
     /// </summary>
     public IReadOnlyCollection<ImportedLocation> Locations => _locations.Values;
 
+    /// <summary>
+    /// Identitetene som er slettet i cachen og skal fjernes fra index.
+    ///
+    /// EN MENGDE OG IKKE EN LISTE: cachen kan ha flere slettemerkede rader for samme
+    /// identitet, og den samme <c>DELETE</c> skal ikke stå to ganger i staging.
+    /// </summary>
+    private readonly HashSet<string> _deleted = new(StringComparer.Ordinal);
+
+    /// <summary>Identitetene runden skal slette.</summary>
+    public IReadOnlyCollection<string> Deleted => _deleted;
+
     /// <summary>Antall observasjoner i bunten.</summary>
     public int Count => _observations.Count;
+
+    /// <summary>
+    /// Hvor mye runden bærer i alt — observasjoner pluss slettinger.
+    ///
+    /// SLETTINGER MÅ TELLE MED, både for buntgrensen og for om runden skal publiseres.
+    /// Node 231 har 2 052 523 slettemerkede poster mot 39 489 levende: uten dem i
+    /// tellingen ville hele slettemengden samlet seg i minnet til noden var ferdig, og
+    /// en runde med bare slettinger ville blitt hoppet over som «tom».
+    /// </summary>
+    public int TotalCount => _observations.Count + _deleted.Count;
 
     /// <summary>
     /// Legger posten i bunten.
@@ -206,9 +227,19 @@ public class ImportBatch
 
         return fjernet;
     }
+    /// <summary>
+    /// Merker en identitet for sletting. Posten er slettet i cachen, og raden skal ut
+    /// av index.
+    /// </summary>
+    public void AddDeleted(string proxyId)
+    {
+        if (!string.IsNullOrEmpty(proxyId)) _deleted.Add(proxyId);
+    }
+
     public void Clear()
     {
         _observations.Clear();
         _locations.Clear();
+        _deleted.Clear();
     }
 }

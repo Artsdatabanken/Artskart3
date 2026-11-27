@@ -88,10 +88,64 @@ public class PublishSqlTests
     [Fact]
     public void Hvert_steg_navngir_tabellen_sin()
     {
-        foreach (var tabell in ImportStagingSchema.All)
+        // «Slettet» er unntaket, og det er med vilje: det finnes ingen dbo.Slettet.
+        // Staging-tabellen bærer identitetene runden skal fjerne, og steget rører sju
+        // andre tabeller. Se Slettesteget_rydder_barna_for_observasjonen.
+        foreach (var tabell in ImportStagingSchema.All.Where(x => x.TargetTable != "Slettet"))
         {
             Steg(tabell.TargetTable).Should().Contain("dbo." + tabell.TargetTable);
         }
+    }
+
+    /// <summary>
+    /// SLETTEREKKEFØLGEN ER FREMMEDNØKLENE. Fem barnetabeller har
+    /// <c>ON DELETE CASCADE</c>; disse fem har det ikke, og må bort før observasjonen.
+    /// Står én igjen, feiler slettingen på en referansebegrensning — og en import som
+    /// ikke klarer å slette etterlater poster kilden har fjernet.
+    /// </summary>
+    [Fact]
+    public void Slettesteget_rydder_barna_for_observasjonen()
+    {
+        var sql = Steg("Slettet");
+
+        var observasjonen = sql.LastIndexOf("FROM dbo.Observation o\n", StringComparison.Ordinal);
+
+        foreach (var barn in new[]
+                 {
+                     "dbo.ObservationLink", "dbo.SensitiveObservationData", "dbo.MediaFile",
+                     "dbo.ObservationEntityIndex", "dbo.ObservationTaxonHierarchy",
+                     "dbo.ObservationDetails"
+                 })
+        {
+            sql.IndexOf(barn, StringComparison.Ordinal).Should().BeInRange(0, observasjonen,
+                $"{barn} maa slettes for observasjonen");
+        }
+    }
+
+    /// <summary>
+    /// <c>ObservationLink</c> har TO fremmednøkler mot <c>Observation</c>, og den ene er
+    /// lett å glemme: lenker en annen post TIL den vi sletter, blokkerer
+    /// <c>LinkedObservationId</c> slettingen.
+    /// </summary>
+    [Fact]
+    public void Slettesteget_rydder_lenker_i_begge_retninger()
+    {
+        Steg("Slettet").Should()
+            .Contain("l.ObservationId").And
+            .Contain("l.LinkedObservationId");
+    }
+
+    /// <summary>
+    /// Slettingen må komme FØR innsettingene: cachen kan ha både en slettemerket og en
+    /// levende rad med samme identitet, og da er den levende dagens tilstand.
+    /// </summary>
+    [Fact]
+    public void Slettesteget_kommer_for_innsettingene()
+    {
+        var rekkefølge = PublishSql.Steps.Select(x => x.Name).ToList();
+
+        rekkefølge.IndexOf("Slettet").Should().BeLessThan(rekkefølge.IndexOf("Observation"));
+        rekkefølge.IndexOf("Slettet").Should().BeLessThan(rekkefølge.IndexOf("Location"));
     }
 
     // --- Oversettelsene ----------------------------------------------------

@@ -33,10 +33,22 @@ public class ImportStagingSchemaTests
     private static ImportedLocation Lokalitet(string lookupId = "40_600000_6600000_100") =>
         new() { LookupId = lookupId, NodeId = 40, East = 600000, North = 6600000 };
 
+    /// <summary>
+    /// Navnene og ikke bare antallet: et tall sier ikke hvilken tabell som forsvant.
+    ///
+    /// «Slettet» ER IKKE EN TABELL I BASEN. Den bærer identitetene runden skal fjerne
+    /// fra index, og publiseringssteget med samme navn rører sju ekte tabeller.
+    /// </summary>
     [Fact]
-    public void Dekker_tolv_tabeller()
+    public void Dekker_tabellene_importen_skriver()
     {
-        ImportStagingSchema.All.Should().HaveCount(12);
+        ImportStagingSchema.All.Select(x => x.TargetTable).Should().BeEquivalentTo(
+        [
+            "Location", "LocationAreas", "Observation", "ObservationDetails",
+            "ObservationTags", "ObservationTaxons", "ObservationBehaviors",
+            "ObservationProject", "MediaFile", "ObservationError", "ObservationLink",
+            "SensitiveObservationData", "Slettet"
+        ]);
     }
 
     /// <summary>
