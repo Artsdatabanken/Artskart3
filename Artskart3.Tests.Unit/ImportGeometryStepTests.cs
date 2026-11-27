@@ -366,13 +366,21 @@ public class ImportGeometryStepTests
     }
 
     /// <summary>
-    /// «0» FRA KILDEN BETYR 0, IKKE UKJENT. Hjelpemetoden godtar bare tall over null —
-    /// som i Artskart 2 — men Artskart 2 ender likevel med 0 i kolonnen: 1 519 poster
-    /// på node 68 har presisjon 0, alle med «0» i kilden. Merknaden om at verdien ikke
-    /// var brukbar legges igjen likevel.
+    /// «0» FRA KILDEN FALLER GJENNOM, som enhver annen ubrukelig verdi: presisjonen er
+    /// ukjent, og kommunens utstrekning gjelder. Merknaden om at verdien ikke var
+    /// brukbar legges igjen.
+    ///
+    /// TESTEN FESTET DET MOTSATTE, og premisset holdt ikke. Den hevdet at «Artskart 2
+    /// ender likevel med 0 i kolonnen: 1 519 poster på node 68 har presisjon 0». Målt
+    /// 26. november 2026 har Artskart 2 <c>0</c> poster med presisjon 0 på node 68, og
+    /// 203 med <c>NULL</c>; Artskart 3 hadde 1 805 med 0 og ingen med NULL. Over hele
+    /// gullsettet: 15 627 nuller i Artskart 2 mot 183 585 i Artskart 3.
+    ///
+    /// 0 meter presisjon betyr dessuten «perfekt nøyaktig», som er det motsatte av
+    /// «ukjent». ForskjellerAK2OgAK3.md kap. 7k.
     /// </summary>
     [Fact]
-    public void Null_fra_kilden_blir_null_og_ikke_kommunens_utstrekning()
+    public void Null_fra_kilden_gir_kommunens_utstrekning_og_en_merknad()
     {
         var record = new CacheRecord
         {
@@ -384,8 +392,31 @@ public class ImportGeometryStepTests
 
         Kjør(record);
 
-        _observasjon.CoordinatePrecisionInMeters.Should().Be(0);
+        _observasjon.CoordinatePrecisionInMeters.Should().BeInRange(15000, 25000,
+            "0 er ikke brukbart, saa opphavet til koordinaten avgjor");
         _context.RecordIssues.Should().Contain(x => x.Remark == ImportIssueRemark.NoValidInteger);
+    }
+
+    /// <summary>
+    /// Og uten noe opphav å falle tilbake på ender presisjonen <c>NULL</c>, ikke 0.
+    /// Det er tilfellet de 182 081 radene i kap. 7k gjelder.
+    /// </summary>
+    [Fact]
+    public void Null_fra_kilden_uten_opphav_gir_ingen_presisjon()
+    {
+        var record = new CacheRecord
+        {
+            NodeDatabaseID = 43,
+            Latitude = 59.91,
+            Longitude = 10.75,
+            Country = "Norway",
+            CoordinateUncertaintyInMeters = "0"
+        };
+
+        Kjør(record);
+
+        _observasjon.CoordinatePrecisionInMeters.Should().BeNull(
+            "ukjent presisjon skal staa som NULL, ikke som 0 meter");
     }
 
     /// <summary>

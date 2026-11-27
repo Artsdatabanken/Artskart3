@@ -248,17 +248,27 @@ public class ImportGeometryStep : IImportStep
         var fraKilden = ImportValueHelper.ExtractIntegerIfPossible(
             record.CoordinateUncertaintyInMeters, "CoordinateUncertaintyInMeters", context.RecordIssues);
 
-        // EN KILDE SOM OPPGIR «0» MENER 0, IKKE «UKJENT». Hjelpemetoden godtar bare tall
-        // over null — som i Artskart 2 — og legger igjen en merknad om at verdien ikke
-        // var brukbar. Men Artskart 2 ender likevel med 0 i kolonnen: målt på node 68
-        // har 1 519 poster presisjon 0, alle med «0» i kilden. Nullen leses derfor ut
-        // her, etter at merknaden er lagt igjen, slik at begge deler blir som før.
+        // EN KILDE SOM OPPGIR «0» FALLER GJENNOM, slik den gjør i Artskart 2.
+        // Hjelpemetoden godtar bare tall over null og legger igjen en merknad om at
+        // verdien ikke var brukbar; verdien hentes IKKE ut igjen etterpå. Da går
+        // presisjonen videre til MGRS-ruta, kommunens utstrekning eller omrisset, og
+        // ender `null` om ingen av dem gjelder.
         //
-        // Rekkefølgen er viktig: 0 fra kilden slår utstrekningen til kommunen. De 83
-        // postene i samme node som får kommunens utstrekning, er de som ikke oppgir
-        // noen usikkerhet i det hele tatt.
-        if (fraKilden is null && ErEksaktNull(record.CoordinateUncertaintyInMeters)) fraKilden = 0;
-
+        // HER STO DET MOTSATTE, med en måling som ikke holdt. Kommentaren hevdet at
+        // «Artskart 2 ender likevel med 0 i kolonnen: målt på node 68 har 1 519 poster
+        // presisjon 0, alle med 0 i kilden», og satte derfor `fraKilden = 0`. Målt
+        // 26. november 2026 over hele gullsettet:
+        //
+        //     node 68        A2:     0 med presisjon 0, 203 med NULL
+        //                    A3: 1 805 med presisjon 0,   0 med NULL
+        //     hele settet    A2:  15 627 med presisjon 0
+        //                    A3: 183 585 med presisjon 0
+        //
+        // Artskart 2 har altså INGEN nuller på node 68. Den opprinnelige målingen leste
+        // Artskart 3s eget resultat og tilskrev det Artskart 2.
+        //
+        // OG 0 ER EN VILLEDENDE LAGRET VERDI: 0 meter presisjon betyr «perfekt
+        // nøyaktig», som er det motsatte av «ukjent». ForskjellerAK2OgAK3.md kap. 7k.
         observation.CoordinatePrecisionInMeters =
             fraKilden ?? presisjonFraMgrs ?? presisjonFraSentroide ?? presisjonFraOmriss;
 
@@ -548,15 +558,6 @@ public class ImportGeometryStep : IImportStep
         + $"Lon: {Tall(record.Longitude)} _ Lat: {Tall(record.Latitude)} _ "
         + $"UtmZone: {record.UTMsone} _ UtmNorth: {record.UTMnord} _ UtmEast: {record.UTMost} _ "
         + $"MGRS: {record.MGRSNotation}";
-
-    /// <summary>
-    /// Om kilden oppgir eksakt null som usikkerhet. Da er presisjonen 0 og ikke
-    /// ukjent — se der den brukes for hvorfor det skilles.
-    /// </summary>
-    private static bool ErEksaktNull(string? verdi) =>
-        !string.IsNullOrWhiteSpace(verdi)
-        && int.TryParse(verdi.Trim(), NumberStyles.Integer, CultureInfo.InvariantCulture, out var tall)
-        && tall == 0;
 
     private static string Tall(double verdi) => verdi.ToString(ImportTextFormat.Culture);
 }

@@ -26,10 +26,10 @@ namespace Artskart3.Workers.Import;
 /// skal leses helt eller fra vannmerket, og om slettemerkede poster skal hoppes over.
 /// Utfallet skrives tilbake etter hver fullført node.
 ///
-/// AVVISTE OG SLETTEDE POSTER TELLES FORTSATT BARE. Speilingen av Artskart 2s
-/// <c>RejectedRecord</c> og <c>DeletedItem</c> står igjen i fase 9; kroken er
-/// <see cref="IImportOutcomeSink"/>, og eneste implementasjon er
-/// <see cref="TellendeUtfallssamler"/>.
+/// AVVISTE OG SLETTEDE POSTER LAGRES. <see cref="DatabaseUtfallssamler"/> skriver dem
+/// til <c>RejectedRecord</c>, <c>ProcessRecordResult</c> og <c>DeletedItem</c> — samme
+/// tabeller Artskart 2 bruker — og teller dem i tillegg. En post som forsvinner er
+/// dermed gjenfinnbar, og det var hele grunnen til at tabellene finnes.
 /// </summary>
 public class ImportService
 {
@@ -237,17 +237,19 @@ public class ImportService
         // standard: fase 10 er ikke i drift, og gullsettriggen slår den på med vilje.
         var annotasjoner = ByggAnnotasjonsmatcher(nodeId);
 
-        // UTFALLSSAMLEREN TELLER AVVISNINGER PER AARSAK.
+        // UTFALLSSAMLEREN LAGRER AVVISNINGENE, og teller dem.
         //
-        // Her sto `utfall: null`, og da ble avvisningsgrunnene kastet. Maalt
+        // Her sto `utfall: null` en gang, og da ble avvisningsgrunnene kastet. Maalt
         // 9. november 2026: 110 av 446 noder i paritetsriggen endte med at A3 skrev
         // null observasjoner mens A2 skrev noe — og paa node 220 avviste A3 alle
         // 1 515 levende poster uten at noen aarsak sto noe sted.
         //
-        // Den skriver ingenting til databasen; speilingen av Artskart 2s
-        // `RejectedRecord` hoerer til fase 9. Dette er minimumet som gjor et
-        // stille datatap synlig.
-        var utfallssamler = new TellendeUtfallssamler(_prosessorlogger, nodeId);
+        // Deretter sto den paa TellendeUtfallssamler, som logget et sammendrag per
+        // aarsak: nok til aa se AT noe forsvant, ikke HVA. Na skriver
+        // DatabaseUtfallssamler til RejectedRecord, ProcessRecordResult og DeletedItem,
+        // og teller i tillegg — sammendraget er fortsatt verdt aa ha, fordi det leses i
+        // en terminal mens noden kjorer, uten en sporring.
+        var utfallssamler = new DatabaseUtfallssamler(_context, nodeId, _klokke, _prosessorlogger);
 
         // GJENOPPTAKELSE GJELDER BARE FULLE LESINGER. Den inkrementelle stien sorterer på
         // (TrackInfoDateImported, Id), der en rad-id alene ikke er en entydig grense — og
