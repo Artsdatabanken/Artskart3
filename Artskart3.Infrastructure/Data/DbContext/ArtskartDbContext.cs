@@ -1313,12 +1313,26 @@ public partial class ArtskartDbContext : DbContext, IArtsKartDbContext
             // kartets tellinger, og da valgte optimizeren den framfor columnstore: målt 0,12 til
             // 1,7 s for LocationCount med bare fylke, og 0,28 til 1,5 s for fylke og fugler med
             // alle filterkolonnene inkludert.
+            // INGEN IsCreatedOnline() PÅ DISSE TO, og det er et bevisst valg.
+            //
+            // Begge hadde den. `ONLINE = ON` finnes for å legge en indeks på en tabell som
+            // ALT har data og trafikk, uten å låse den — og det er ikke tilfellet her:
+            // indeksene opprettes av InitialBaseline, på tomme tabeller, før en eneste rad
+            // er importert. Flagget hadde altså ingen virkning.
+            //
+            // Og det kostet. ONLINE krever Enterprise; Developer- og Standard-edisjon
+            // svarer «Online index operations can only be performed in Enterprise edition»
+            // (Msg 1712). Azure SQL takler det, men ingen kunne bygge en tom database
+            // lokalt eller i CI. Det ble synlig først da baselinen gjorde det MULIG å bygge
+            // fra tom base — før det kunne kjeden ikke det uansett.
+            //
+            // Legges en av dem senere på en base i drift, hører flagget i DEN migrasjonen,
+            // ikke i modellen.
             entity.HasIndex(e => new { e.EntityTypeId, e.EntityId, e.DateTimeCollected, e.ObservationId })
                 .HasDatabaseName("IX_OEI_AreaListView")
                 .IsDescending(false, false, true, true)
                 .IncludeProperties(e => new { e.TaxonGroupId, e.CategoryId, e.HiddenByAnnotation })
-                .UseDataCompression(DataCompressionType.Page)
-                .IsCreatedOnline();
+                .UseDataCompression(DataCompressionType.Page);
 
             // Galleriet leser bare funn med mediefiler, rundt 6 % av radene. Med et sjeldent
             // filter i tillegg leste hver områdegren i IX_OEI_AreaListView hele området med et
@@ -1329,8 +1343,7 @@ public partial class ArtskartDbContext : DbContext, IArtsKartDbContext
                 .IsDescending(false, false, true, true)
                 .HasFilter("[HasMediaFiles] = 1")
                 .IncludeProperties(e => new { e.CategoryId, e.TaxonGroupId, e.HiddenByAnnotation })
-                .UseDataCompression(DataCompressionType.Page)
-                .IsCreatedOnline();
+                .UseDataCompression(DataCompressionType.Page);
 
             // Taksonkolonnene (SpeciesTaxonId, GenusTaxonId, FamilyTaxonId, OrderTaxonId)
             // har bevisst ingen rowstore-indekser — de betjenes av columnstore-indeksen

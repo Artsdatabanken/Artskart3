@@ -1935,8 +1935,7 @@ public partial class InitialBaseline : Migration
             columns: new[] { "EntityTypeId", "EntityId", "DateTimeCollected", "ObservationId" },
             descending: new[] { false, false, true, true })
             .Annotation("SqlServer:DataCompression", DataCompressionType.Page)
-            .Annotation("SqlServer:Include", new[] { "TaxonGroupId", "CategoryId", "HiddenByAnnotation" })
-            .Annotation("SqlServer:Online", true);
+            .Annotation("SqlServer:Include", new[] { "TaxonGroupId", "CategoryId", "HiddenByAnnotation" });
 
         migrationBuilder.CreateIndex(
             name: "IX_OEI_MediaListView",
@@ -1945,8 +1944,7 @@ public partial class InitialBaseline : Migration
             descending: new[] { false, false, true, true },
             filter: "[HasMediaFiles] = 1")
             .Annotation("SqlServer:DataCompression", DataCompressionType.Page)
-            .Annotation("SqlServer:Include", new[] { "CategoryId", "TaxonGroupId", "HiddenByAnnotation" })
-            .Annotation("SqlServer:Online", true);
+            .Annotation("SqlServer:Include", new[] { "CategoryId", "TaxonGroupId", "HiddenByAnnotation" });
 
         migrationBuilder.CreateIndex(
             name: "IX_AnnotationId",
