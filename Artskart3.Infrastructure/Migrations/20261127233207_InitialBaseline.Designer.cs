@@ -13,8 +13,8 @@ using NetTopologySuite.Geometries;
 namespace Artskart3.Infrastructure.Migrations
 {
     [DbContext(typeof(ArtskartDbContext))]
-    [Migration("20260924000000_SeedBioklimatiskeMapLayers")]
-    partial class SeedBioklimatiskeMapLayers
+    [Migration("20261127233207_InitialBaseline")]
+    partial class InitialBaseline
     {
         /// <inheritdoc />
         protected override void BuildTargetModel(ModelBuilder modelBuilder)
@@ -115,6 +115,102 @@ namespace Artskart3.Infrastructure.Migrations
                     b.HasIndex(new[] { "Name" }, "NonClusteredIndex-20180305-111522");
 
                     b.ToTable("Area", (string)null);
+                });
+
+            modelBuilder.Entity("Artskart3.Core.Domain.Entities.AreaCountCacheBucketMember", b =>
+                {
+                    b.Property<byte>("DimensionId")
+                        .HasColumnType("tinyint");
+
+                    b.Property<int>("MemberId")
+                        .HasColumnType("int");
+
+                    b.Property<int>("BucketId")
+                        .HasColumnType("int");
+
+                    b.HasKey("DimensionId", "MemberId", "BucketId");
+
+                    b.ToTable("AreaCountCacheBucketMember", (string)null);
+                });
+
+            modelBuilder.Entity("Artskart3.Core.Domain.Entities.AreaCountCacheLevel1", b =>
+                {
+                    b.Property<byte>("DimensionId")
+                        .HasColumnType("tinyint");
+
+                    b.Property<int>("BucketId")
+                        .HasColumnType("int");
+
+                    b.Property<int>("EntityTypeId")
+                        .HasColumnType("int");
+
+                    b.Property<int>("EntityId")
+                        .HasColumnType("int");
+
+                    b.Property<byte>("Mask")
+                        .HasColumnType("tinyint");
+
+                    b.Property<int>("ObservationCount")
+                        .HasColumnType("int");
+
+                    b.HasKey("DimensionId", "BucketId", "EntityTypeId", "EntityId", "Mask");
+
+                    b.ToTable("AreaCountCacheLevel1", (string)null);
+                });
+
+            modelBuilder.Entity("Artskart3.Core.Domain.Entities.AreaCountCacheLevel2", b =>
+                {
+                    b.Property<byte>("DimensionPairId")
+                        .HasColumnType("tinyint");
+
+                    b.Property<int>("BucketA")
+                        .HasColumnType("int");
+
+                    b.Property<int>("BucketB")
+                        .HasColumnType("int");
+
+                    b.Property<int>("EntityTypeId")
+                        .HasColumnType("int");
+
+                    b.Property<int>("EntityId")
+                        .HasColumnType("int");
+
+                    b.Property<byte>("Mask")
+                        .HasColumnType("tinyint");
+
+                    b.Property<int>("ObservationCount")
+                        .HasColumnType("int");
+
+                    b.HasKey("DimensionPairId", "BucketA", "BucketB", "EntityTypeId", "EntityId", "Mask");
+
+                    b.ToTable("AreaCountCacheLevel2", (string)null);
+                });
+
+            modelBuilder.Entity("Artskart3.Core.Domain.Entities.AreaCountCacheState", b =>
+                {
+                    b.Property<byte>("Id")
+                        .HasColumnType("tinyint");
+
+                    b.Property<DateTime?>("BuiltAt")
+                        .HasColumnType("datetime2");
+
+                    b.Property<int?>("DurationSeconds")
+                        .HasColumnType("int");
+
+                    b.Property<int>("SchemaVersion")
+                        .HasColumnType("int");
+
+                    b.Property<long?>("SourceRows")
+                        .HasColumnType("bigint");
+
+                    b.Property<string>("Status")
+                        .IsRequired()
+                        .HasMaxLength(16)
+                        .HasColumnType("nvarchar(16)");
+
+                    b.HasKey("Id");
+
+                    b.ToTable("AreaCountCacheState", (string)null);
                 });
 
             modelBuilder.Entity("Artskart3.Core.Domain.Entities.AreaType", b =>
@@ -466,6 +562,74 @@ namespace Artskart3.Infrastructure.Migrations
                     b.ToTable("CsvExportJob", (string)null);
                 });
 
+            modelBuilder.Entity("Artskart3.Core.Domain.Entities.DataSource", b =>
+                {
+                    b.Property<int>("Id")
+                        .HasColumnType("int");
+
+                    b.Property<string>("GbifApiQuery")
+                        .HasColumnType("nvarchar(max)");
+
+                    b.Property<Guid>("GbifDataSetId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<string>("GbifDoi")
+                        .HasMaxLength(255)
+                        .HasColumnType("nvarchar(255)");
+
+                    b.Property<string>("GbifIptArchiveName")
+                        .HasMaxLength(500)
+                        .HasColumnType("nvarchar(500)");
+
+                    b.Property<Guid>("GbifPublisherId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<string>("HarvestPropertyOverrides")
+                        .HasColumnType("nvarchar(max)");
+
+                    b.Property<string>("ImportPropertyOverrides")
+                        .HasColumnType("nvarchar(max)");
+
+                    b.Property<bool>("IsDeleted")
+                        .HasColumnType("bit");
+
+                    b.Property<bool>("IsEditedNameOrNotes")
+                        .HasColumnType("bit");
+
+                    b.Property<bool>("IsSensitive")
+                        .HasColumnType("bit");
+
+                    b.Property<string>("Name")
+                        .HasMaxLength(500)
+                        .HasColumnType("nvarchar(500)");
+
+                    b.Property<bool>("NonValidOccuranceIds")
+                        .HasColumnType("bit");
+
+                    b.Property<string>("Notes")
+                        .HasColumnType("nvarchar(max)");
+
+                    b.Property<int>("RecordsBatchSize")
+                        .HasColumnType("int");
+
+                    b.Property<string>("RemoteDataSourceAdress")
+                        .HasMaxLength(1000)
+                        .HasColumnType("nvarchar(1000)");
+
+                    b.Property<int>("RemoteDataSourceType")
+                        .HasColumnType("int");
+
+                    b.Property<int>("RemoteDataSourceV")
+                        .HasColumnType("int");
+
+                    b.Property<int>("UpdateFrequencyInDays")
+                        .HasColumnType("int");
+
+                    b.HasKey("Id");
+
+                    b.ToTable("DataSource", (string)null);
+                });
+
             modelBuilder.Entity("Artskart3.Core.Domain.Entities.DeletedItem", b =>
                 {
                     b.Property<int>("Id")
@@ -630,6 +794,19 @@ namespace Artskart3.Infrastructure.Migrations
                     b.ToTable("geometry_columns", (string)null);
                 });
 
+            modelBuilder.Entity("Artskart3.Core.Domain.Entities.HistoricalAreaLocation", b =>
+                {
+                    b.Property<int>("AreaId")
+                        .HasColumnType("int");
+
+                    b.Property<int>("LocationId")
+                        .HasColumnType("int");
+
+                    b.HasKey("AreaId", "LocationId");
+
+                    b.ToTable("HistoricalAreaLocation", (string)null);
+                });
+
             modelBuilder.Entity("Artskart3.Core.Domain.Entities.ImportLog", b =>
                 {
                     b.Property<int>("Id")
@@ -758,6 +935,29 @@ namespace Artskart3.Infrastructure.Migrations
                     b.ToTable("ImportNotification", (string)null);
                 });
 
+            modelBuilder.Entity("Artskart3.Core.Domain.Entities.ImportProgress", b =>
+                {
+                    b.Property<int>("NodeId")
+                        .HasColumnType("int");
+
+                    b.Property<int>("LastCacheRowId")
+                        .HasColumnType("int");
+
+                    b.Property<int>("Observations")
+                        .HasColumnType("int");
+
+                    b.Property<int>("Round")
+                        .HasColumnType("int");
+
+                    b.Property<DateTime>("UpdatedAt")
+                        .HasColumnType("datetime2");
+
+                    b.HasKey("NodeId")
+                        .HasName("PK_dbo.ImportProgress");
+
+                    b.ToTable("ImportProgress", (string)null);
+                });
+
             modelBuilder.Entity("Artskart3.Core.Domain.Entities.ImportState", b =>
                 {
                     b.Property<int>("Id")
@@ -853,6 +1053,11 @@ namespace Artskart3.Infrastructure.Migrations
                     b.Property<Geometry>("Geometry")
                         .HasColumnType("geometry");
 
+                    b.Property<byte>("GeometryTypeId")
+                        .ValueGeneratedOnAddOrUpdate()
+                        .HasColumnType("tinyint")
+                        .HasComputedColumnSql("CAST(CASE [Geometry].STGeometryType()\n    WHEN 'Point'              THEN 1\n    WHEN 'Polygon'            THEN 2\n    WHEN 'MultiPolygon'       THEN 3\n    WHEN 'LineString'         THEN 4\n    WHEN 'MultiLineString'    THEN 5\n    WHEN 'GeometryCollection' THEN 6\n    ELSE 0\nEND AS TINYINT)", true);
+
                     b.Property<bool>("IsDeleted")
                         .HasColumnType("bit");
 
@@ -895,9 +1100,116 @@ namespace Artskart3.Infrastructure.Migrations
 
                     b.HasIndex(new[] { "East" }, "IX_EastNorthGeom");
 
+                    b.HasIndex(new[] { "GeometryTypeId", "East", "North" }, "IX_Location_GeometryTypeEastNorth");
+
                     b.HasIndex(new[] { "LookupId" }, "IX_LookupId");
 
                     b.ToTable("Location", (string)null);
+                });
+
+            modelBuilder.Entity("Artskart3.Core.Domain.Entities.LocationCountCacheLevel1", b =>
+                {
+                    b.Property<byte>("DimensionId")
+                        .HasColumnType("tinyint");
+
+                    b.Property<int>("BucketId")
+                        .HasColumnType("int");
+
+                    b.Property<int>("East")
+                        .HasColumnType("int");
+
+                    b.Property<int>("North")
+                        .HasColumnType("int");
+
+                    b.Property<int>("LocationId")
+                        .HasColumnType("int");
+
+                    b.Property<byte>("Mask")
+                        .HasColumnType("tinyint");
+
+                    b.Property<byte>("MaxRegistrationStatusId")
+                        .HasColumnType("tinyint");
+
+                    b.Property<byte>("MinRegistrationStatusId")
+                        .HasColumnType("tinyint");
+
+                    b.Property<int>("ObservationCount")
+                        .HasColumnType("int");
+
+                    b.HasKey("DimensionId", "BucketId", "East", "North", "LocationId", "Mask");
+
+                    b.ToTable("LocationCountCacheLevel1", (string)null);
+                });
+
+            modelBuilder.Entity("Artskart3.Core.Domain.Entities.LocationCountCacheState", b =>
+                {
+                    b.Property<byte>("Id")
+                        .HasColumnType("tinyint");
+
+                    b.Property<DateTime?>("BuiltAt")
+                        .HasColumnType("datetime2");
+
+                    b.Property<int?>("DurationSeconds")
+                        .HasColumnType("int");
+
+                    b.Property<int>("SchemaVersion")
+                        .HasColumnType("int");
+
+                    b.Property<long?>("SourceRows")
+                        .HasColumnType("bigint");
+
+                    b.Property<string>("Status")
+                        .IsRequired()
+                        .HasMaxLength(16)
+                        .HasColumnType("nvarchar(16)");
+
+                    b.HasKey("Id");
+
+                    b.ToTable("LocationCountCacheState", (string)null);
+                });
+
+            modelBuilder.Entity("Artskart3.Core.Domain.Entities.LocationList", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("int");
+
+                    SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<int>("Id"));
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("datetime2");
+
+                    b.Property<byte[]>("Hash")
+                        .IsRequired()
+                        .HasMaxLength(32)
+                        .HasColumnType("binary(32)")
+                        .IsFixedLength();
+
+                    b.Property<DateTime>("LastUsedAt")
+                        .HasColumnType("datetime2");
+
+                    b.Property<int>("LocationCount")
+                        .HasColumnType("int");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("Hash")
+                        .IsUnique();
+
+                    b.ToTable("LocationLists", (string)null);
+                });
+
+            modelBuilder.Entity("Artskart3.Core.Domain.Entities.LocationListEntry", b =>
+                {
+                    b.Property<int>("ListId")
+                        .HasColumnType("int");
+
+                    b.Property<int>("LocationId")
+                        .HasColumnType("int");
+
+                    b.HasKey("ListId", "LocationId");
+
+                    b.ToTable("LocationListEntries", (string)null);
                 });
 
             modelBuilder.Entity("Artskart3.Core.Domain.Entities.MapLayer", b =>
@@ -929,10 +1241,31 @@ namespace Artskart3.Infrastructure.Migrations
                         .HasMaxLength(500)
                         .HasColumnType("nvarchar(500)");
 
+                    b.Property<double?>("MaxScaleDenominator")
+                        .HasColumnType("float");
+
+                    b.Property<double?>("MinScaleDenominator")
+                        .HasColumnType("float");
+
                     b.Property<string>("Name")
                         .IsRequired()
                         .HasMaxLength(200)
                         .HasColumnType("nvarchar(200)");
+
+                    b.Property<double>("Opacity")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("float")
+                        .HasDefaultValue(1.0);
+
+                    b.Property<int>("RetryAfterSeconds")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("int")
+                        .HasDefaultValue(0);
+
+                    b.Property<int>("SortOrder")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("int")
+                        .HasDefaultValue(100);
 
                     b.Property<string>("Type")
                         .IsRequired()
@@ -946,6 +1279,11 @@ namespace Artskart3.Infrastructure.Migrations
                         .IsRequired()
                         .HasMaxLength(1000)
                         .HasColumnType("nvarchar(1000)");
+
+                    b.Property<bool>("UseSingleImage")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bit")
+                        .HasDefaultValue(false);
 
                     b.Property<string>("Version")
                         .HasMaxLength(20)
@@ -1172,6 +1510,55 @@ namespace Artskart3.Infrastructure.Migrations
                     b.ToTable("__MigrationHistory", (string)null);
                 });
 
+            modelBuilder.Entity("Artskart3.Core.Domain.Entities.Notification", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<int>("AlertType")
+                        .HasColumnType("int");
+
+                    b.Property<bool>("CanClose")
+                        .HasColumnType("bit");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("datetime2");
+
+                    b.Property<DateTime?>("DeletedAt")
+                        .HasColumnType("datetime2");
+
+                    b.Property<string>("Description")
+                        .IsRequired()
+                        .HasColumnType("nvarchar(max)");
+
+                    b.Property<DateTime?>("EventEnd")
+                        .HasColumnType("datetime2");
+
+                    b.Property<DateTime?>("EventStart")
+                        .HasColumnType("datetime2");
+
+                    b.Property<string>("Heading")
+                        .IsRequired()
+                        .HasColumnType("nvarchar(max)");
+
+                    b.Property<bool>("IsDeleted")
+                        .HasColumnType("bit");
+
+                    b.Property<DateTime?>("PublishFrom")
+                        .HasColumnType("datetime2");
+
+                    b.Property<DateTime?>("PublishUntil")
+                        .HasColumnType("datetime2");
+
+                    b.Property<DateTime>("UpdatedAt")
+                        .HasColumnType("datetime2");
+
+                    b.HasKey("Id");
+
+                    b.ToTable("Notifications");
+                });
+
             modelBuilder.Entity("Artskart3.Core.Domain.Entities.Observation", b =>
                 {
                     b.Property<int>("Id")
@@ -1183,12 +1570,20 @@ namespace Artskart3.Infrastructure.Migrations
                     b.Property<int>("BasisOfRecordId")
                         .HasColumnType("int");
 
+                    b.Property<byte?>("BehaviorId")
+                        .HasColumnType("tinyint");
+
                     b.Property<string>("CatalogNumber")
                         .HasMaxLength(200)
                         .HasColumnType("nvarchar(200)");
 
                     b.Property<int?>("CategoryId")
                         .HasColumnType("int");
+
+                    b.Property<bool>("ChangedByAnnotation")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bit")
+                        .HasDefaultValue(false);
 
                     b.Property<int?>("CoordinatePrecisionInMeters")
                         .HasColumnType("int");
@@ -1226,11 +1621,26 @@ namespace Artskart3.Infrastructure.Migrations
                     b.Property<bool>("HasErrors")
                         .HasColumnType("bit");
 
+                    b.Property<bool>("HasMediaFiles")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bit")
+                        .HasDefaultValue(false);
+
                     b.Property<int>("HashCode")
                         .HasColumnType("int");
 
+                    b.Property<bool>("HiddenByAnnotation")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bit")
+                        .HasDefaultValue(false);
+
                     b.Property<int?>("InstitutionOrgId")
                         .HasColumnType("int");
+
+                    b.Property<bool>("Introduced")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bit")
+                        .HasDefaultValue(false);
 
                     b.Property<bool>("IsDeleted")
                         .HasColumnType("bit");
@@ -1272,11 +1682,26 @@ namespace Artskart3.Infrastructure.Migrations
                         .HasMaxLength(255)
                         .HasColumnType("nvarchar(255)");
 
+                    b.Property<byte>("RegistrationStatusId")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("tinyint")
+                        .HasDefaultValue((byte)1);
+
+                    b.Property<bool>("Sensitive")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bit")
+                        .HasDefaultValue(false);
+
                     b.Property<int>("TaxonGroupId")
                         .HasColumnType("int");
 
                     b.Property<int>("TaxonId")
                         .HasColumnType("int");
+
+                    b.Property<bool>("UncertainIdentification")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bit")
+                        .HasDefaultValue(false);
 
                     b.Property<DateTime>("UpdatedAt")
                         .HasColumnType("datetime2");
@@ -1296,7 +1721,60 @@ namespace Artskart3.Infrastructure.Migrations
 
                     b.HasIndex("ObservationQualityTypeId");
 
+                    b.HasIndex("ChangedByAnnotation", "DateTimeCollected", "Id")
+                        .IsDescending(false, true, true)
+                        .HasDatabaseName("IX_Observation_ChangedByAnnotation")
+                        .HasFilter("[ChangedByAnnotation] = 1");
+
+                    SqlServerIndexBuilderExtensions.IncludeProperties(b.HasIndex("ChangedByAnnotation", "DateTimeCollected", "Id"), new[] { "HasMediaFiles", "BehaviorId", "CoordinatePrecisionInMeters" });
+
+                    b.HasIndex("HasMediaFiles", "DateTimeCollected", "Id")
+                        .IsDescending(false, true, true)
+                        .HasDatabaseName("IX_Observation_HasMediaFiles")
+                        .HasFilter("[HasMediaFiles] = 1");
+
+                    SqlServerIndexBuilderExtensions.UseDataCompression(b.HasIndex("HasMediaFiles", "DateTimeCollected", "Id"), DataCompressionType.Page);
+                    SqlServerIndexBuilderExtensions.IncludeProperties(b.HasIndex("HasMediaFiles", "DateTimeCollected", "Id"), new[] { "BasisOfRecordId", "BehaviorId", "CategoryId", "CoordinatePrecisionInMeters", "DatasetOrgId", "InstitutionOrgId", "MonthCollected", "RegistrationStatusId", "TaxonGroupId", "TaxonId", "HiddenByAnnotation" });
+
+                    b.HasIndex("HiddenByAnnotation", "DateTimeCollected", "Id")
+                        .IsDescending(false, true, true)
+                        .HasDatabaseName("IX_Observation_HiddenByAnnotation")
+                        .HasFilter("[HiddenByAnnotation] = 1");
+
+                    SqlServerIndexBuilderExtensions.IncludeProperties(b.HasIndex("HiddenByAnnotation", "DateTimeCollected", "Id"), new[] { "HasMediaFiles", "BehaviorId", "CoordinatePrecisionInMeters" });
+
+                    b.HasIndex("Introduced", "DateTimeCollected", "Id")
+                        .IsDescending(false, true, true)
+                        .HasDatabaseName("IX_Observation_Introduced")
+                        .HasFilter("[Introduced] = 1");
+
+                    SqlServerIndexBuilderExtensions.IncludeProperties(b.HasIndex("Introduced", "DateTimeCollected", "Id"), new[] { "HasMediaFiles", "BehaviorId", "CoordinatePrecisionInMeters" });
+
+                    b.HasIndex("RegistrationStatusId", "DateTimeCollected", "Id")
+                        .IsDescending(false, true, true)
+                        .HasDatabaseName("IX_Observation_RegistrationStatusRare")
+                        .HasFilter("[RegistrationStatusId] IN (2, 3)");
+
+                    SqlServerIndexBuilderExtensions.IncludeProperties(b.HasIndex("RegistrationStatusId", "DateTimeCollected", "Id"), new[] { "HasMediaFiles", "BehaviorId", "CoordinatePrecisionInMeters" });
+
+                    b.HasIndex("Sensitive", "DateTimeCollected", "Id")
+                        .IsDescending(false, true, true)
+                        .HasDatabaseName("IX_Observation_Sensitive")
+                        .HasFilter("[Sensitive] = 1");
+
+                    SqlServerIndexBuilderExtensions.IncludeProperties(b.HasIndex("Sensitive", "DateTimeCollected", "Id"), new[] { "HasMediaFiles", "BehaviorId", "CoordinatePrecisionInMeters" });
+
+                    b.HasIndex("UncertainIdentification", "DateTimeCollected", "Id")
+                        .IsDescending(false, true, true)
+                        .HasDatabaseName("IX_Observation_UncertainIdentification")
+                        .HasFilter("[UncertainIdentification] = 1");
+
+                    SqlServerIndexBuilderExtensions.IncludeProperties(b.HasIndex("UncertainIdentification", "DateTimeCollected", "Id"), new[] { "HasMediaFiles", "BehaviorId", "CoordinatePrecisionInMeters" });
+
                     b.HasIndex(new[] { "LocationId", "CategoryId" }, "IX_LocationId");
+
+                    SqlServerIndexBuilderExtensions.UseDataCompression(b.HasIndex(new[] { "LocationId", "CategoryId" }, "IX_LocationId"), DataCompressionType.Page);
+                    SqlServerIndexBuilderExtensions.IncludeProperties(b.HasIndex(new[] { "LocationId", "CategoryId" }, "IX_LocationId"), new[] { "DateTimeCollected", "BasisOfRecordId", "TaxonId", "TaxonGroupId", "YearCollected", "MonthCollected", "Id", "HiddenByAnnotation" });
 
                     b.HasIndex(new[] { "BasisOfRecordId" }, "IX_Observation_BasisOfRecordId");
 
@@ -1477,6 +1955,9 @@ namespace Artskart3.Infrastructure.Migrations
                     b.Property<int?>("CategoryId")
                         .HasColumnType("int");
 
+                    b.Property<bool>("ChangedByAnnotation")
+                        .HasColumnType("bit");
+
                     b.Property<int?>("CoordinatePrecisionInMeters")
                         .HasColumnType("int");
 
@@ -1495,8 +1976,20 @@ namespace Artskart3.Infrastructure.Migrations
                     b.Property<bool>("HasMediaFiles")
                         .HasColumnType("bit");
 
+                    b.Property<bool>("HiddenByAnnotation")
+                        .HasColumnType("bit");
+
                     b.Property<int?>("InstitutionOrgId")
                         .HasColumnType("int");
+
+                    b.Property<bool>("Introduced")
+                        .HasColumnType("bit");
+
+                    b.Property<int?>("LocationId")
+                        .HasColumnType("int");
+
+                    b.Property<byte?>("MonthCollected")
+                        .HasColumnType("tinyint");
 
                     b.Property<int?>("OrderTaxonId")
                         .HasColumnType("int");
@@ -1504,16 +1997,38 @@ namespace Artskart3.Infrastructure.Migrations
                     b.Property<byte>("RegistrationStatusId")
                         .HasColumnType("tinyint");
 
+                    b.Property<bool>("Sensitive")
+                        .HasColumnType("bit");
+
                     b.Property<int?>("SpeciesTaxonId")
                         .HasColumnType("int");
 
                     b.Property<int>("TaxonGroupId")
                         .HasColumnType("int");
 
+                    b.Property<bool>("UncertainIdentification")
+                        .HasColumnType("bit");
+
                     b.HasKey("ObservationId", "EntityTypeId", "EntityId");
+
+                    b.HasIndex("EntityTypeId", "EntityId", "DateTimeCollected", "ObservationId")
+                        .IsDescending(false, false, true, true)
+                        .HasDatabaseName("IX_OEI_AreaListView")
+                        .HasAnnotation("SqlServer:Online", true);
+
+                    SqlServerIndexBuilderExtensions.UseDataCompression(b.HasIndex("EntityTypeId", "EntityId", "DateTimeCollected", "ObservationId"), DataCompressionType.Page);
+                    SqlServerIndexBuilderExtensions.IncludeProperties(b.HasIndex("EntityTypeId", "EntityId", "DateTimeCollected", "ObservationId"), new[] { "TaxonGroupId", "CategoryId", "HiddenByAnnotation" });
 
                     b.HasIndex("EntityTypeId", "EntityId", "TaxonGroupId", "CategoryId")
                         .HasDatabaseName("IX_ObservationEntityIndex_EntityLookup");
+
+                    b.HasIndex(new[] { "EntityTypeId", "EntityId", "DateTimeCollected", "ObservationId" }, "IX_OEI_MediaListView")
+                        .IsDescending(false, false, true, true)
+                        .HasFilter("[HasMediaFiles] = 1")
+                        .HasAnnotation("SqlServer:Online", true);
+
+                    SqlServerIndexBuilderExtensions.UseDataCompression(b.HasIndex(new[] { "EntityTypeId", "EntityId", "DateTimeCollected", "ObservationId" }, "IX_OEI_MediaListView"), DataCompressionType.Page);
+                    SqlServerIndexBuilderExtensions.IncludeProperties(b.HasIndex(new[] { "EntityTypeId", "EntityId", "DateTimeCollected", "ObservationId" }, "IX_OEI_MediaListView"), new[] { "CategoryId", "TaxonGroupId", "HiddenByAnnotation" });
 
                     b.ToTable("ObservationEntityIndex", (string)null);
                 });
@@ -1888,6 +2403,10 @@ namespace Artskart3.Infrastructure.Migrations
                     b.Property<int?>("ParentId")
                         .HasColumnType("int");
 
+                    b.Property<string>("SourceDatasetId")
+                        .HasMaxLength(250)
+                        .HasColumnType("nvarchar(250)");
+
                     b.Property<DateTime>("UpdatedAt")
                         .HasColumnType("datetime2");
 
@@ -1898,9 +2417,28 @@ namespace Artskart3.Infrastructure.Migrations
 
                     b.HasIndex(new[] { "OrganizationTypeId" }, "IX_OrganizationTypeId");
 
+                    b.HasIndex(new[] { "ParentId", "SourceDatasetId" }, "IX_Organization_SourceDatasetId");
+
                     b.HasIndex(new[] { "ParentId" }, "IX_ParentId");
 
                     b.ToTable("Organization", (string)null);
+                });
+
+            modelBuilder.Entity("Artskart3.Core.Domain.Entities.OrganizationAlias", b =>
+                {
+                    b.Property<int>("OrganizationId")
+                        .HasColumnType("int");
+
+                    b.Property<string>("Alias")
+                        .HasMaxLength(100)
+                        .HasColumnType("nvarchar(100)");
+
+                    b.HasKey("OrganizationId", "Alias");
+
+                    b.HasIndex(new[] { "Alias" }, "IX_OrganizationAlias_Alias")
+                        .IsUnique();
+
+                    b.ToTable("OrganizationAlias", (string)null);
                 });
 
             modelBuilder.Entity("Artskart3.Core.Domain.Entities.OrganizationType", b =>
@@ -2202,6 +2740,68 @@ namespace Artskart3.Infrastructure.Migrations
                     b.ToTable("RejectedRecord", (string)null);
                 });
 
+            modelBuilder.Entity("Artskart3.Core.Domain.Entities.SavedFilter", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("int");
+
+                    SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<int>("Id"));
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("datetime2");
+
+                    b.Property<DateTime?>("DeletedAt")
+                        .HasColumnType("datetime2");
+
+                    b.Property<string>("FilterJson")
+                        .IsRequired()
+                        .HasColumnType("nvarchar(max)");
+
+                    b.Property<bool>("IsDefault")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bit")
+                        .HasDefaultValue(false);
+
+                    b.Property<bool>("IsDeleted")
+                        .HasColumnType("bit");
+
+                    b.Property<double?>("MaxX")
+                        .HasColumnType("float");
+
+                    b.Property<double?>("MaxY")
+                        .HasColumnType("float");
+
+                    b.Property<double?>("MinX")
+                        .HasColumnType("float");
+
+                    b.Property<double?>("MinY")
+                        .HasColumnType("float");
+
+                    b.Property<string>("Name")
+                        .IsRequired()
+                        .HasMaxLength(200)
+                        .HasColumnType("nvarchar(200)");
+
+                    b.Property<Guid>("PublicId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<DateTime>("UpdatedAt")
+                        .HasColumnType("datetime2");
+
+                    b.Property<Guid>("UserId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex(new[] { "PublicId" }, "IX_SavedFilter_PublicId")
+                        .IsUnique();
+
+                    b.HasIndex(new[] { "UserId" }, "IX_SavedFilter_UserId");
+
+                    b.ToTable("SavedFilter", (string)null);
+                });
+
             modelBuilder.Entity("Artskart3.Core.Domain.Entities.SensitiveObservationDatum", b =>
                 {
                     b.Property<int>("ObservationId")
@@ -2228,6 +2828,9 @@ namespace Artskart3.Infrastructure.Migrations
 
                     b.Property<double>("Longitude")
                         .HasColumnType("float");
+
+                    b.Property<string>("MaskedProperties")
+                        .HasColumnType("nvarchar(max)");
 
                     b.Property<int>("North")
                         .HasColumnType("int");
@@ -2962,6 +3565,18 @@ namespace Artskart3.Infrastructure.Migrations
                     b.Navigation("Parent");
                 });
 
+            modelBuilder.Entity("Artskart3.Core.Domain.Entities.OrganizationAlias", b =>
+                {
+                    b.HasOne("Artskart3.Core.Domain.Entities.Organization", "Organization")
+                        .WithMany("Aliases")
+                        .HasForeignKey("OrganizationId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired()
+                        .HasConstraintName("FK_OrganizationAlias_Organization");
+
+                    b.Navigation("Organization");
+                });
+
             modelBuilder.Entity("Artskart3.Core.Domain.Entities.ProcessRecordResult", b =>
                 {
                     b.HasOne("Artskart3.Core.Domain.Entities.RejectedRecord", "RejectedRecord")
@@ -3153,6 +3768,8 @@ namespace Artskart3.Infrastructure.Migrations
 
             modelBuilder.Entity("Artskart3.Core.Domain.Entities.Organization", b =>
                 {
+                    b.Navigation("Aliases");
+
                     b.Navigation("InverseParent");
                 });
 

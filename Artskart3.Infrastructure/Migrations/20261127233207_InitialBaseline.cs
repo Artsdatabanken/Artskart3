@@ -1,0 +1,2551 @@
+﻿using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Migrations;
+using NetTopologySuite.Geometries;
+
+#nullable disable
+
+namespace Artskart3.Infrastructure.Migrations;
+
+/// <inheritdoc />
+public partial class InitialBaseline : Migration
+{
+    /// <inheritdoc />
+    protected override void Up(MigrationBuilder migrationBuilder)
+    {
+        migrationBuilder.CreateTable(
+            name: "__MigrationHistory",
+            columns: table => new
+            {
+                MigrationId = table.Column<string>(type: "nvarchar(150)", maxLength: 150, nullable: false),
+                ContextKey = table.Column<string>(type: "nvarchar(300)", maxLength: 300, nullable: false),
+                Model = table.Column<byte[]>(type: "varbinary(max)", nullable: false),
+                ProductVersion = table.Column<string>(type: "nvarchar(32)", maxLength: 32, nullable: false)
+            },
+            constraints: table =>
+            {
+                table.PrimaryKey("PK_dbo.__MigrationHistory", x => new { x.MigrationId, x.ContextKey });
+            });
+
+        migrationBuilder.CreateTable(
+            name: "AreaCountCacheBucketMember",
+            columns: table => new
+            {
+                DimensionId = table.Column<byte>(type: "tinyint", nullable: false),
+                MemberId = table.Column<int>(type: "int", nullable: false),
+                BucketId = table.Column<int>(type: "int", nullable: false)
+            },
+            constraints: table =>
+            {
+                table.PrimaryKey("PK_AreaCountCacheBucketMember", x => new { x.DimensionId, x.MemberId, x.BucketId });
+            });
+
+        migrationBuilder.CreateTable(
+            name: "AreaCountCacheLevel1",
+            columns: table => new
+            {
+                DimensionId = table.Column<byte>(type: "tinyint", nullable: false),
+                BucketId = table.Column<int>(type: "int", nullable: false),
+                EntityTypeId = table.Column<int>(type: "int", nullable: false),
+                EntityId = table.Column<int>(type: "int", nullable: false),
+                Mask = table.Column<byte>(type: "tinyint", nullable: false),
+                ObservationCount = table.Column<int>(type: "int", nullable: false)
+            },
+            constraints: table =>
+            {
+                table.PrimaryKey("PK_AreaCountCacheLevel1", x => new { x.DimensionId, x.BucketId, x.EntityTypeId, x.EntityId, x.Mask });
+            });
+
+        migrationBuilder.CreateTable(
+            name: "AreaCountCacheLevel2",
+            columns: table => new
+            {
+                DimensionPairId = table.Column<byte>(type: "tinyint", nullable: false),
+                BucketA = table.Column<int>(type: "int", nullable: false),
+                BucketB = table.Column<int>(type: "int", nullable: false),
+                EntityTypeId = table.Column<int>(type: "int", nullable: false),
+                EntityId = table.Column<int>(type: "int", nullable: false),
+                Mask = table.Column<byte>(type: "tinyint", nullable: false),
+                ObservationCount = table.Column<int>(type: "int", nullable: false)
+            },
+            constraints: table =>
+            {
+                table.PrimaryKey("PK_AreaCountCacheLevel2", x => new { x.DimensionPairId, x.BucketA, x.BucketB, x.EntityTypeId, x.EntityId, x.Mask });
+            });
+
+        migrationBuilder.CreateTable(
+            name: "AreaCountCacheState",
+            columns: table => new
+            {
+                Id = table.Column<byte>(type: "tinyint", nullable: false),
+                SchemaVersion = table.Column<int>(type: "int", nullable: false),
+                Status = table.Column<string>(type: "nvarchar(16)", maxLength: 16, nullable: false),
+                BuiltAt = table.Column<DateTime>(type: "datetime2", nullable: true),
+                SourceRows = table.Column<long>(type: "bigint", nullable: true),
+                DurationSeconds = table.Column<int>(type: "int", nullable: true)
+            },
+            constraints: table =>
+            {
+                table.PrimaryKey("PK_AreaCountCacheState", x => x.Id);
+            });
+
+        migrationBuilder.CreateTable(
+            name: "AreaType",
+            columns: table => new
+            {
+                Id = table.Column<int>(type: "int", nullable: false),
+                Name = table.Column<string>(type: "nvarchar(50)", maxLength: 50, nullable: false),
+                IsRequired = table.Column<bool>(type: "bit", nullable: false),
+                CategoryName = table.Column<string>(type: "nvarchar(50)", maxLength: 50, nullable: false),
+                CreatedAt = table.Column<DateTime>(type: "datetime2", nullable: false),
+                UpdatedAt = table.Column<DateTime>(type: "datetime2", nullable: false),
+                IsDeleted = table.Column<bool>(type: "bit", nullable: false),
+                DeletedAt = table.Column<DateTime>(type: "datetime2", nullable: true)
+            },
+            constraints: table =>
+            {
+                table.PrimaryKey("PK_dbo.AreaType", x => x.Id);
+            });
+
+        migrationBuilder.CreateTable(
+            name: "BasisOfRecord",
+            columns: table => new
+            {
+                Id = table.Column<int>(type: "int", nullable: false),
+                Name = table.Column<string>(type: "nvarchar(60)", maxLength: 60, nullable: false),
+                Description = table.Column<string>(type: "nvarchar(30)", maxLength: 30, nullable: true),
+                Variants = table.Column<string>(type: "nvarchar(300)", maxLength: 300, nullable: false),
+                ObservationCount = table.Column<int>(type: "int", nullable: true),
+                CreatedAt = table.Column<DateTime>(type: "datetime2", nullable: false),
+                UpdatedAt = table.Column<DateTime>(type: "datetime2", nullable: false),
+                IsDeleted = table.Column<bool>(type: "bit", nullable: false),
+                DeletedAt = table.Column<DateTime>(type: "datetime2", nullable: true)
+            },
+            constraints: table =>
+            {
+                table.PrimaryKey("PK_dbo.BasisOfRecord", x => x.Id);
+            });
+
+        migrationBuilder.CreateTable(
+            name: "Behavior",
+            columns: table => new
+            {
+                Id = table.Column<int>(type: "int", nullable: false),
+                Name = table.Column<string>(type: "nvarchar(60)", maxLength: 60, nullable: false),
+                Variants = table.Column<string>(type: "nvarchar(300)", maxLength: 300, nullable: false),
+                ObservationCount = table.Column<int>(type: "int", nullable: true),
+                Description = table.Column<string>(type: "nvarchar(200)", maxLength: 200, nullable: true),
+                CreatedAt = table.Column<DateTime>(type: "datetime2", nullable: false),
+                UpdatedAt = table.Column<DateTime>(type: "datetime2", nullable: false),
+                IsDeleted = table.Column<bool>(type: "bit", nullable: false),
+                DeletedAt = table.Column<DateTime>(type: "datetime2", nullable: true)
+            },
+            constraints: table =>
+            {
+                table.PrimaryKey("PK_dbo.Behavior", x => x.Id);
+            });
+
+        migrationBuilder.CreateTable(
+            name: "CategoryType",
+            columns: table => new
+            {
+                Id = table.Column<int>(type: "int", nullable: false),
+                Name = table.Column<string>(type: "nvarchar(60)", maxLength: 60, nullable: false),
+                CreatedAt = table.Column<DateTime>(type: "datetime2", nullable: false),
+                UpdatedAt = table.Column<DateTime>(type: "datetime2", nullable: false),
+                IsDeleted = table.Column<bool>(type: "bit", nullable: false),
+                DeletedAt = table.Column<DateTime>(type: "datetime2", nullable: true)
+            },
+            constraints: table =>
+            {
+                table.PrimaryKey("PK_dbo.CategoryType", x => x.Id);
+            });
+
+        migrationBuilder.CreateTable(
+            name: "CommandLog",
+            columns: table => new
+            {
+                ID = table.Column<int>(type: "int", nullable: false)
+                    .Annotation("SqlServer:Identity", "1, 1"),
+                DatabaseName = table.Column<string>(type: "nvarchar(128)", maxLength: 128, nullable: true),
+                SchemaName = table.Column<string>(type: "nvarchar(128)", maxLength: 128, nullable: true),
+                ObjectName = table.Column<string>(type: "nvarchar(128)", maxLength: 128, nullable: true),
+                ObjectType = table.Column<string>(type: "char(2)", unicode: false, fixedLength: true, maxLength: 2, nullable: true),
+                IndexName = table.Column<string>(type: "nvarchar(128)", maxLength: 128, nullable: true),
+                IndexType = table.Column<byte>(type: "tinyint", nullable: true),
+                StatisticsName = table.Column<string>(type: "nvarchar(128)", maxLength: 128, nullable: true),
+                PartitionNumber = table.Column<int>(type: "int", nullable: true),
+                ExtendedInfo = table.Column<string>(type: "xml", nullable: true),
+                Command = table.Column<string>(type: "nvarchar(max)", nullable: false),
+                CommandType = table.Column<string>(type: "nvarchar(60)", maxLength: 60, nullable: false),
+                StartTime = table.Column<DateTime>(type: "datetime2", nullable: false),
+                EndTime = table.Column<DateTime>(type: "datetime2", nullable: true),
+                ErrorNumber = table.Column<int>(type: "int", nullable: true),
+                ErrorMessage = table.Column<string>(type: "nvarchar(max)", nullable: true),
+                CreatedAt = table.Column<DateTime>(type: "datetime2", nullable: false),
+                UpdatedAt = table.Column<DateTime>(type: "datetime2", nullable: false),
+                IsDeleted = table.Column<bool>(type: "bit", nullable: false),
+                DeletedAt = table.Column<DateTime>(type: "datetime2", nullable: true)
+            },
+            constraints: table =>
+            {
+                table.PrimaryKey("PK_CommandLog", x => x.ID);
+            });
+
+        migrationBuilder.CreateTable(
+            name: "CsvExportJob",
+            columns: table => new
+            {
+                Id = table.Column<int>(type: "int", nullable: false)
+                    .Annotation("SqlServer:Identity", "1, 1"),
+                UserId = table.Column<Guid>(type: "uniqueidentifier", nullable: false),
+                Name = table.Column<string>(type: "nvarchar(200)", maxLength: 200, nullable: true),
+                Status = table.Column<int>(type: "int", nullable: false),
+                FilterJson = table.Column<string>(type: "nvarchar(max)", nullable: false),
+                SelectedColumns = table.Column<string>(type: "nvarchar(max)", nullable: false),
+                TotalRows = table.Column<int>(type: "int", nullable: false),
+                RowsProcessed = table.Column<int>(type: "int", nullable: false),
+                BlobPath = table.Column<string>(type: "nvarchar(500)", maxLength: 500, nullable: true),
+                ExcelBlobPath = table.Column<string>(type: "nvarchar(500)", maxLength: 500, nullable: true),
+                FileSize = table.Column<long>(type: "bigint", nullable: false),
+                StartedAt = table.Column<DateTime>(type: "datetime2", nullable: true),
+                CompletedAt = table.Column<DateTime>(type: "datetime2", nullable: true),
+                ExpiresAt = table.Column<DateTime>(type: "datetime2", nullable: true),
+                ErrorMessage = table.Column<string>(type: "nvarchar(2000)", maxLength: 2000, nullable: true),
+                Attempts = table.Column<int>(type: "int", nullable: false, defaultValue: 0),
+                CreatedAt = table.Column<DateTime>(type: "datetime2", nullable: false),
+                UpdatedAt = table.Column<DateTime>(type: "datetime2", nullable: false),
+                IsDeleted = table.Column<bool>(type: "bit", nullable: false),
+                DeletedAt = table.Column<DateTime>(type: "datetime2", nullable: true)
+            },
+            constraints: table =>
+            {
+                table.PrimaryKey("PK_CsvExportJob", x => x.Id);
+            });
+
+        migrationBuilder.CreateTable(
+            name: "DataSource",
+            columns: table => new
+            {
+                Id = table.Column<int>(type: "int", nullable: false),
+                Name = table.Column<string>(type: "nvarchar(500)", maxLength: 500, nullable: true),
+                RemoteDataSourceType = table.Column<int>(type: "int", nullable: false),
+                RecordsBatchSize = table.Column<int>(type: "int", nullable: false),
+                RemoteDataSourceV = table.Column<int>(type: "int", nullable: false),
+                RemoteDataSourceAdress = table.Column<string>(type: "nvarchar(1000)", maxLength: 1000, nullable: true),
+                GbifIptArchiveName = table.Column<string>(type: "nvarchar(500)", maxLength: 500, nullable: true),
+                Notes = table.Column<string>(type: "nvarchar(max)", nullable: true),
+                IsDeleted = table.Column<bool>(type: "bit", nullable: false),
+                IsEditedNameOrNotes = table.Column<bool>(type: "bit", nullable: false),
+                NonValidOccuranceIds = table.Column<bool>(type: "bit", nullable: false),
+                GbifApiQuery = table.Column<string>(type: "nvarchar(max)", nullable: true),
+                HarvestPropertyOverrides = table.Column<string>(type: "nvarchar(max)", nullable: true),
+                ImportPropertyOverrides = table.Column<string>(type: "nvarchar(max)", nullable: true),
+                UpdateFrequencyInDays = table.Column<int>(type: "int", nullable: false),
+                GbifDataSetId = table.Column<Guid>(type: "uniqueidentifier", nullable: false),
+                GbifDoi = table.Column<string>(type: "nvarchar(255)", maxLength: 255, nullable: true),
+                GbifPublisherId = table.Column<Guid>(type: "uniqueidentifier", nullable: false),
+                IsSensitive = table.Column<bool>(type: "bit", nullable: false)
+            },
+            constraints: table =>
+            {
+                table.PrimaryKey("PK_DataSource", x => x.Id);
+            });
+
+        migrationBuilder.CreateTable(
+            name: "DeletedItem",
+            columns: table => new
+            {
+                Id = table.Column<int>(type: "int", nullable: false)
+                    .Annotation("SqlServer:Identity", "1, 1"),
+                RecordId = table.Column<string>(type: "nvarchar(255)", maxLength: 255, nullable: false),
+                TimeStamp = table.Column<DateTime>(type: "datetime", nullable: false),
+                ReplicationId = table.Column<int>(type: "int", nullable: false),
+                CreatedAt = table.Column<DateTime>(type: "datetime2", nullable: false),
+                UpdatedAt = table.Column<DateTime>(type: "datetime2", nullable: false),
+                IsDeleted = table.Column<bool>(type: "bit", nullable: false),
+                DeletedAt = table.Column<DateTime>(type: "datetime2", nullable: true)
+            },
+            constraints: table =>
+            {
+                table.PrimaryKey("PK_dbo.DeletedItem", x => x.Id);
+            });
+
+        migrationBuilder.CreateTable(
+            name: "FAB4Exclude",
+            columns: table => new
+            {
+                Id = table.Column<int>(type: "int", nullable: false),
+                CreatedAt = table.Column<DateTime>(type: "datetime2", nullable: false),
+                UpdatedAt = table.Column<DateTime>(type: "datetime2", nullable: false),
+                IsDeleted = table.Column<bool>(type: "bit", nullable: false),
+                DeletedAt = table.Column<DateTime>(type: "datetime2", nullable: true)
+            },
+            constraints: table =>
+            {
+                table.PrimaryKey("PK_dbo.FAB4Exclude", x => x.Id);
+            });
+
+        migrationBuilder.CreateTable(
+            name: "Filter",
+            columns: table => new
+            {
+                Id = table.Column<int>(type: "int", nullable: false)
+                    .Annotation("SqlServer:Identity", "1, 1"),
+                Name = table.Column<string>(type: "nvarchar(255)", maxLength: 255, nullable: false),
+                SerializedFilter = table.Column<string>(type: "nvarchar(3700)", maxLength: 3700, nullable: false),
+                CreatedAt = table.Column<DateTime>(type: "datetime2", nullable: false),
+                UpdatedAt = table.Column<DateTime>(type: "datetime2", nullable: false),
+                IsDeleted = table.Column<bool>(type: "bit", nullable: false),
+                DeletedAt = table.Column<DateTime>(type: "datetime2", nullable: true)
+            },
+            constraints: table =>
+            {
+                table.PrimaryKey("PK_dbo.Filter", x => x.Id);
+            });
+
+        migrationBuilder.CreateTable(
+            name: "geometry_columns",
+            columns: table => new
+            {
+                f_table_catalog = table.Column<string>(type: "varchar(128)", unicode: false, maxLength: 128, nullable: false),
+                f_table_schema = table.Column<string>(type: "varchar(128)", unicode: false, maxLength: 128, nullable: false),
+                f_table_name = table.Column<string>(type: "varchar(256)", unicode: false, maxLength: 256, nullable: false),
+                f_geometry_column = table.Column<string>(type: "varchar(256)", unicode: false, maxLength: 256, nullable: false),
+                coord_dimension = table.Column<int>(type: "int", nullable: false),
+                srid = table.Column<int>(type: "int", nullable: false),
+                geometry_type = table.Column<string>(type: "varchar(30)", unicode: false, maxLength: 30, nullable: false),
+                Id = table.Column<int>(type: "int", nullable: false),
+                CreatedAt = table.Column<DateTime>(type: "datetime2", nullable: false),
+                UpdatedAt = table.Column<DateTime>(type: "datetime2", nullable: false),
+                IsDeleted = table.Column<bool>(type: "bit", nullable: false),
+                DeletedAt = table.Column<DateTime>(type: "datetime2", nullable: true)
+            },
+            constraints: table =>
+            {
+                table.PrimaryKey("geometry_columns_pk", x => new { x.f_table_catalog, x.f_table_schema, x.f_table_name, x.f_geometry_column });
+            });
+
+        migrationBuilder.CreateTable(
+            name: "HistoricalAreaLocation",
+            columns: table => new
+            {
+                AreaId = table.Column<int>(type: "int", nullable: false),
+                LocationId = table.Column<int>(type: "int", nullable: false)
+            },
+            constraints: table =>
+            {
+                table.PrimaryKey("PK_HistoricalAreaLocation", x => new { x.AreaId, x.LocationId });
+            });
+
+        migrationBuilder.CreateTable(
+            name: "ImportLog",
+            columns: table => new
+            {
+                Id = table.Column<int>(type: "int", nullable: false)
+                    .Annotation("SqlServer:Identity", "1, 1"),
+                Timestamp = table.Column<DateTime>(type: "datetime2", nullable: false),
+                TimestampFinished = table.Column<DateTime>(type: "datetime2", nullable: false),
+                Runtime = table.Column<double>(type: "float", nullable: false),
+                SumRecordsProcessed = table.Column<int>(type: "int", nullable: false),
+                SumNewRecordsImported = table.Column<int>(type: "int", nullable: false),
+                SumUpdatedRecords = table.Column<int>(type: "int", nullable: false),
+                SumRecordsRejected = table.Column<int>(type: "int", nullable: false),
+                SumRecordsDeleted = table.Column<int>(type: "int", nullable: false),
+                SerializedObject = table.Column<string>(type: "nvarchar(max)", nullable: false),
+                Mode_Command = table.Column<int>(type: "int", nullable: false),
+                Mode_ProcessMode = table.Column<int>(type: "int", nullable: false),
+                Mode_PartitionYear = table.Column<int>(type: "int", nullable: false),
+                Mode_FilePath = table.Column<string>(type: "nvarchar(max)", nullable: true),
+                Mode_Dataset = table.Column<string>(type: "nvarchar(max)", nullable: true),
+                Mode_SensitiveRecords = table.Column<bool>(type: "bit", nullable: false),
+                CreatedAt = table.Column<DateTime>(type: "datetime2", nullable: false),
+                UpdatedAt = table.Column<DateTime>(type: "datetime2", nullable: false),
+                IsDeleted = table.Column<bool>(type: "bit", nullable: false),
+                DeletedAt = table.Column<DateTime>(type: "datetime2", nullable: true)
+            },
+            constraints: table =>
+            {
+                table.PrimaryKey("PK_dbo.ImportLog", x => x.Id);
+            });
+
+        migrationBuilder.CreateTable(
+            name: "ImportNotification",
+            columns: table => new
+            {
+                Id = table.Column<int>(type: "int", nullable: false)
+                    .Annotation("SqlServer:Identity", "1, 1"),
+                Timestamp = table.Column<DateTime>(type: "datetime2", nullable: false),
+                Subject = table.Column<string>(type: "nvarchar(250)", maxLength: 250, nullable: false),
+                Message = table.Column<string>(type: "nvarchar(max)", nullable: false),
+                Severity = table.Column<int>(type: "int", nullable: false),
+                SeverityDescription = table.Column<string>(type: "nvarchar(100)", maxLength: 100, nullable: false),
+                CreatedAt = table.Column<DateTime>(type: "datetime2", nullable: false),
+                UpdatedAt = table.Column<DateTime>(type: "datetime2", nullable: false),
+                IsDeleted = table.Column<bool>(type: "bit", nullable: false),
+                DeletedAt = table.Column<DateTime>(type: "datetime2", nullable: true)
+            },
+            constraints: table =>
+            {
+                table.PrimaryKey("PK_dbo.ImportNotification", x => x.Id);
+            });
+
+        migrationBuilder.CreateTable(
+            name: "ImportProgress",
+            columns: table => new
+            {
+                NodeId = table.Column<int>(type: "int", nullable: false),
+                LastCacheRowId = table.Column<int>(type: "int", nullable: false),
+                Round = table.Column<int>(type: "int", nullable: false),
+                Observations = table.Column<int>(type: "int", nullable: false),
+                UpdatedAt = table.Column<DateTime>(type: "datetime2", nullable: false)
+            },
+            constraints: table =>
+            {
+                table.PrimaryKey("PK_dbo.ImportProgress", x => x.NodeId);
+            });
+
+        migrationBuilder.CreateTable(
+            name: "ImportState",
+            columns: table => new
+            {
+                Id = table.Column<int>(type: "int", nullable: false),
+                Name = table.Column<string>(type: "nvarchar(max)", nullable: true),
+                UpdateMode = table.Column<int>(type: "int", nullable: false),
+                ReportedLastTrackDateInCache = table.Column<DateTime>(type: "datetime2", nullable: false),
+                ReportedTotalNumberOfRecordsInCache = table.Column<int>(type: "int", nullable: false),
+                ImportedNumberOfRecords = table.Column<int>(type: "int", nullable: false),
+                RejectedNumberOfRecords = table.Column<int>(type: "int", nullable: false),
+                DateLastProcessed = table.Column<DateTime>(type: "datetime2", nullable: false),
+                DateLastProcessedWithChangeInRecords = table.Column<DateTime>(type: "datetime2", nullable: false),
+                DateLastProcessedFinished = table.Column<DateTime>(type: "datetime2", nullable: false),
+                TrackDateOfLastRecordProcessed = table.Column<DateTime>(type: "datetime2", nullable: false),
+                LastRecordDateLastModified = table.Column<DateTime>(type: "datetime2", nullable: false),
+                LastRecordImportedCatalogNumber = table.Column<string>(type: "nvarchar(max)", nullable: true),
+                LastProcessResult = table.Column<string>(type: "nvarchar(max)", nullable: true),
+                FailCount = table.Column<int>(type: "int", nullable: true),
+                Doi = table.Column<string>(type: "nvarchar(255)", maxLength: 255, nullable: true),
+                GbifDataSetId = table.Column<Guid>(type: "uniqueidentifier", nullable: false),
+                CreatedAt = table.Column<DateTime>(type: "datetime2", nullable: false),
+                UpdatedAt = table.Column<DateTime>(type: "datetime2", nullable: false),
+                IsDeleted = table.Column<bool>(type: "bit", nullable: false),
+                DeletedAt = table.Column<DateTime>(type: "datetime2", nullable: true)
+            },
+            constraints: table =>
+            {
+                table.PrimaryKey("PK_dbo.ImportState", x => x.Id);
+            });
+
+        migrationBuilder.CreateTable(
+            name: "Location",
+            columns: table => new
+            {
+                Id = table.Column<int>(type: "int", nullable: false)
+                    .Annotation("SqlServer:Identity", "1, 1"),
+                LookupId = table.Column<string>(type: "nvarchar(50)", maxLength: 50, nullable: true),
+                Latitude = table.Column<double>(type: "float", nullable: true),
+                Longitude = table.Column<double>(type: "float", nullable: true),
+                CoordinatePrecision = table.Column<int>(type: "int", nullable: true),
+                East = table.Column<int>(type: "int", nullable: false),
+                North = table.Column<int>(type: "int", nullable: false),
+                Locality = table.Column<string>(type: "nvarchar(1000)", maxLength: 1000, nullable: true),
+                TimeStamp = table.Column<DateTime>(type: "datetime", nullable: false),
+                NodeId = table.Column<int>(type: "int", nullable: false),
+                LocationId = table.Column<string>(type: "nvarchar(50)", maxLength: 50, nullable: true),
+                Geometry = table.Column<Geometry>(type: "geometry", nullable: true),
+                GeometryTypeId = table.Column<byte>(type: "tinyint", nullable: false, computedColumnSql: "CAST(CASE [Geometry].STGeometryType()\n    WHEN 'Point'              THEN 1\n    WHEN 'Polygon'            THEN 2\n    WHEN 'MultiPolygon'       THEN 3\n    WHEN 'LineString'         THEN 4\n    WHEN 'MultiLineString'    THEN 5\n    WHEN 'GeometryCollection' THEN 6\n    ELSE 0\nEND AS TINYINT)", stored: true),
+                CreatedAt = table.Column<DateTime>(type: "datetime2", nullable: false),
+                UpdatedAt = table.Column<DateTime>(type: "datetime2", nullable: false),
+                IsDeleted = table.Column<bool>(type: "bit", nullable: false),
+                DeletedAt = table.Column<DateTime>(type: "datetime2", nullable: true)
+            },
+            constraints: table =>
+            {
+                table.PrimaryKey("PK_dbo.Location", x => x.Id);
+            });
+
+        migrationBuilder.CreateTable(
+            name: "LocationCountCacheLevel1",
+            columns: table => new
+            {
+                DimensionId = table.Column<byte>(type: "tinyint", nullable: false),
+                BucketId = table.Column<int>(type: "int", nullable: false),
+                LocationId = table.Column<int>(type: "int", nullable: false),
+                East = table.Column<int>(type: "int", nullable: false),
+                North = table.Column<int>(type: "int", nullable: false),
+                Mask = table.Column<byte>(type: "tinyint", nullable: false),
+                ObservationCount = table.Column<int>(type: "int", nullable: false),
+                MinRegistrationStatusId = table.Column<byte>(type: "tinyint", nullable: false),
+                MaxRegistrationStatusId = table.Column<byte>(type: "tinyint", nullable: false)
+            },
+            constraints: table =>
+            {
+                table.PrimaryKey("PK_LocationCountCacheLevel1", x => new { x.DimensionId, x.BucketId, x.East, x.North, x.LocationId, x.Mask });
+            });
+
+        migrationBuilder.CreateTable(
+            name: "LocationCountCacheState",
+            columns: table => new
+            {
+                Id = table.Column<byte>(type: "tinyint", nullable: false),
+                SchemaVersion = table.Column<int>(type: "int", nullable: false),
+                Status = table.Column<string>(type: "nvarchar(16)", maxLength: 16, nullable: false),
+                BuiltAt = table.Column<DateTime>(type: "datetime2", nullable: true),
+                SourceRows = table.Column<long>(type: "bigint", nullable: true),
+                DurationSeconds = table.Column<int>(type: "int", nullable: true)
+            },
+            constraints: table =>
+            {
+                table.PrimaryKey("PK_LocationCountCacheState", x => x.Id);
+            });
+
+        migrationBuilder.CreateTable(
+            name: "LocationListEntries",
+            columns: table => new
+            {
+                ListId = table.Column<int>(type: "int", nullable: false),
+                LocationId = table.Column<int>(type: "int", nullable: false)
+            },
+            constraints: table =>
+            {
+                table.PrimaryKey("PK_LocationListEntries", x => new { x.ListId, x.LocationId });
+            });
+
+        migrationBuilder.CreateTable(
+            name: "LocationLists",
+            columns: table => new
+            {
+                Id = table.Column<int>(type: "int", nullable: false)
+                    .Annotation("SqlServer:Identity", "1, 1"),
+                Hash = table.Column<byte[]>(type: "binary(32)", fixedLength: true, maxLength: 32, nullable: false),
+                LocationCount = table.Column<int>(type: "int", nullable: false),
+                CreatedAt = table.Column<DateTime>(type: "datetime2", nullable: false),
+                LastUsedAt = table.Column<DateTime>(type: "datetime2", nullable: false)
+            },
+            constraints: table =>
+            {
+                table.PrimaryKey("PK_LocationLists", x => x.Id);
+            });
+
+        migrationBuilder.CreateTable(
+            name: "MapLayer",
+            columns: table => new
+            {
+                Id = table.Column<int>(type: "int", nullable: false)
+                    .Annotation("SqlServer:Identity", "1, 1"),
+                Name = table.Column<string>(type: "nvarchar(200)", maxLength: 200, nullable: false),
+                SortOrder = table.Column<int>(type: "int", nullable: false, defaultValue: 100),
+                Type = table.Column<string>(type: "nvarchar(20)", maxLength: 20, nullable: false),
+                Url = table.Column<string>(type: "nvarchar(1000)", maxLength: 1000, nullable: false),
+                Layers = table.Column<string>(type: "nvarchar(500)", maxLength: 500, nullable: true),
+                Format = table.Column<string>(type: "nvarchar(100)", maxLength: 100, nullable: true),
+                Version = table.Column<string>(type: "nvarchar(20)", maxLength: 20, nullable: true),
+                Attribution = table.Column<string>(type: "nvarchar(1000)", maxLength: 1000, nullable: true),
+                MinScaleDenominator = table.Column<double>(type: "float", nullable: true),
+                MaxScaleDenominator = table.Column<double>(type: "float", nullable: true),
+                UseSingleImage = table.Column<bool>(type: "bit", nullable: false, defaultValue: false),
+                RetryAfterSeconds = table.Column<int>(type: "int", nullable: false, defaultValue: 0),
+                Opacity = table.Column<double>(type: "float", nullable: false, defaultValue: 1.0),
+                CreatedAt = table.Column<DateTime>(type: "datetime2", nullable: false),
+                UpdatedAt = table.Column<DateTime>(type: "datetime2", nullable: false),
+                IsDeleted = table.Column<bool>(type: "bit", nullable: false),
+                DeletedAt = table.Column<DateTime>(type: "datetime2", nullable: true)
+            },
+            constraints: table =>
+            {
+                table.PrimaryKey("PK_MapLayer", x => x.Id);
+            });
+
+        migrationBuilder.CreateTable(
+            name: "Maskeringsruter_16x16km",
+            columns: table => new
+            {
+                OBJECTID = table.Column<int>(type: "int", nullable: false)
+                    .Annotation("SqlServer:Identity", "1, 1"),
+                KRITERIUM_MASKERINGSRUTE = table.Column<int>(type: "int", nullable: true),
+                RUTEID = table.Column<string>(type: "char(50)", unicode: false, fixedLength: true, maxLength: 50, nullable: true),
+                SHAPE = table.Column<Geometry>(type: "geometry", nullable: true)
+            },
+            constraints: table =>
+            {
+                table.PrimaryKey("PK_Maskeringsruter_16x16km", x => x.OBJECTID);
+            });
+
+        migrationBuilder.CreateTable(
+            name: "Maskeringsruter_4x4km",
+            columns: table => new
+            {
+                OBJECTID = table.Column<int>(type: "int", nullable: false)
+                    .Annotation("SqlServer:Identity", "1, 1"),
+                KRITERIUM_MASKERINGSRUTE = table.Column<int>(type: "int", nullable: true),
+                RUTEID = table.Column<string>(type: "char(50)", unicode: false, fixedLength: true, maxLength: 50, nullable: true),
+                SHAPE = table.Column<Geometry>(type: "geometry", nullable: true)
+            },
+            constraints: table =>
+            {
+                table.PrimaryKey("PK_Maskeringsruter_4x4km", x => x.OBJECTID);
+            });
+
+        migrationBuilder.CreateTable(
+            name: "Maskeringsruter_8x8km",
+            columns: table => new
+            {
+                OBJECTID = table.Column<int>(type: "int", nullable: false)
+                    .Annotation("SqlServer:Identity", "1, 1"),
+                KRITERIUM_MASKERINGSRUTE = table.Column<int>(type: "int", nullable: true),
+                RUTEID = table.Column<string>(type: "char(50)", unicode: false, fixedLength: true, maxLength: 50, nullable: true),
+                SHAPE = table.Column<Geometry>(type: "geometry", nullable: true)
+            },
+            constraints: table =>
+            {
+                table.PrimaryKey("PK_Maskeringsruter_8x8km", x => x.OBJECTID);
+            });
+
+        migrationBuilder.CreateTable(
+            name: "MediaFileType",
+            columns: table => new
+            {
+                Id = table.Column<int>(type: "int", nullable: false),
+                MediaTypeName = table.Column<string>(type: "nvarchar(20)", maxLength: 20, nullable: true),
+                MimeType = table.Column<string>(type: "nvarchar(20)", maxLength: 20, nullable: true),
+                CreatedAt = table.Column<DateTime>(type: "datetime2", nullable: false),
+                UpdatedAt = table.Column<DateTime>(type: "datetime2", nullable: false),
+                IsDeleted = table.Column<bool>(type: "bit", nullable: false),
+                DeletedAt = table.Column<DateTime>(type: "datetime2", nullable: true)
+            },
+            constraints: table =>
+            {
+                table.PrimaryKey("PK_dbo.MediaFileType", x => x.Id);
+            });
+
+        migrationBuilder.CreateTable(
+            name: "Notifications",
+            columns: table => new
+            {
+                Id = table.Column<Guid>(type: "uniqueidentifier", nullable: false),
+                AlertType = table.Column<int>(type: "int", nullable: false),
+                Heading = table.Column<string>(type: "nvarchar(max)", nullable: false),
+                Description = table.Column<string>(type: "nvarchar(max)", nullable: false),
+                PublishFrom = table.Column<DateTime>(type: "datetime2", nullable: true),
+                PublishUntil = table.Column<DateTime>(type: "datetime2", nullable: true),
+                EventStart = table.Column<DateTime>(type: "datetime2", nullable: true),
+                EventEnd = table.Column<DateTime>(type: "datetime2", nullable: true),
+                CanClose = table.Column<bool>(type: "bit", nullable: false),
+                CreatedAt = table.Column<DateTime>(type: "datetime2", nullable: false),
+                UpdatedAt = table.Column<DateTime>(type: "datetime2", nullable: false),
+                IsDeleted = table.Column<bool>(type: "bit", nullable: false),
+                DeletedAt = table.Column<DateTime>(type: "datetime2", nullable: true)
+            },
+            constraints: table =>
+            {
+                table.PrimaryKey("PK_Notifications", x => x.Id);
+            });
+
+        migrationBuilder.CreateTable(
+            name: "ObservationEntityIndex",
+            columns: table => new
+            {
+                ObservationId = table.Column<int>(type: "int", nullable: false),
+                EntityTypeId = table.Column<int>(type: "int", nullable: false),
+                EntityId = table.Column<int>(type: "int", nullable: false),
+                TaxonGroupId = table.Column<int>(type: "int", nullable: false),
+                CategoryId = table.Column<int>(type: "int", nullable: true),
+                BasisOfRecordId = table.Column<int>(type: "int", nullable: false),
+                CoordinatePrecisionInMeters = table.Column<int>(type: "int", nullable: true),
+                MonthCollected = table.Column<byte>(type: "tinyint", nullable: true),
+                LocationId = table.Column<int>(type: "int", nullable: true),
+                DateTimeCollected = table.Column<DateTime>(type: "datetime2", nullable: true),
+                RegistrationStatusId = table.Column<byte>(type: "tinyint", nullable: false),
+                HasMediaFiles = table.Column<bool>(type: "bit", nullable: false),
+                SpeciesTaxonId = table.Column<int>(type: "int", nullable: true),
+                GenusTaxonId = table.Column<int>(type: "int", nullable: true),
+                FamilyTaxonId = table.Column<int>(type: "int", nullable: true),
+                OrderTaxonId = table.Column<int>(type: "int", nullable: true),
+                InstitutionOrgId = table.Column<int>(type: "int", nullable: true),
+                DatasetOrgId = table.Column<int>(type: "int", nullable: true),
+                BehaviorId = table.Column<byte>(type: "tinyint", nullable: true),
+                ChangedByAnnotation = table.Column<bool>(type: "bit", nullable: false),
+                HiddenByAnnotation = table.Column<bool>(type: "bit", nullable: false),
+                Sensitive = table.Column<bool>(type: "bit", nullable: false),
+                UncertainIdentification = table.Column<bool>(type: "bit", nullable: false),
+                Introduced = table.Column<bool>(type: "bit", nullable: false)
+            },
+            constraints: table =>
+            {
+                table.PrimaryKey("PK_ObservationEntityIndex", x => new { x.ObservationId, x.EntityTypeId, x.EntityId });
+            });
+
+        migrationBuilder.CreateTable(
+            name: "ObservationQualityType",
+            columns: table => new
+            {
+                Id = table.Column<int>(type: "int", nullable: false),
+                Value = table.Column<string>(type: "nvarchar(200)", maxLength: 200, nullable: false),
+                CreatedAt = table.Column<DateTime>(type: "datetime2", nullable: false),
+                UpdatedAt = table.Column<DateTime>(type: "datetime2", nullable: false),
+                IsDeleted = table.Column<bool>(type: "bit", nullable: false),
+                DeletedAt = table.Column<DateTime>(type: "datetime2", nullable: true)
+            },
+            constraints: table =>
+            {
+                table.PrimaryKey("PK_dbo.ObservationQualityType", x => x.Id);
+            });
+
+        migrationBuilder.CreateTable(
+            name: "ObservationTaxonHierarchy",
+            columns: table => new
+            {
+                ObservationId = table.Column<int>(type: "int", nullable: false),
+                KingdomTaxonId = table.Column<int>(type: "int", nullable: true),
+                SubkingdomTaxonId = table.Column<int>(type: "int", nullable: true),
+                PhylumTaxonId = table.Column<int>(type: "int", nullable: true),
+                SubphylumTaxonId = table.Column<int>(type: "int", nullable: true),
+                SuperclassTaxonId = table.Column<int>(type: "int", nullable: true),
+                ClassTaxonId = table.Column<int>(type: "int", nullable: true),
+                SubclassTaxonId = table.Column<int>(type: "int", nullable: true),
+                InfraclassTaxonId = table.Column<int>(type: "int", nullable: true),
+                CohortTaxonId = table.Column<int>(type: "int", nullable: true),
+                SuperorderTaxonId = table.Column<int>(type: "int", nullable: true),
+                OrderTaxonId = table.Column<int>(type: "int", nullable: true),
+                SuborderTaxonId = table.Column<int>(type: "int", nullable: true),
+                InfraorderTaxonId = table.Column<int>(type: "int", nullable: true),
+                SuperfamilyTaxonId = table.Column<int>(type: "int", nullable: true),
+                FamilyTaxonId = table.Column<int>(type: "int", nullable: true),
+                SubfamilyTaxonId = table.Column<int>(type: "int", nullable: true),
+                TribeTaxonId = table.Column<int>(type: "int", nullable: true),
+                SubtribeTaxonId = table.Column<int>(type: "int", nullable: true),
+                GenusTaxonId = table.Column<int>(type: "int", nullable: true),
+                SubgenusTaxonId = table.Column<int>(type: "int", nullable: true),
+                SectionTaxonId = table.Column<int>(type: "int", nullable: true),
+                SpeciesTaxonId = table.Column<int>(type: "int", nullable: true),
+                SubspeciesTaxonId = table.Column<int>(type: "int", nullable: true),
+                VarietyTaxonId = table.Column<int>(type: "int", nullable: true),
+                FormTaxonId = table.Column<int>(type: "int", nullable: true),
+                NotSetTaxonId = table.Column<int>(type: "int", nullable: true)
+            },
+            constraints: table =>
+            {
+                table.PrimaryKey("PK_ObservationTaxonHierarchy", x => x.ObservationId);
+            });
+
+        migrationBuilder.CreateTable(
+            name: "OrganizationType",
+            columns: table => new
+            {
+                Id = table.Column<int>(type: "int", nullable: false),
+                Name = table.Column<string>(type: "nvarchar(50)", maxLength: 50, nullable: false),
+                Description = table.Column<string>(type: "nvarchar(50)", maxLength: 50, nullable: false),
+                CreatedAt = table.Column<DateTime>(type: "datetime2", nullable: false),
+                UpdatedAt = table.Column<DateTime>(type: "datetime2", nullable: false),
+                IsDeleted = table.Column<bool>(type: "bit", nullable: false),
+                DeletedAt = table.Column<DateTime>(type: "datetime2", nullable: true)
+            },
+            constraints: table =>
+            {
+                table.PrimaryKey("PK_dbo.OrganizationType", x => x.Id);
+            });
+
+        migrationBuilder.CreateTable(
+            name: "ProcessSourceDataResult",
+            columns: table => new
+            {
+                Id = table.Column<int>(type: "int", nullable: false)
+                    .Annotation("SqlServer:Identity", "1, 1"),
+                SourceDataId = table.Column<int>(type: "int", nullable: false),
+                TimeStampStarted = table.Column<DateTime>(type: "datetime2", nullable: false),
+                TimeStampFinished = table.Column<DateTime>(type: "datetime2", nullable: false),
+                SingleDatabaseResult = table.Column<int>(type: "int", nullable: false),
+                ErrorMessage = table.Column<string>(type: "nvarchar(max)", nullable: true),
+                ProcessedRecordsCount = table.Column<int>(type: "int", nullable: false),
+                NewImportedRecordsCount = table.Column<int>(type: "int", nullable: false),
+                RejectedRecordsCount = table.Column<int>(type: "int", nullable: false),
+                WarningRecordsCount = table.Column<int>(type: "int", nullable: false),
+                DeletedRecordsCount = table.Column<int>(type: "int", nullable: false),
+                SerializedObject = table.Column<string>(type: "nvarchar(max)", nullable: true),
+                CreatedAt = table.Column<DateTime>(type: "datetime2", nullable: false),
+                UpdatedAt = table.Column<DateTime>(type: "datetime2", nullable: false),
+                IsDeleted = table.Column<bool>(type: "bit", nullable: false),
+                DeletedAt = table.Column<DateTime>(type: "datetime2", nullable: true)
+            },
+            constraints: table =>
+            {
+                table.PrimaryKey("PK_dbo.ProcessSourceDataResult", x => x.Id);
+            });
+
+        migrationBuilder.CreateTable(
+            name: "ProsessEngineHistory",
+            columns: table => new
+            {
+                Id = table.Column<int>(type: "int", nullable: false),
+                Name = table.Column<string>(type: "nvarchar(200)", maxLength: 200, nullable: false),
+                Description = table.Column<string>(type: "nvarchar(2000)", maxLength: 2000, nullable: false),
+                PublishDate = table.Column<DateTime>(type: "datetime", nullable: false),
+                CreatedAt = table.Column<DateTime>(type: "datetime2", nullable: false),
+                UpdatedAt = table.Column<DateTime>(type: "datetime2", nullable: false),
+                IsDeleted = table.Column<bool>(type: "bit", nullable: false),
+                DeletedAt = table.Column<DateTime>(type: "datetime2", nullable: true)
+            },
+            constraints: table =>
+            {
+                table.PrimaryKey("PK_dbo.ProsessEngineHistory", x => x.Id);
+            });
+
+        migrationBuilder.CreateTable(
+            name: "RecordNotificationType",
+            columns: table => new
+            {
+                Id = table.Column<int>(type: "int", nullable: false),
+                Value = table.Column<string>(type: "nvarchar(200)", maxLength: 200, nullable: false),
+                CreatedAt = table.Column<DateTime>(type: "datetime2", nullable: false),
+                UpdatedAt = table.Column<DateTime>(type: "datetime2", nullable: false),
+                IsDeleted = table.Column<bool>(type: "bit", nullable: false),
+                DeletedAt = table.Column<DateTime>(type: "datetime2", nullable: true)
+            },
+            constraints: table =>
+            {
+                table.PrimaryKey("PK_dbo.RecordNotificationType", x => x.Id);
+            });
+
+        migrationBuilder.CreateTable(
+            name: "RecordValidationType",
+            columns: table => new
+            {
+                Id = table.Column<int>(type: "int", nullable: false),
+                Value = table.Column<string>(type: "nvarchar(200)", maxLength: 200, nullable: false),
+                CreatedAt = table.Column<DateTime>(type: "datetime2", nullable: false),
+                UpdatedAt = table.Column<DateTime>(type: "datetime2", nullable: false),
+                IsDeleted = table.Column<bool>(type: "bit", nullable: false),
+                DeletedAt = table.Column<DateTime>(type: "datetime2", nullable: true)
+            },
+            constraints: table =>
+            {
+                table.PrimaryKey("PK_dbo.RecordValidationType", x => x.Id);
+            });
+
+        migrationBuilder.CreateTable(
+            name: "RejectedRecord",
+            columns: table => new
+            {
+                Id = table.Column<int>(type: "int", nullable: false)
+                    .Annotation("SqlServer:Identity", "1, 1"),
+                Gid = table.Column<string>(type: "nvarchar(400)", maxLength: 400, nullable: false),
+                SourceDataId = table.Column<int>(type: "int", nullable: false),
+                RecordId = table.Column<string>(type: "nvarchar(400)", maxLength: 400, nullable: false),
+                DatetimeRecordProsessed = table.Column<DateTime>(type: "datetime2", nullable: false),
+                TentativId = table.Column<string>(type: "nvarchar(400)", maxLength: 400, nullable: false),
+                InstitutionCode = table.Column<string>(type: "nvarchar(100)", maxLength: 100, nullable: false),
+                CollectionCode = table.Column<string>(type: "nvarchar(200)", maxLength: 200, nullable: false),
+                CreatedAt = table.Column<DateTime>(type: "datetime2", nullable: false),
+                UpdatedAt = table.Column<DateTime>(type: "datetime2", nullable: false),
+                IsDeleted = table.Column<bool>(type: "bit", nullable: false),
+                DeletedAt = table.Column<DateTime>(type: "datetime2", nullable: true)
+            },
+            constraints: table =>
+            {
+                table.PrimaryKey("PK_dbo.RejectedRecord", x => x.Id);
+            });
+
+        migrationBuilder.CreateTable(
+            name: "SavedFilter",
+            columns: table => new
+            {
+                Id = table.Column<int>(type: "int", nullable: false)
+                    .Annotation("SqlServer:Identity", "1, 1"),
+                PublicId = table.Column<Guid>(type: "uniqueidentifier", nullable: false),
+                UserId = table.Column<Guid>(type: "uniqueidentifier", nullable: false),
+                Name = table.Column<string>(type: "nvarchar(200)", maxLength: 200, nullable: false),
+                FilterJson = table.Column<string>(type: "nvarchar(max)", nullable: false),
+                MinX = table.Column<double>(type: "float", nullable: true),
+                MinY = table.Column<double>(type: "float", nullable: true),
+                MaxX = table.Column<double>(type: "float", nullable: true),
+                MaxY = table.Column<double>(type: "float", nullable: true),
+                IsDefault = table.Column<bool>(type: "bit", nullable: false, defaultValue: false),
+                CreatedAt = table.Column<DateTime>(type: "datetime2", nullable: false),
+                UpdatedAt = table.Column<DateTime>(type: "datetime2", nullable: false),
+                IsDeleted = table.Column<bool>(type: "bit", nullable: false),
+                DeletedAt = table.Column<DateTime>(type: "datetime2", nullable: true)
+            },
+            constraints: table =>
+            {
+                table.PrimaryKey("PK_SavedFilter", x => x.Id);
+            });
+
+        migrationBuilder.CreateTable(
+            name: "SlowQueryLog",
+            columns: table => new
+            {
+                Id = table.Column<int>(type: "int", nullable: false)
+                    .Annotation("SqlServer:Identity", "1, 1"),
+                Endpoint = table.Column<string>(type: "nvarchar(256)", maxLength: 256, nullable: false),
+                QueryTimeMs = table.Column<long>(type: "bigint", nullable: false),
+                ThresholdMs = table.Column<long>(type: "bigint", nullable: false),
+                RequestPath = table.Column<string>(type: "nvarchar(2048)", maxLength: 2048, nullable: true),
+                RequestBody = table.Column<string>(type: "nvarchar(4000)", maxLength: 4000, nullable: true),
+                OccurredAt = table.Column<DateTime>(type: "datetime2", nullable: false, defaultValueSql: "GETUTCDATE()")
+            },
+            constraints: table =>
+            {
+                table.PrimaryKey("PK_SlowQueryLog", x => x.Id);
+            });
+
+        migrationBuilder.CreateTable(
+            name: "spatial_ref_sys",
+            columns: table => new
+            {
+                srid = table.Column<int>(type: "int", nullable: false),
+                auth_name = table.Column<string>(type: "varchar(256)", unicode: false, maxLength: 256, nullable: true),
+                auth_srid = table.Column<int>(type: "int", nullable: true),
+                srtext = table.Column<string>(type: "varchar(2048)", unicode: false, maxLength: 2048, nullable: true),
+                proj4text = table.Column<string>(type: "varchar(2048)", unicode: false, maxLength: 2048, nullable: true)
+            },
+            constraints: table =>
+            {
+                table.PrimaryKey("PK__spatial___36B11BD5A2397CD6", x => x.srid);
+            });
+
+        migrationBuilder.CreateTable(
+            name: "Tag",
+            columns: table => new
+            {
+                Id = table.Column<int>(type: "int", nullable: false),
+                Name = table.Column<string>(type: "nvarchar(50)", maxLength: 50, nullable: false),
+                ObservationCount = table.Column<int>(type: "int", nullable: true),
+                CreatedAt = table.Column<DateTime>(type: "datetime2", nullable: false),
+                UpdatedAt = table.Column<DateTime>(type: "datetime2", nullable: false),
+                IsDeleted = table.Column<bool>(type: "bit", nullable: false),
+                DeletedAt = table.Column<DateTime>(type: "datetime2", nullable: true)
+            },
+            constraints: table =>
+            {
+                table.PrimaryKey("PK_dbo.Tag", x => x.Id);
+            });
+
+        migrationBuilder.CreateTable(
+            name: "TaxonGroup",
+            columns: table => new
+            {
+                Id = table.Column<int>(type: "int", nullable: false),
+                Name = table.Column<string>(type: "nvarchar(75)", maxLength: 75, nullable: false),
+                ObservationCount = table.Column<int>(type: "int", nullable: true),
+                CreatedAt = table.Column<DateTime>(type: "datetime2", nullable: false),
+                UpdatedAt = table.Column<DateTime>(type: "datetime2", nullable: false),
+                IsDeleted = table.Column<bool>(type: "bit", nullable: false),
+                DeletedAt = table.Column<DateTime>(type: "datetime2", nullable: true)
+            },
+            constraints: table =>
+            {
+                table.PrimaryKey("PK_dbo.TaxonGroup", x => x.Id);
+            });
+
+        migrationBuilder.CreateTable(
+            name: "TaxonomyState",
+            columns: table => new
+            {
+                Id = table.Column<int>(type: "int", nullable: false)
+                    .Annotation("SqlServer:Identity", "1, 1"),
+                LastEventProcessedTimeStamp = table.Column<DateTime>(type: "datetime", nullable: false),
+                CreatedAt = table.Column<DateTime>(type: "datetime2", nullable: false),
+                UpdatedAt = table.Column<DateTime>(type: "datetime2", nullable: false),
+                IsDeleted = table.Column<bool>(type: "bit", nullable: false),
+                DeletedAt = table.Column<DateTime>(type: "datetime2", nullable: true)
+            },
+            constraints: table =>
+            {
+                table.PrimaryKey("PK_dbo.TaxonomyState", x => x.Id);
+            });
+
+        migrationBuilder.CreateTable(
+            name: "TaxonRank",
+            columns: table => new
+            {
+                Id = table.Column<int>(type: "int", nullable: false),
+                Name = table.Column<string>(type: "nvarchar(25)", maxLength: 25, nullable: false),
+                CreatedAt = table.Column<DateTime>(type: "datetime2", nullable: false),
+                UpdatedAt = table.Column<DateTime>(type: "datetime2", nullable: false),
+                IsDeleted = table.Column<bool>(type: "bit", nullable: false),
+                DeletedAt = table.Column<DateTime>(type: "datetime2", nullable: true)
+            },
+            constraints: table =>
+            {
+                table.PrimaryKey("PK_dbo.TaxonRank", x => x.Id);
+            });
+
+        migrationBuilder.CreateTable(
+            name: "Users",
+            columns: table => new
+            {
+                Id = table.Column<Guid>(type: "uniqueidentifier", nullable: false),
+                Name = table.Column<string>(type: "nvarchar(100)", maxLength: 100, nullable: true),
+                Email = table.Column<string>(type: "nvarchar(100)", maxLength: 100, nullable: true),
+                CreatedAt = table.Column<DateTime>(type: "datetime2", nullable: false),
+                UpdatedAt = table.Column<DateTime>(type: "datetime2", nullable: false),
+                IsDeleted = table.Column<bool>(type: "bit", nullable: false),
+                DeletedAt = table.Column<DateTime>(type: "datetime2", nullable: true)
+            },
+            constraints: table =>
+            {
+                table.PrimaryKey("PK_Users", x => x.Id);
+            });
+
+        migrationBuilder.CreateTable(
+            name: "Area",
+            columns: table => new
+            {
+                Id = table.Column<int>(type: "int", nullable: false)
+                    .Annotation("SqlServer:Identity", "1, 1"),
+                DocumentId = table.Column<string>(type: "nvarchar(200)", maxLength: 200, nullable: false),
+                Fid = table.Column<string>(type: "nvarchar(50)", maxLength: 50, nullable: false),
+                Name = table.Column<string>(type: "nvarchar(200)", maxLength: 200, nullable: false),
+                AreaTypeId = table.Column<int>(type: "int", nullable: false),
+                ZoomLevel = table.Column<int>(type: "int", nullable: false),
+                ParentFid = table.Column<string>(type: "nvarchar(50)", maxLength: 50, nullable: false),
+                SyncDateTime = table.Column<DateTime>(type: "datetime", nullable: false),
+                ObservationCount = table.Column<int>(type: "int", nullable: true),
+                Bbox = table.Column<string>(type: "nvarchar(50)", maxLength: 50, nullable: false),
+                TimeStamp = table.Column<DateTime>(type: "datetime", nullable: false, defaultValue: new DateTime(1900, 1, 1, 0, 0, 0, 0, DateTimeKind.Unspecified)),
+                IsCurrent = table.Column<bool>(type: "bit", nullable: false),
+                WktPolygon = table.Column<Geometry>(type: "geometry", nullable: true),
+                Centroid = table.Column<Geometry>(type: "geometry", nullable: true, computedColumnSql: "([WktPolygon].[STCentroid]())", stored: false),
+                CreatedAt = table.Column<DateTime>(type: "datetime2", nullable: false),
+                UpdatedAt = table.Column<DateTime>(type: "datetime2", nullable: false),
+                IsDeleted = table.Column<bool>(type: "bit", nullable: false),
+                DeletedAt = table.Column<DateTime>(type: "datetime2", nullable: true)
+            },
+            constraints: table =>
+            {
+                table.PrimaryKey("PK_dbo.Area", x => x.Id);
+                table.ForeignKey(
+                    name: "FK_dbo.Area_dbo.AreaType_AreaTypeID",
+                    column: x => x.AreaTypeId,
+                    principalTable: "AreaType",
+                    principalColumn: "Id",
+                    onDelete: ReferentialAction.Cascade);
+            });
+
+        migrationBuilder.CreateTable(
+            name: "Category",
+            columns: table => new
+            {
+                Id = table.Column<int>(type: "int", nullable: false),
+                Code = table.Column<string>(type: "nvarchar(2)", maxLength: 2, nullable: false),
+                Name = table.Column<string>(type: "nvarchar(50)", maxLength: 50, nullable: false),
+                CategoryTypeId = table.Column<int>(type: "int", nullable: false),
+                ObservationCount = table.Column<int>(type: "int", nullable: true),
+                CreatedAt = table.Column<DateTime>(type: "datetime2", nullable: false),
+                UpdatedAt = table.Column<DateTime>(type: "datetime2", nullable: false),
+                IsDeleted = table.Column<bool>(type: "bit", nullable: false),
+                DeletedAt = table.Column<DateTime>(type: "datetime2", nullable: true)
+            },
+            constraints: table =>
+            {
+                table.PrimaryKey("PK_dbo.Category", x => x.Id);
+                table.ForeignKey(
+                    name: "FK_dbo.Category_dbo.CategoryType_CategoryTypeId",
+                    column: x => x.CategoryTypeId,
+                    principalTable: "CategoryType",
+                    principalColumn: "Id",
+                    onDelete: ReferentialAction.Cascade);
+            });
+
+        migrationBuilder.CreateTable(
+            name: "Organization",
+            columns: table => new
+            {
+                Id = table.Column<int>(type: "int", nullable: false)
+                    .Annotation("SqlServer:Identity", "1, 1"),
+                ParentId = table.Column<int>(type: "int", nullable: true),
+                ExternalId = table.Column<string>(type: "nvarchar(100)", maxLength: 100, nullable: true),
+                Code = table.Column<string>(type: "nvarchar(100)", maxLength: 100, nullable: true),
+                Name = table.Column<string>(type: "nvarchar(500)", maxLength: 500, nullable: false),
+                Description = table.Column<string>(type: "nvarchar(2000)", maxLength: 2000, nullable: true),
+                OrganizationTypeId = table.Column<int>(type: "int", nullable: false),
+                DateCreated = table.Column<DateTime>(type: "datetime", nullable: false),
+                DateModified = table.Column<DateTime>(type: "datetime", nullable: false),
+                ObservationCount = table.Column<int>(type: "int", nullable: true),
+                SourceDatasetId = table.Column<string>(type: "nvarchar(250)", maxLength: 250, nullable: true),
+                CreatedAt = table.Column<DateTime>(type: "datetime2", nullable: false),
+                UpdatedAt = table.Column<DateTime>(type: "datetime2", nullable: false),
+                IsDeleted = table.Column<bool>(type: "bit", nullable: false),
+                DeletedAt = table.Column<DateTime>(type: "datetime2", nullable: true)
+            },
+            constraints: table =>
+            {
+                table.PrimaryKey("PK_dbo.Organization", x => x.Id);
+                table.ForeignKey(
+                    name: "FK_dbo.Organization_dbo.OrganizationType_OrganizationTypeId",
+                    column: x => x.OrganizationTypeId,
+                    principalTable: "OrganizationType",
+                    principalColumn: "Id",
+                    onDelete: ReferentialAction.Cascade);
+                table.ForeignKey(
+                    name: "FK_dbo.Organization_dbo.Organization_ParentId",
+                    column: x => x.ParentId,
+                    principalTable: "Organization",
+                    principalColumn: "Id");
+            });
+
+        migrationBuilder.CreateTable(
+            name: "ProcessRecordResult",
+            columns: table => new
+            {
+                Id = table.Column<int>(type: "int", nullable: false)
+                    .Annotation("SqlServer:Identity", "1, 1"),
+                ErrorContext = table.Column<string>(type: "nvarchar(400)", maxLength: 400, nullable: false),
+                NotificationCode = table.Column<int>(type: "int", nullable: false),
+                ValidationCode = table.Column<int>(type: "int", nullable: false),
+                RejectedRecord_Id = table.Column<int>(type: "int", nullable: true),
+                CreatedAt = table.Column<DateTime>(type: "datetime2", nullable: false),
+                UpdatedAt = table.Column<DateTime>(type: "datetime2", nullable: false),
+                IsDeleted = table.Column<bool>(type: "bit", nullable: false),
+                DeletedAt = table.Column<DateTime>(type: "datetime2", nullable: true)
+            },
+            constraints: table =>
+            {
+                table.PrimaryKey("PK_dbo.ProcessRecordResult", x => x.Id);
+                table.ForeignKey(
+                    name: "FK_dbo.ProcessRecordResult_dbo.RejectedRecord_RejectedRecord_Id",
+                    column: x => x.RejectedRecord_Id,
+                    principalTable: "RejectedRecord",
+                    principalColumn: "Id");
+            });
+
+        migrationBuilder.CreateTable(
+            name: "Taxon",
+            columns: table => new
+            {
+                Id = table.Column<int>(type: "int", nullable: false),
+                TaxonRankId = table.Column<int>(type: "int", nullable: false),
+                ExternalTaxonId = table.Column<int>(type: "int", nullable: false),
+                ParentTaxonId = table.Column<int>(type: "int", nullable: false),
+                ValidScientificNameId = table.Column<int>(type: "int", nullable: false),
+                ValidScientificName = table.Column<string>(type: "nvarchar(100)", maxLength: 100, nullable: true),
+                ValidScientificNameAuthorship = table.Column<string>(type: "nvarchar(200)", maxLength: 200, nullable: true),
+                PreferredPopularName = table.Column<string>(type: "nvarchar(100)", maxLength: 100, nullable: true),
+                TaxonGroupId = table.Column<int>(type: "int", nullable: false),
+                ExistsInCountry = table.Column<bool>(type: "bit", nullable: false),
+                ScientificNameIdHiarchy = table.Column<string>(type: "nvarchar(200)", maxLength: 200, nullable: false),
+                TaxonIdHiarchy = table.Column<string>(type: "nvarchar(200)", maxLength: 200, nullable: false),
+                ObservationCount = table.Column<int>(type: "int", nullable: true),
+                CumulativeObservationCount = table.Column<int>(type: "int", nullable: true),
+                WeeklyObservationCount = table.Column<int>(type: "int", nullable: true),
+                WeeklyCumulativeObservationCount = table.Column<int>(type: "int", nullable: true),
+                DailyObservationCount = table.Column<int>(type: "int", nullable: true),
+                DailyCumulativeObservationCount = table.Column<int>(type: "int", nullable: true),
+                CreatedAt = table.Column<DateTime>(type: "datetime2", nullable: false),
+                UpdatedAt = table.Column<DateTime>(type: "datetime2", nullable: false),
+                IsDeleted = table.Column<bool>(type: "bit", nullable: false),
+                DeletedAt = table.Column<DateTime>(type: "datetime2", nullable: true)
+            },
+            constraints: table =>
+            {
+                table.PrimaryKey("PK_dbo.Taxon", x => x.Id);
+                table.ForeignKey(
+                    name: "FK_dbo.Taxon_dbo.TaxonGroup_TaxonGroupId",
+                    column: x => x.TaxonGroupId,
+                    principalTable: "TaxonGroup",
+                    principalColumn: "Id",
+                    onDelete: ReferentialAction.Cascade);
+                table.ForeignKey(
+                    name: "FK_dbo.Taxon_dbo.TaxonRank_TaxonRankId",
+                    column: x => x.TaxonRankId,
+                    principalTable: "TaxonRank",
+                    principalColumn: "Id",
+                    onDelete: ReferentialAction.Cascade);
+            });
+
+        migrationBuilder.CreateTable(
+            name: "LocationAreas",
+            columns: table => new
+            {
+                LocationId = table.Column<int>(type: "int", nullable: false),
+                AreaId = table.Column<int>(type: "int", nullable: false)
+            },
+            constraints: table =>
+            {
+                table.PrimaryKey("PK_dbo.LocationAreas", x => new { x.LocationId, x.AreaId });
+                table.ForeignKey(
+                    name: "FK_dbo.LocationAreas_dbo.Area_AreaId",
+                    column: x => x.AreaId,
+                    principalTable: "Area",
+                    principalColumn: "Id",
+                    onDelete: ReferentialAction.Cascade);
+                table.ForeignKey(
+                    name: "FK_dbo.LocationAreas_dbo.Location_LocationId",
+                    column: x => x.LocationId,
+                    principalTable: "Location",
+                    principalColumn: "Id",
+                    onDelete: ReferentialAction.Cascade);
+            });
+
+        migrationBuilder.CreateTable(
+            name: "OrganizationAlias",
+            columns: table => new
+            {
+                OrganizationId = table.Column<int>(type: "int", nullable: false),
+                Alias = table.Column<string>(type: "nvarchar(100)", maxLength: 100, nullable: false)
+            },
+            constraints: table =>
+            {
+                table.PrimaryKey("PK_OrganizationAlias", x => new { x.OrganizationId, x.Alias });
+                table.ForeignKey(
+                    name: "FK_OrganizationAlias_Organization",
+                    column: x => x.OrganizationId,
+                    principalTable: "Organization",
+                    principalColumn: "Id",
+                    onDelete: ReferentialAction.Cascade);
+            });
+
+        migrationBuilder.CreateTable(
+            name: "TaxonName",
+            columns: table => new
+            {
+                Id = table.Column<int>(type: "int", nullable: false),
+                Accepted = table.Column<bool>(type: "bit", nullable: false),
+                ScientificName = table.Column<string>(type: "nvarchar(100)", maxLength: 100, nullable: false),
+                ScientificNameAuthorship = table.Column<string>(type: "nvarchar(200)", maxLength: 200, nullable: true),
+                TaxonId = table.Column<int>(type: "int", nullable: true),
+                CreatedAt = table.Column<DateTime>(type: "datetime2", nullable: false),
+                UpdatedAt = table.Column<DateTime>(type: "datetime2", nullable: false),
+                IsDeleted = table.Column<bool>(type: "bit", nullable: false),
+                DeletedAt = table.Column<DateTime>(type: "datetime2", nullable: true)
+            },
+            constraints: table =>
+            {
+                table.PrimaryKey("PK_dbo.TaxonName", x => x.Id);
+                table.ForeignKey(
+                    name: "FK_dbo.TaxonName_dbo.Taxon_Taxon_Id",
+                    column: x => x.TaxonId,
+                    principalTable: "Taxon",
+                    principalColumn: "Id");
+            });
+
+        migrationBuilder.CreateTable(
+            name: "TaxonPopularName",
+            columns: table => new
+            {
+                Id = table.Column<int>(type: "int", nullable: false)
+                    .Annotation("SqlServer:Identity", "1, 1"),
+                SourceId = table.Column<int>(type: "int", nullable: false),
+                Language = table.Column<string>(type: "nvarchar(10)", maxLength: 10, nullable: false),
+                Name = table.Column<string>(type: "nvarchar(100)", maxLength: 100, nullable: false),
+                Preferred = table.Column<bool>(type: "bit", nullable: false),
+                TaxonId = table.Column<int>(type: "int", nullable: true),
+                CreatedAt = table.Column<DateTime>(type: "datetime2", nullable: false),
+                UpdatedAt = table.Column<DateTime>(type: "datetime2", nullable: false),
+                IsDeleted = table.Column<bool>(type: "bit", nullable: false),
+                DeletedAt = table.Column<DateTime>(type: "datetime2", nullable: true)
+            },
+            constraints: table =>
+            {
+                table.PrimaryKey("PK_dbo.TaxonPopularName", x => x.Id);
+                table.ForeignKey(
+                    name: "FK_dbo.TaxonPopularName_dbo.Taxon_Taxon_Id",
+                    column: x => x.TaxonId,
+                    principalTable: "Taxon",
+                    principalColumn: "Id");
+            });
+
+        migrationBuilder.CreateTable(
+            name: "TaxonProperty",
+            columns: table => new
+            {
+                Id = table.Column<int>(type: "int", nullable: false)
+                    .Annotation("SqlServer:Identity", "1, 1"),
+                TagGroup = table.Column<string>(type: "nvarchar(50)", maxLength: 50, nullable: false),
+                Prefix = table.Column<string>(type: "nvarchar(50)", maxLength: 50, nullable: false),
+                Context = table.Column<string>(type: "nvarchar(50)", maxLength: 50, nullable: false),
+                Tag = table.Column<string>(type: "nvarchar(50)", maxLength: 50, nullable: false),
+                Url = table.Column<string>(type: "nvarchar(500)", maxLength: 500, nullable: false),
+                ScientificName = table.Column<string>(type: "nvarchar(100)", maxLength: 100, nullable: true),
+                TaxonId = table.Column<int>(type: "int", nullable: true),
+                CreatedAt = table.Column<DateTime>(type: "datetime2", nullable: false),
+                UpdatedAt = table.Column<DateTime>(type: "datetime2", nullable: false),
+                IsDeleted = table.Column<bool>(type: "bit", nullable: false),
+                DeletedAt = table.Column<DateTime>(type: "datetime2", nullable: true)
+            },
+            constraints: table =>
+            {
+                table.PrimaryKey("PK_dbo.TaxonProperty", x => x.Id);
+                table.ForeignKey(
+                    name: "FK_dbo.TaxonProperty_dbo.Taxon_Taxon_Id",
+                    column: x => x.TaxonId,
+                    principalTable: "Taxon",
+                    principalColumn: "Id");
+            });
+
+        migrationBuilder.CreateTable(
+            name: "Observation",
+            columns: table => new
+            {
+                Id = table.Column<int>(type: "int", nullable: false)
+                    .Annotation("SqlServer:Identity", "1, 1"),
+                ProxyId = table.Column<string>(type: "nvarchar(255)", maxLength: 255, nullable: true),
+                DateLastModified = table.Column<DateTime>(type: "datetime2", nullable: false),
+                DateTimeCollected = table.Column<DateTime>(type: "datetime2", nullable: true),
+                DateTimeRecordImported = table.Column<DateTime>(type: "datetime2", nullable: false),
+                DateTimeRecordProcessed = table.Column<DateTime>(type: "datetime2", nullable: false),
+                NodeId = table.Column<int>(type: "int", nullable: false),
+                CatalogNumber = table.Column<string>(type: "nvarchar(200)", maxLength: 200, nullable: true),
+                InstitutionOrgId = table.Column<int>(type: "int", nullable: true),
+                DatasetOrgId = table.Column<int>(type: "int", nullable: true),
+                RegistrationStatusId = table.Column<byte>(type: "tinyint", nullable: false, defaultValue: (byte)1),
+                HasMediaFiles = table.Column<bool>(type: "bit", nullable: false, defaultValue: false),
+                BehaviorId = table.Column<byte>(type: "tinyint", nullable: true),
+                BasisOfRecordId = table.Column<int>(type: "int", nullable: false),
+                DatetimeIdentified = table.Column<DateTime>(type: "datetime2", nullable: true),
+                TaxonId = table.Column<int>(type: "int", nullable: false),
+                MatchedScientificNameId = table.Column<int>(type: "int", nullable: false),
+                TaxonGroupId = table.Column<int>(type: "int", nullable: false),
+                CategoryId = table.Column<int>(type: "int", nullable: true),
+                Latitude = table.Column<double>(type: "float", nullable: false),
+                Longitude = table.Column<double>(type: "float", nullable: false),
+                CoordinatePrecisionInMeters = table.Column<int>(type: "int", nullable: true),
+                East = table.Column<int>(type: "int", nullable: false),
+                North = table.Column<int>(type: "int", nullable: false),
+                LocationId = table.Column<int>(type: "int", nullable: true),
+                OccurrenceId = table.Column<string>(type: "nvarchar(255)", maxLength: 255, nullable: true),
+                HashCode = table.Column<int>(type: "int", nullable: false),
+                ProcessEngineId = table.Column<int>(type: "int", nullable: false),
+                YearCollected = table.Column<int>(type: "int", nullable: true, computedColumnSql: "(datepart(year,[DateTimeCollected]))", stored: false),
+                MonthCollected = table.Column<int>(type: "int", nullable: true, computedColumnSql: "(datepart(month,[DateTimeCollected]))", stored: false),
+                HasErrors = table.Column<bool>(type: "bit", nullable: false),
+                HasAnnotations = table.Column<bool>(type: "bit", nullable: false),
+                ChangedByAnnotation = table.Column<bool>(type: "bit", nullable: false, defaultValue: false),
+                HiddenByAnnotation = table.Column<bool>(type: "bit", nullable: false, defaultValue: false),
+                Sensitive = table.Column<bool>(type: "bit", nullable: false, defaultValue: false),
+                UncertainIdentification = table.Column<bool>(type: "bit", nullable: false, defaultValue: false),
+                Introduced = table.Column<bool>(type: "bit", nullable: false, defaultValue: false),
+                ObservationQualityTypeId = table.Column<int>(type: "int", nullable: true),
+                CreatedAt = table.Column<DateTime>(type: "datetime2", nullable: false),
+                UpdatedAt = table.Column<DateTime>(type: "datetime2", nullable: false),
+                IsDeleted = table.Column<bool>(type: "bit", nullable: false),
+                DeletedAt = table.Column<DateTime>(type: "datetime2", nullable: true)
+            },
+            constraints: table =>
+            {
+                table.PrimaryKey("PK_dbo.Observation", x => x.Id);
+                table.ForeignKey(
+                    name: "FK_dbo.Observation_dbo.BasisOfRecord_BasisOfRecordId",
+                    column: x => x.BasisOfRecordId,
+                    principalTable: "BasisOfRecord",
+                    principalColumn: "Id",
+                    onDelete: ReferentialAction.Cascade);
+                table.ForeignKey(
+                    name: "FK_dbo.Observation_dbo.Category_CategoryId",
+                    column: x => x.CategoryId,
+                    principalTable: "Category",
+                    principalColumn: "Id");
+                table.ForeignKey(
+                    name: "FK_dbo.Observation_dbo.Location_LocationId",
+                    column: x => x.LocationId,
+                    principalTable: "Location",
+                    principalColumn: "Id");
+                table.ForeignKey(
+                    name: "FK_dbo.Observation_dbo.ObservationQualityType_ObservationQualityTypeId",
+                    column: x => x.ObservationQualityTypeId,
+                    principalTable: "ObservationQualityType",
+                    principalColumn: "Id");
+                table.ForeignKey(
+                    name: "FK_dbo.Observation_dbo.TaxonName_MatchedScientificNameId",
+                    column: x => x.MatchedScientificNameId,
+                    principalTable: "TaxonName",
+                    principalColumn: "Id",
+                    onDelete: ReferentialAction.Cascade);
+                table.ForeignKey(
+                    name: "FK_dbo.Observation_dbo.Taxon_TaxonId",
+                    column: x => x.TaxonId,
+                    principalTable: "Taxon",
+                    principalColumn: "Id",
+                    onDelete: ReferentialAction.Cascade);
+            });
+
+        migrationBuilder.CreateTable(
+            name: "MediaFile",
+            columns: table => new
+            {
+                Id = table.Column<int>(type: "int", nullable: false)
+                    .Annotation("SqlServer:Identity", "1, 1"),
+                Origin = table.Column<string>(type: "nvarchar(2000)", maxLength: 2000, nullable: false),
+                Size = table.Column<int>(type: "int", nullable: false),
+                Downloaded = table.Column<bool>(type: "bit", nullable: false),
+                InDownloadqueue = table.Column<bool>(type: "bit", nullable: false),
+                DownloadRetryCount = table.Column<int>(type: "int", nullable: false),
+                Image = table.Column<byte[]>(type: "varbinary(max)", nullable: true),
+                MediaFileTypeId = table.Column<int>(type: "int", nullable: false),
+                License = table.Column<string>(type: "nvarchar(500)", maxLength: 500, nullable: true),
+                RightsHolder = table.Column<string>(type: "nvarchar(500)", maxLength: 500, nullable: true),
+                Description = table.Column<string>(type: "nvarchar(500)", maxLength: 500, nullable: true),
+                Observation_Id = table.Column<int>(type: "int", nullable: true),
+                CreatedAt = table.Column<DateTime>(type: "datetime2", nullable: false),
+                UpdatedAt = table.Column<DateTime>(type: "datetime2", nullable: false),
+                IsDeleted = table.Column<bool>(type: "bit", nullable: false),
+                DeletedAt = table.Column<DateTime>(type: "datetime2", nullable: true)
+            },
+            constraints: table =>
+            {
+                table.PrimaryKey("PK_dbo.MediaFile", x => x.Id);
+                table.ForeignKey(
+                    name: "FK_dbo.MediaFile_dbo.MediaFileType_MediaFileTypeId",
+                    column: x => x.MediaFileTypeId,
+                    principalTable: "MediaFileType",
+                    principalColumn: "Id",
+                    onDelete: ReferentialAction.Cascade);
+                table.ForeignKey(
+                    name: "FK_dbo.MediaFile_dbo.Observation_Observation_Id",
+                    column: x => x.Observation_Id,
+                    principalTable: "Observation",
+                    principalColumn: "Id");
+            });
+
+        migrationBuilder.CreateTable(
+            name: "ObservationBehaviors",
+            columns: table => new
+            {
+                ObservationId = table.Column<int>(type: "int", nullable: false),
+                BehaviorId = table.Column<int>(type: "int", nullable: false)
+            },
+            constraints: table =>
+            {
+                table.PrimaryKey("PK_dbo.ObservationBehaviors", x => new { x.ObservationId, x.BehaviorId });
+                table.ForeignKey(
+                    name: "FK_dbo.ObservationBehaviors_dbo.Behavior_BehaviorId",
+                    column: x => x.BehaviorId,
+                    principalTable: "Behavior",
+                    principalColumn: "Id",
+                    onDelete: ReferentialAction.Cascade);
+                table.ForeignKey(
+                    name: "FK_dbo.ObservationBehaviors_dbo.Observation_ObservationId",
+                    column: x => x.ObservationId,
+                    principalTable: "Observation",
+                    principalColumn: "Id",
+                    onDelete: ReferentialAction.Cascade);
+            });
+
+        migrationBuilder.CreateTable(
+            name: "ObservationDetails",
+            columns: table => new
+            {
+                Id = table.Column<int>(type: "int", nullable: false),
+                DatasetName = table.Column<string>(type: "nvarchar(1000)", maxLength: 1000, nullable: true),
+                DatasetId = table.Column<string>(type: "nvarchar(250)", maxLength: 250, nullable: true),
+                Collector = table.Column<string>(type: "nvarchar(250)", maxLength: 250, nullable: true),
+                IndividualCount = table.Column<string>(type: "nvarchar(100)", maxLength: 100, nullable: true),
+                Notes = table.Column<string>(type: "nvarchar(3500)", maxLength: 3500, nullable: true),
+                IdentifiedBy = table.Column<string>(type: "nvarchar(100)", maxLength: 100, nullable: true),
+                Locality = table.Column<string>(type: "nvarchar(100)", maxLength: 100, nullable: true),
+                Habitat = table.Column<string>(type: "nvarchar(2000)", maxLength: 2000, nullable: true),
+                Sex = table.Column<string>(type: "nvarchar(50)", maxLength: 50, nullable: true),
+                DateTimeCollectedStr = table.Column<string>(type: "nvarchar(15)", maxLength: 15, nullable: true),
+                AssociatedReferences = table.Column<string>(type: "nvarchar(max)", nullable: false),
+                CollectingMethod = table.Column<string>(type: "nvarchar(100)", maxLength: 100, nullable: true),
+                RecordNumber = table.Column<string>(type: "nvarchar(50)", maxLength: 50, nullable: true),
+                FieldNumber = table.Column<string>(type: "nvarchar(100)", maxLength: 100, nullable: true),
+                MeasurementMethod = table.Column<string>(type: "nvarchar(100)", maxLength: 100, nullable: true),
+                GeoreferenceRemarks = table.Column<string>(type: "nvarchar(50)", maxLength: 50, nullable: true),
+                Preparations = table.Column<string>(type: "nvarchar(200)", maxLength: 200, nullable: true),
+                OtherCatalogNumbers = table.Column<string>(type: "nvarchar(200)", maxLength: 200, nullable: true),
+                RelatedResourceId = table.Column<string>(type: "nvarchar(50)", maxLength: 50, nullable: true),
+                RelationshipOfResource = table.Column<string>(type: "nvarchar(50)", maxLength: 50, nullable: true),
+                TypeStatus = table.Column<string>(type: "nvarchar(50)", maxLength: 50, nullable: true),
+                EventTime = table.Column<string>(type: "nvarchar(100)", maxLength: 100, nullable: true),
+                MaximumElevationInMeters = table.Column<int>(type: "int", nullable: true),
+                MinimumElevationInMeters = table.Column<int>(type: "int", nullable: true),
+                VerbatimDepth = table.Column<string>(type: "nvarchar(100)", maxLength: 100, nullable: true),
+                DynamicProperties = table.Column<string>(type: "nvarchar(max)", nullable: true),
+                CreatedAt = table.Column<DateTime>(type: "datetime2", nullable: false),
+                UpdatedAt = table.Column<DateTime>(type: "datetime2", nullable: false),
+                IsDeleted = table.Column<bool>(type: "bit", nullable: false),
+                DeletedAt = table.Column<DateTime>(type: "datetime2", nullable: true)
+            },
+            constraints: table =>
+            {
+                table.PrimaryKey("PK_dbo.ObservationDetails", x => x.Id);
+                table.ForeignKey(
+                    name: "FK_dbo.ObservationDetails_dbo.Observation_Id",
+                    column: x => x.Id,
+                    principalTable: "Observation",
+                    principalColumn: "Id");
+            });
+
+        migrationBuilder.CreateTable(
+            name: "ObservationError",
+            columns: table => new
+            {
+                Id = table.Column<int>(type: "int", nullable: false)
+                    .Annotation("SqlServer:Identity", "1, 1"),
+                ObservationId = table.Column<int>(type: "int", nullable: false),
+                ValidationCode = table.Column<int>(type: "int", nullable: false),
+                ErrorContext = table.Column<string>(type: "nvarchar(400)", maxLength: 400, nullable: true),
+                DateTimeModified = table.Column<DateTime>(type: "datetime", nullable: false),
+                AnnotationId = table.Column<int>(type: "int", nullable: true),
+                CreatedAt = table.Column<DateTime>(type: "datetime2", nullable: false),
+                UpdatedAt = table.Column<DateTime>(type: "datetime2", nullable: false),
+                IsDeleted = table.Column<bool>(type: "bit", nullable: false),
+                DeletedAt = table.Column<DateTime>(type: "datetime2", nullable: true)
+            },
+            constraints: table =>
+            {
+                table.PrimaryKey("PK_dbo.ObservationError", x => x.Id);
+                table.ForeignKey(
+                    name: "FK_dbo.ObservationError_dbo.Observation_ObservationId",
+                    column: x => x.ObservationId,
+                    principalTable: "Observation",
+                    principalColumn: "Id",
+                    onDelete: ReferentialAction.Cascade);
+            });
+
+        migrationBuilder.CreateTable(
+            name: "ObservationLink",
+            columns: table => new
+            {
+                Id = table.Column<int>(type: "int", nullable: false)
+                    .Annotation("SqlServer:Identity", "1, 1"),
+                ObservationId = table.Column<int>(type: "int", nullable: false),
+                LinkedObservationId = table.Column<int>(type: "int", nullable: true),
+                Remarks = table.Column<string>(type: "nvarchar(max)", nullable: true),
+                CreatedAt = table.Column<DateTime>(type: "datetime2", nullable: false),
+                UpdatedAt = table.Column<DateTime>(type: "datetime2", nullable: false),
+                IsDeleted = table.Column<bool>(type: "bit", nullable: false),
+                DeletedAt = table.Column<DateTime>(type: "datetime2", nullable: true)
+            },
+            constraints: table =>
+            {
+                table.PrimaryKey("PK_dbo.ObservationLink", x => x.Id);
+                table.ForeignKey(
+                    name: "FK_dbo.ObservationLink_dbo.Observation_LinkedObservationId",
+                    column: x => x.LinkedObservationId,
+                    principalTable: "Observation",
+                    principalColumn: "Id");
+                table.ForeignKey(
+                    name: "FK_dbo.ObservationLink_dbo.Observation_ObservationId",
+                    column: x => x.ObservationId,
+                    principalTable: "Observation",
+                    principalColumn: "Id");
+            });
+
+        migrationBuilder.CreateTable(
+            name: "ObservationProject",
+            columns: table => new
+            {
+                ObservationId = table.Column<int>(type: "int", nullable: false),
+                ProjectOrgId = table.Column<int>(type: "int", nullable: false)
+            },
+            constraints: table =>
+            {
+                table.PrimaryKey("PK_ObservationProject", x => new { x.ObservationId, x.ProjectOrgId });
+                table.ForeignKey(
+                    name: "FK_ObservationProject_Observation",
+                    column: x => x.ObservationId,
+                    principalTable: "Observation",
+                    principalColumn: "Id",
+                    onDelete: ReferentialAction.Cascade);
+                table.ForeignKey(
+                    name: "FK_ObservationProject_Organization",
+                    column: x => x.ProjectOrgId,
+                    principalTable: "Organization",
+                    principalColumn: "Id",
+                    onDelete: ReferentialAction.Restrict);
+            });
+
+        migrationBuilder.CreateTable(
+            name: "ObservationTags",
+            columns: table => new
+            {
+                ObservationId = table.Column<int>(type: "int", nullable: false),
+                TagId = table.Column<int>(type: "int", nullable: false)
+            },
+            constraints: table =>
+            {
+                table.PrimaryKey("PK_dbo.ObservationTags", x => new { x.ObservationId, x.TagId });
+                table.ForeignKey(
+                    name: "FK_dbo.ObservationTags_dbo.Observation_ObservationId",
+                    column: x => x.ObservationId,
+                    principalTable: "Observation",
+                    principalColumn: "Id",
+                    onDelete: ReferentialAction.Cascade);
+                table.ForeignKey(
+                    name: "FK_dbo.ObservationTags_dbo.Tag_TagId",
+                    column: x => x.TagId,
+                    principalTable: "Tag",
+                    principalColumn: "Id",
+                    onDelete: ReferentialAction.Cascade);
+            });
+
+        migrationBuilder.CreateTable(
+            name: "ObservationTaxons",
+            columns: table => new
+            {
+                ObservationId = table.Column<int>(type: "int", nullable: false),
+                TaxonId = table.Column<int>(type: "int", nullable: false)
+            },
+            constraints: table =>
+            {
+                table.PrimaryKey("PK_dbo.ObservationTaxons", x => new { x.ObservationId, x.TaxonId });
+                table.ForeignKey(
+                    name: "FK_dbo.ObservationTaxons_dbo.Observation_ObservationId",
+                    column: x => x.ObservationId,
+                    principalTable: "Observation",
+                    principalColumn: "Id",
+                    onDelete: ReferentialAction.Cascade);
+                table.ForeignKey(
+                    name: "FK_dbo.ObservationTaxons_dbo.Taxon_TaxonId",
+                    column: x => x.TaxonId,
+                    principalTable: "Taxon",
+                    principalColumn: "Id");
+            });
+
+        migrationBuilder.CreateTable(
+            name: "SensitiveObservationData",
+            columns: table => new
+            {
+                ObservationId = table.Column<int>(type: "int", nullable: false),
+                Latitude = table.Column<double>(type: "float", nullable: false),
+                Longitude = table.Column<double>(type: "float", nullable: false),
+                CoordinatePrecisionInMeters = table.Column<int>(type: "int", nullable: true),
+                East = table.Column<int>(type: "int", nullable: false),
+                North = table.Column<int>(type: "int", nullable: false),
+                Locality = table.Column<string>(type: "nvarchar(100)", maxLength: 100, nullable: true),
+                Notes = table.Column<string>(type: "nvarchar(3500)", maxLength: 3500, nullable: true),
+                DateTimeCollected = table.Column<DateTime>(type: "datetime2", nullable: true),
+                Geometry = table.Column<Geometry>(type: "geometry", nullable: true),
+                MaskedProperties = table.Column<string>(type: "nvarchar(max)", nullable: true)
+            },
+            constraints: table =>
+            {
+                table.PrimaryKey("PK_dbo.SensitiveObservationData", x => x.ObservationId);
+                table.ForeignKey(
+                    name: "FK_dbo.SensitiveObservationData_dbo.Observation_ObservationId",
+                    column: x => x.ObservationId,
+                    principalTable: "Observation",
+                    principalColumn: "Id");
+            });
+
+        migrationBuilder.CreateIndex(
+            name: "IX_Area_AreaTypeId_Fid_IsCurrent",
+            table: "Area",
+            columns: new[] { "AreaTypeId", "Fid", "IsCurrent" });
+
+        migrationBuilder.CreateIndex(
+            name: "IX_Area_ZoomLevel_IsCurrent",
+            table: "Area",
+            columns: new[] { "ZoomLevel", "IsCurrent" });
+
+        migrationBuilder.CreateIndex(
+            name: "IX_AreaTypeID",
+            table: "Area",
+            columns: new[] { "AreaTypeId", "Id", "Fid" });
+
+        migrationBuilder.CreateIndex(
+            name: "IX_Fid",
+            table: "Area",
+            column: "Fid");
+
+        migrationBuilder.CreateIndex(
+            name: "IX_ParentFid",
+            table: "Area",
+            column: "ParentFid");
+
+        migrationBuilder.CreateIndex(
+            name: "NonClusteredIndex-20180305-111522",
+            table: "Area",
+            column: "Name");
+
+        migrationBuilder.CreateIndex(
+            name: "IX_CategoryTypeId",
+            table: "Category",
+            column: "CategoryTypeId");
+
+        migrationBuilder.CreateIndex(
+            name: "IX_CsvExportJob_Status",
+            table: "CsvExportJob",
+            column: "Status");
+
+        migrationBuilder.CreateIndex(
+            name: "IX_CsvExportJob_UserId",
+            table: "CsvExportJob",
+            column: "UserId");
+
+        migrationBuilder.CreateIndex(
+            name: "Ix_RecordId",
+            table: "DeletedItem",
+            column: "RecordId");
+
+        migrationBuilder.CreateIndex(
+            name: "Ix_TimeStamp",
+            table: "DeletedItem",
+            column: "TimeStamp");
+
+        migrationBuilder.CreateIndex(
+            name: "Ix_TimeStampWithRecordId",
+            table: "DeletedItem",
+            column: "TimeStamp");
+
+        migrationBuilder.CreateIndex(
+            name: "Ix_Time",
+            table: "ImportLog",
+            column: "Timestamp");
+
+        migrationBuilder.CreateIndex(
+            name: "IX_TimeStamp",
+            table: "ImportNotification",
+            column: "Timestamp");
+
+        migrationBuilder.CreateIndex(
+            name: "IX_CoordinatePrecision",
+            table: "Location",
+            column: "CoordinatePrecision");
+
+        migrationBuilder.CreateIndex(
+            name: "IX_EastNorth",
+            table: "Location",
+            columns: new[] { "East", "North" });
+
+        migrationBuilder.CreateIndex(
+            name: "IX_EastNorthGeom",
+            table: "Location",
+            column: "East");
+
+        migrationBuilder.CreateIndex(
+            name: "IX_Location_GeometryTypeEastNorth",
+            table: "Location",
+            columns: new[] { "GeometryTypeId", "East", "North" });
+
+        migrationBuilder.CreateIndex(
+            name: "IX_LookupId",
+            table: "Location",
+            column: "LookupId");
+
+        migrationBuilder.CreateIndex(
+            name: "IX_AreaId",
+            table: "LocationAreas",
+            column: "AreaId");
+
+        migrationBuilder.CreateIndex(
+            name: "IX_AreaId_LocationId",
+            table: "LocationAreas",
+            columns: new[] { "AreaId", "LocationId" });
+
+        migrationBuilder.CreateIndex(
+            name: "IX_LocationId",
+            table: "LocationAreas",
+            column: "LocationId");
+
+        migrationBuilder.CreateIndex(
+            name: "IX_LocationIdArea",
+            table: "LocationAreas",
+            columns: new[] { "LocationId", "AreaId" });
+
+        migrationBuilder.CreateIndex(
+            name: "IX_LocationLists_Hash",
+            table: "LocationLists",
+            column: "Hash",
+            unique: true);
+
+        migrationBuilder.CreateIndex(
+            name: "IX_MapLayer_Name",
+            table: "MapLayer",
+            column: "Name");
+
+        migrationBuilder.CreateIndex(
+            name: "IX_DownLoaded",
+            table: "MediaFile",
+            columns: new[] { "Downloaded", "MediaFileTypeId", "DownloadRetryCount" });
+
+        migrationBuilder.CreateIndex(
+            name: "IX_MediaFile_MediaFileTypeId",
+            table: "MediaFile",
+            column: "MediaFileTypeId");
+
+        migrationBuilder.CreateIndex(
+            name: "IX_Observation_Id",
+            table: "MediaFile",
+            column: "Observation_Id");
+
+        migrationBuilder.CreateIndex(
+            name: "IX_LocationId",
+            table: "Observation",
+            columns: new[] { "LocationId", "CategoryId" })
+            .Annotation("SqlServer:DataCompression", DataCompressionType.Page)
+            .Annotation("SqlServer:Include", new[] { "DateTimeCollected", "BasisOfRecordId", "TaxonId", "TaxonGroupId", "YearCollected", "MonthCollected", "Id", "HiddenByAnnotation" });
+
+        migrationBuilder.CreateIndex(
+            name: "IX_Observation_BasisOfRecordId",
+            table: "Observation",
+            column: "BasisOfRecordId");
+
+        migrationBuilder.CreateIndex(
+            name: "IX_Observation_CatalogNumber",
+            table: "Observation",
+            column: "CatalogNumber");
+
+        migrationBuilder.CreateIndex(
+            name: "IX_Observation_CategoryId",
+            table: "Observation",
+            column: "CategoryId");
+
+        migrationBuilder.CreateIndex(
+            name: "IX_Observation_ChangedByAnnotation",
+            table: "Observation",
+            columns: new[] { "ChangedByAnnotation", "DateTimeCollected", "Id" },
+            descending: new[] { false, true, true },
+            filter: "[ChangedByAnnotation] = 1")
+            .Annotation("SqlServer:Include", new[] { "HasMediaFiles", "BehaviorId", "CoordinatePrecisionInMeters" });
+
+        migrationBuilder.CreateIndex(
+            name: "IX_Observation_CoordinatePrecisionInMeters",
+            table: "Observation",
+            column: "CoordinatePrecisionInMeters");
+
+        migrationBuilder.CreateIndex(
+            name: "IX_Observation_DateLastModified",
+            table: "Observation",
+            column: "DateLastModified");
+
+        migrationBuilder.CreateIndex(
+            name: "IX_Observation_DateTimeCollected",
+            table: "Observation",
+            column: "DateTimeCollected");
+
+        migrationBuilder.CreateIndex(
+            name: "IX_Observation_HasMediaFiles",
+            table: "Observation",
+            columns: new[] { "HasMediaFiles", "DateTimeCollected", "Id" },
+            descending: new[] { false, true, true },
+            filter: "[HasMediaFiles] = 1")
+            .Annotation("SqlServer:DataCompression", DataCompressionType.Page)
+            .Annotation("SqlServer:Include", new[] { "BasisOfRecordId", "BehaviorId", "CategoryId", "CoordinatePrecisionInMeters", "DatasetOrgId", "InstitutionOrgId", "MonthCollected", "RegistrationStatusId", "TaxonGroupId", "TaxonId", "HiddenByAnnotation" });
+
+        migrationBuilder.CreateIndex(
+            name: "IX_Observation_HiddenByAnnotation",
+            table: "Observation",
+            columns: new[] { "HiddenByAnnotation", "DateTimeCollected", "Id" },
+            descending: new[] { false, true, true },
+            filter: "[HiddenByAnnotation] = 1")
+            .Annotation("SqlServer:Include", new[] { "HasMediaFiles", "BehaviorId", "CoordinatePrecisionInMeters" });
+
+        migrationBuilder.CreateIndex(
+            name: "IX_Observation_Introduced",
+            table: "Observation",
+            columns: new[] { "Introduced", "DateTimeCollected", "Id" },
+            descending: new[] { false, true, true },
+            filter: "[Introduced] = 1")
+            .Annotation("SqlServer:Include", new[] { "HasMediaFiles", "BehaviorId", "CoordinatePrecisionInMeters" });
+
+        migrationBuilder.CreateIndex(
+            name: "IX_Observation_LocationId",
+            table: "Observation",
+            column: "LocationId");
+
+        migrationBuilder.CreateIndex(
+            name: "IX_Observation_LocationId_HasErrors_HasAnnotations",
+            table: "Observation",
+            columns: new[] { "LocationId", "HasErrors", "HasAnnotations" });
+
+        migrationBuilder.CreateIndex(
+            name: "IX_Observation_MatchedScientificNameId",
+            table: "Observation",
+            column: "MatchedScientificNameId");
+
+        migrationBuilder.CreateIndex(
+            name: "IX_Observation_MonthCollected",
+            table: "Observation",
+            column: "MonthCollected");
+
+        migrationBuilder.CreateIndex(
+            name: "IX_Observation_ObservationQualityTypeId",
+            table: "Observation",
+            column: "ObservationQualityTypeId");
+
+        migrationBuilder.CreateIndex(
+            name: "IX_Observation_RegistrationStatusRare",
+            table: "Observation",
+            columns: new[] { "RegistrationStatusId", "DateTimeCollected", "Id" },
+            descending: new[] { false, true, true },
+            filter: "[RegistrationStatusId] IN (2, 3)")
+            .Annotation("SqlServer:Include", new[] { "HasMediaFiles", "BehaviorId", "CoordinatePrecisionInMeters" });
+
+        migrationBuilder.CreateIndex(
+            name: "IX_Observation_Sensitive",
+            table: "Observation",
+            columns: new[] { "Sensitive", "DateTimeCollected", "Id" },
+            descending: new[] { false, true, true },
+            filter: "[Sensitive] = 1")
+            .Annotation("SqlServer:Include", new[] { "HasMediaFiles", "BehaviorId", "CoordinatePrecisionInMeters" });
+
+        migrationBuilder.CreateIndex(
+            name: "IX_Observation_TaxonGroupId",
+            table: "Observation",
+            column: "TaxonGroupId");
+
+        migrationBuilder.CreateIndex(
+            name: "IX_Observation_TaxonGroupId_LocationId",
+            table: "Observation",
+            columns: new[] { "TaxonGroupId", "LocationId" });
+
+        migrationBuilder.CreateIndex(
+            name: "IX_Observation_TaxonId",
+            table: "Observation",
+            column: "TaxonId");
+
+        migrationBuilder.CreateIndex(
+            name: "IX_Observation_UncertainIdentification",
+            table: "Observation",
+            columns: new[] { "UncertainIdentification", "DateTimeCollected", "Id" },
+            descending: new[] { false, true, true },
+            filter: "[UncertainIdentification] = 1")
+            .Annotation("SqlServer:Include", new[] { "HasMediaFiles", "BehaviorId", "CoordinatePrecisionInMeters" });
+
+        migrationBuilder.CreateIndex(
+            name: "IX_Observation_YearCollected",
+            table: "Observation",
+            column: "YearCollected");
+
+        migrationBuilder.CreateIndex(
+            name: "IX_Observation_YearCollected_LocationId",
+            table: "Observation",
+            columns: new[] { "YearCollected", "LocationId" });
+
+        migrationBuilder.CreateIndex(
+            name: "IX_Rodliste",
+            table: "Observation",
+            columns: new[] { "TaxonId", "Id", "CoordinatePrecisionInMeters", "YearCollected" });
+
+        migrationBuilder.CreateIndex(
+            name: "IX_TaxonGroupId",
+            table: "Observation",
+            columns: new[] { "TaxonGroupId", "CategoryId" });
+
+        migrationBuilder.CreateIndex(
+            name: "IX_BehaviorId",
+            table: "ObservationBehaviors",
+            column: "BehaviorId");
+
+        migrationBuilder.CreateIndex(
+            name: "IX_Id",
+            table: "ObservationDetails",
+            column: "Id");
+
+        migrationBuilder.CreateIndex(
+            name: "IX_ObservationEntityIndex_EntityLookup",
+            table: "ObservationEntityIndex",
+            columns: new[] { "EntityTypeId", "EntityId", "TaxonGroupId", "CategoryId" });
+
+        migrationBuilder.CreateIndex(
+            name: "IX_OEI_AreaListView",
+            table: "ObservationEntityIndex",
+            columns: new[] { "EntityTypeId", "EntityId", "DateTimeCollected", "ObservationId" },
+            descending: new[] { false, false, true, true })
+            .Annotation("SqlServer:DataCompression", DataCompressionType.Page)
+            .Annotation("SqlServer:Include", new[] { "TaxonGroupId", "CategoryId", "HiddenByAnnotation" })
+            .Annotation("SqlServer:Online", true);
+
+        migrationBuilder.CreateIndex(
+            name: "IX_OEI_MediaListView",
+            table: "ObservationEntityIndex",
+            columns: new[] { "EntityTypeId", "EntityId", "DateTimeCollected", "ObservationId" },
+            descending: new[] { false, false, true, true },
+            filter: "[HasMediaFiles] = 1")
+            .Annotation("SqlServer:DataCompression", DataCompressionType.Page)
+            .Annotation("SqlServer:Include", new[] { "CategoryId", "TaxonGroupId", "HiddenByAnnotation" })
+            .Annotation("SqlServer:Online", true);
+
+        migrationBuilder.CreateIndex(
+            name: "IX_AnnotationId",
+            table: "ObservationError",
+            column: "AnnotationId");
+
+        migrationBuilder.CreateIndex(
+            name: "IX_ObservationId",
+            table: "ObservationError",
+            column: "ObservationId");
+
+        migrationBuilder.CreateIndex(
+            name: "IX_LinkedObservationId",
+            table: "ObservationLink",
+            column: "LinkedObservationId");
+
+        migrationBuilder.CreateIndex(
+            name: "IX_ObservationId",
+            table: "ObservationLink",
+            column: "ObservationId");
+
+        migrationBuilder.CreateIndex(
+            name: "IX_ObservationProject_Project",
+            table: "ObservationProject",
+            columns: new[] { "ProjectOrgId", "ObservationId" });
+
+        migrationBuilder.CreateIndex(
+            name: "IX_ObservationId",
+            table: "ObservationTags",
+            column: "ObservationId");
+
+        migrationBuilder.CreateIndex(
+            name: "IX_TagId",
+            table: "ObservationTags",
+            column: "TagId");
+
+        migrationBuilder.CreateIndex(
+            name: "IX_TagIdObsId",
+            table: "ObservationTags",
+            columns: new[] { "TagId", "ObservationId" });
+
+        migrationBuilder.CreateIndex(
+            name: "IX_OTH_Class",
+            table: "ObservationTaxonHierarchy",
+            column: "ClassTaxonId",
+            filter: "[ClassTaxonId] IS NOT NULL");
+
+        migrationBuilder.CreateIndex(
+            name: "IX_OTH_Cohort",
+            table: "ObservationTaxonHierarchy",
+            column: "CohortTaxonId",
+            filter: "[CohortTaxonId] IS NOT NULL");
+
+        migrationBuilder.CreateIndex(
+            name: "IX_OTH_Family",
+            table: "ObservationTaxonHierarchy",
+            column: "FamilyTaxonId",
+            filter: "[FamilyTaxonId] IS NOT NULL");
+
+        migrationBuilder.CreateIndex(
+            name: "IX_OTH_Form",
+            table: "ObservationTaxonHierarchy",
+            column: "FormTaxonId",
+            filter: "[FormTaxonId] IS NOT NULL");
+
+        migrationBuilder.CreateIndex(
+            name: "IX_OTH_Genus",
+            table: "ObservationTaxonHierarchy",
+            column: "GenusTaxonId",
+            filter: "[GenusTaxonId] IS NOT NULL");
+
+        migrationBuilder.CreateIndex(
+            name: "IX_OTH_Infraclass",
+            table: "ObservationTaxonHierarchy",
+            column: "InfraclassTaxonId",
+            filter: "[InfraclassTaxonId] IS NOT NULL");
+
+        migrationBuilder.CreateIndex(
+            name: "IX_OTH_Infraorder",
+            table: "ObservationTaxonHierarchy",
+            column: "InfraorderTaxonId",
+            filter: "[InfraorderTaxonId] IS NOT NULL");
+
+        migrationBuilder.CreateIndex(
+            name: "IX_OTH_Kingdom",
+            table: "ObservationTaxonHierarchy",
+            column: "KingdomTaxonId",
+            filter: "[KingdomTaxonId] IS NOT NULL");
+
+        migrationBuilder.CreateIndex(
+            name: "IX_OTH_NotSet",
+            table: "ObservationTaxonHierarchy",
+            column: "NotSetTaxonId",
+            filter: "[NotSetTaxonId] IS NOT NULL");
+
+        migrationBuilder.CreateIndex(
+            name: "IX_OTH_Order",
+            table: "ObservationTaxonHierarchy",
+            column: "OrderTaxonId",
+            filter: "[OrderTaxonId] IS NOT NULL");
+
+        migrationBuilder.CreateIndex(
+            name: "IX_OTH_Phylum",
+            table: "ObservationTaxonHierarchy",
+            column: "PhylumTaxonId",
+            filter: "[PhylumTaxonId] IS NOT NULL");
+
+        migrationBuilder.CreateIndex(
+            name: "IX_OTH_Section",
+            table: "ObservationTaxonHierarchy",
+            column: "SectionTaxonId",
+            filter: "[SectionTaxonId] IS NOT NULL");
+
+        migrationBuilder.CreateIndex(
+            name: "IX_OTH_Species",
+            table: "ObservationTaxonHierarchy",
+            column: "SpeciesTaxonId",
+            filter: "[SpeciesTaxonId] IS NOT NULL");
+
+        migrationBuilder.CreateIndex(
+            name: "IX_OTH_Subclass",
+            table: "ObservationTaxonHierarchy",
+            column: "SubclassTaxonId",
+            filter: "[SubclassTaxonId] IS NOT NULL");
+
+        migrationBuilder.CreateIndex(
+            name: "IX_OTH_Subfamily",
+            table: "ObservationTaxonHierarchy",
+            column: "SubfamilyTaxonId",
+            filter: "[SubfamilyTaxonId] IS NOT NULL");
+
+        migrationBuilder.CreateIndex(
+            name: "IX_OTH_Subgenus",
+            table: "ObservationTaxonHierarchy",
+            column: "SubgenusTaxonId",
+            filter: "[SubgenusTaxonId] IS NOT NULL");
+
+        migrationBuilder.CreateIndex(
+            name: "IX_OTH_Subkingdom",
+            table: "ObservationTaxonHierarchy",
+            column: "SubkingdomTaxonId",
+            filter: "[SubkingdomTaxonId] IS NOT NULL");
+
+        migrationBuilder.CreateIndex(
+            name: "IX_OTH_Suborder",
+            table: "ObservationTaxonHierarchy",
+            column: "SuborderTaxonId",
+            filter: "[SuborderTaxonId] IS NOT NULL");
+
+        migrationBuilder.CreateIndex(
+            name: "IX_OTH_Subphylum",
+            table: "ObservationTaxonHierarchy",
+            column: "SubphylumTaxonId",
+            filter: "[SubphylumTaxonId] IS NOT NULL");
+
+        migrationBuilder.CreateIndex(
+            name: "IX_OTH_Subspecies",
+            table: "ObservationTaxonHierarchy",
+            column: "SubspeciesTaxonId",
+            filter: "[SubspeciesTaxonId] IS NOT NULL");
+
+        migrationBuilder.CreateIndex(
+            name: "IX_OTH_Subtribe",
+            table: "ObservationTaxonHierarchy",
+            column: "SubtribeTaxonId",
+            filter: "[SubtribeTaxonId] IS NOT NULL");
+
+        migrationBuilder.CreateIndex(
+            name: "IX_OTH_Superclass",
+            table: "ObservationTaxonHierarchy",
+            column: "SuperclassTaxonId",
+            filter: "[SuperclassTaxonId] IS NOT NULL");
+
+        migrationBuilder.CreateIndex(
+            name: "IX_OTH_Superfamily",
+            table: "ObservationTaxonHierarchy",
+            column: "SuperfamilyTaxonId",
+            filter: "[SuperfamilyTaxonId] IS NOT NULL");
+
+        migrationBuilder.CreateIndex(
+            name: "IX_OTH_Superorder",
+            table: "ObservationTaxonHierarchy",
+            column: "SuperorderTaxonId",
+            filter: "[SuperorderTaxonId] IS NOT NULL");
+
+        migrationBuilder.CreateIndex(
+            name: "IX_OTH_Tribe",
+            table: "ObservationTaxonHierarchy",
+            column: "TribeTaxonId",
+            filter: "[TribeTaxonId] IS NOT NULL");
+
+        migrationBuilder.CreateIndex(
+            name: "IX_OTH_Variety",
+            table: "ObservationTaxonHierarchy",
+            column: "VarietyTaxonId",
+            filter: "[VarietyTaxonId] IS NOT NULL");
+
+        migrationBuilder.CreateIndex(
+            name: "IX_TaxonId",
+            table: "ObservationTaxons",
+            columns: new[] { "TaxonId", "ObservationId" });
+
+        migrationBuilder.CreateIndex(
+            name: "IX_ExternalId",
+            table: "Organization",
+            column: "ExternalId");
+
+        migrationBuilder.CreateIndex(
+            name: "IX_Organization_SourceDatasetId",
+            table: "Organization",
+            columns: new[] { "ParentId", "SourceDatasetId" });
+
+        migrationBuilder.CreateIndex(
+            name: "IX_OrganizationTypeId",
+            table: "Organization",
+            column: "OrganizationTypeId");
+
+        migrationBuilder.CreateIndex(
+            name: "IX_ParentId",
+            table: "Organization",
+            column: "ParentId");
+
+        migrationBuilder.CreateIndex(
+            name: "IX_OrganizationAlias_Alias",
+            table: "OrganizationAlias",
+            column: "Alias",
+            unique: true);
+
+        migrationBuilder.CreateIndex(
+            name: "IX_RejectedRecord_Id",
+            table: "ProcessRecordResult",
+            column: "RejectedRecord_Id");
+
+        migrationBuilder.CreateIndex(
+            name: "IxNotificationCode",
+            table: "ProcessRecordResult",
+            column: "NotificationCode");
+
+        migrationBuilder.CreateIndex(
+            name: "IxValidationCode",
+            table: "ProcessRecordResult",
+            column: "ValidationCode");
+
+        migrationBuilder.CreateIndex(
+            name: "Ix_Gid",
+            table: "RejectedRecord",
+            column: "Gid");
+
+        migrationBuilder.CreateIndex(
+            name: "Ix_InstitutionCode",
+            table: "RejectedRecord",
+            columns: new[] { "InstitutionCode", "CollectionCode" });
+
+        migrationBuilder.CreateIndex(
+            name: "IX_RecordId",
+            table: "RejectedRecord",
+            column: "RecordId");
+
+        migrationBuilder.CreateIndex(
+            name: "Ix_SourceDataId",
+            table: "RejectedRecord",
+            columns: new[] { "SourceDataId", "DatetimeRecordProsessed" },
+            descending: new[] { false, true });
+
+        migrationBuilder.CreateIndex(
+            name: "NonClusteredIndex-20171028-195228",
+            table: "RejectedRecord",
+            column: "RecordId");
+
+        migrationBuilder.CreateIndex(
+            name: "IX_SavedFilter_PublicId",
+            table: "SavedFilter",
+            column: "PublicId",
+            unique: true);
+
+        migrationBuilder.CreateIndex(
+            name: "IX_SavedFilter_UserId",
+            table: "SavedFilter",
+            column: "UserId");
+
+        migrationBuilder.CreateIndex(
+            name: "IX_ObservationId",
+            table: "SensitiveObservationData",
+            column: "ObservationId");
+
+        migrationBuilder.CreateIndex(
+            name: "IX_SlowQueryLog_Endpoint",
+            table: "SlowQueryLog",
+            column: "Endpoint");
+
+        migrationBuilder.CreateIndex(
+            name: "IX_SlowQueryLog_OccurredAt",
+            table: "SlowQueryLog",
+            column: "OccurredAt");
+
+        migrationBuilder.CreateIndex(
+            name: "IX_PrefferedPopularname",
+            table: "Taxon",
+            column: "PreferredPopularName");
+
+        migrationBuilder.CreateIndex(
+            name: "IX_TaxonGroupId",
+            table: "Taxon",
+            column: "TaxonGroupId");
+
+        migrationBuilder.CreateIndex(
+            name: "IX_TaxonRank_TaxonHirachy",
+            table: "Taxon",
+            columns: new[] { "TaxonRankId", "TaxonIdHiarchy" });
+
+        migrationBuilder.CreateIndex(
+            name: "IX_TaxonRankId",
+            table: "Taxon",
+            column: "TaxonRankId");
+
+        migrationBuilder.CreateIndex(
+            name: "IX_ValidScientificName",
+            table: "Taxon",
+            column: "ValidScientificName");
+
+        migrationBuilder.CreateIndex(
+            name: "IxParentTaxonId",
+            table: "Taxon",
+            column: "ParentTaxonId");
+
+        migrationBuilder.CreateIndex(
+            name: "IxParentTaxonId_Id_ObsCount",
+            table: "Taxon",
+            column: "ParentTaxonId");
+
+        migrationBuilder.CreateIndex(
+            name: "NonClusteredIndex-20190129-153041",
+            table: "Taxon",
+            column: "PreferredPopularName");
+
+        migrationBuilder.CreateIndex(
+            name: "IX_ScientificName",
+            table: "TaxonName",
+            column: "ScientificName");
+
+        migrationBuilder.CreateIndex(
+            name: "IX_Taxon_Id",
+            table: "TaxonName",
+            column: "TaxonId");
+
+        migrationBuilder.CreateIndex(
+            name: "IX_Taxon_Id",
+            table: "TaxonPopularName",
+            column: "TaxonId");
+
+        migrationBuilder.CreateIndex(
+            name: "IX_Taxon_Id",
+            table: "TaxonProperty",
+            column: "TaxonId");
+
+        // --- De to indeksene EF-modellen ikke kjenner -----------------------
+        //
+        // BEGGE MÅ STÅ HER, ELLERS FORSVINNER DE. Alt over er generert fra
+        // modellen; disse to kan ikke uttrykkes der, og i den gamle kjeden lå de
+        // utenfor den:
+        //
+        //  - Columnstore-indeksen ble laget av rå SQL i
+        //    20260820150000_AddObservationEntityIndexColumnstore og utvidet
+        //    gjennom ytterligere 14 migrasjoner. Kolonnelisten her er den siste.
+        //
+        //  - Spatialindeksen ble ALDRI laget av noen migrasjon. Den er arvet fra
+        //    Artskart 2s base, og en database bygget fra kjeden fikk den aldri.
+        //    Verdiene er lest ut av sys.spatial_index_tessellations i
+        //    Artskart3IndexProdLikeTestMigrations.
+        //
+        // suppressTransaction fordi en columnstore-indeks ikke kan lages inne i
+        // en brukertransaksjon.
+        migrationBuilder.Sql("""
+            CREATE NONCLUSTERED COLUMNSTORE INDEX IX_OEI_Columnstore
+            ON dbo.ObservationEntityIndex
+                (ObservationId, EntityTypeId, EntityId,
+                 TaxonGroupId, CategoryId, BasisOfRecordId, RegistrationStatusId,
+                 HasMediaFiles, DateTimeCollected, CoordinatePrecisionInMeters,
+                 SpeciesTaxonId, GenusTaxonId, FamilyTaxonId, OrderTaxonId)
+            WITH (MAXDOP = 4);
+            """, suppressTransaction: true);
+
+        migrationBuilder.Sql("""
+            CREATE SPATIAL INDEX [SpatialIndex-Geometry] ON dbo.Location (Geometry)
+            USING GEOMETRY_GRID
+            WITH (BOUNDING_BOX = (-1000000, 1500000, 6000000, 9400000),
+                  GRIDS = (MEDIUM, MEDIUM, MEDIUM, MEDIUM),
+                  CELLS_PER_OBJECT = 16);
+            """);
+    }
+
+    /// <inheritdoc />
+    protected override void Down(MigrationBuilder migrationBuilder)
+    {
+        migrationBuilder.DropTable(
+            name: "__MigrationHistory");
+
+        migrationBuilder.DropTable(
+            name: "AreaCountCacheBucketMember");
+
+        migrationBuilder.DropTable(
+            name: "AreaCountCacheLevel1");
+
+        migrationBuilder.DropTable(
+            name: "AreaCountCacheLevel2");
+
+        migrationBuilder.DropTable(
+            name: "AreaCountCacheState");
+
+        migrationBuilder.DropTable(
+            name: "CommandLog");
+
+        migrationBuilder.DropTable(
+            name: "CsvExportJob");
+
+        migrationBuilder.DropTable(
+            name: "DataSource");
+
+        migrationBuilder.DropTable(
+            name: "DeletedItem");
+
+        migrationBuilder.DropTable(
+            name: "FAB4Exclude");
+
+        migrationBuilder.DropTable(
+            name: "Filter");
+
+        migrationBuilder.DropTable(
+            name: "geometry_columns");
+
+        migrationBuilder.DropTable(
+            name: "HistoricalAreaLocation");
+
+        migrationBuilder.DropTable(
+            name: "ImportLog");
+
+        migrationBuilder.DropTable(
+            name: "ImportNotification");
+
+        migrationBuilder.DropTable(
+            name: "ImportProgress");
+
+        migrationBuilder.DropTable(
+            name: "ImportState");
+
+        migrationBuilder.DropTable(
+            name: "LocationAreas");
+
+        migrationBuilder.DropTable(
+            name: "LocationCountCacheLevel1");
+
+        migrationBuilder.DropTable(
+            name: "LocationCountCacheState");
+
+        migrationBuilder.DropTable(
+            name: "LocationListEntries");
+
+        migrationBuilder.DropTable(
+            name: "LocationLists");
+
+        migrationBuilder.DropTable(
+            name: "MapLayer");
+
+        migrationBuilder.DropTable(
+            name: "Maskeringsruter_16x16km");
+
+        migrationBuilder.DropTable(
+            name: "Maskeringsruter_4x4km");
+
+        migrationBuilder.DropTable(
+            name: "Maskeringsruter_8x8km");
+
+        migrationBuilder.DropTable(
+            name: "MediaFile");
+
+        migrationBuilder.DropTable(
+            name: "Notifications");
+
+        migrationBuilder.DropTable(
+            name: "ObservationBehaviors");
+
+        migrationBuilder.DropTable(
+            name: "ObservationDetails");
+
+        migrationBuilder.DropTable(
+            name: "ObservationEntityIndex");
+
+        migrationBuilder.DropTable(
+            name: "ObservationError");
+
+        migrationBuilder.DropTable(
+            name: "ObservationLink");
+
+        migrationBuilder.DropTable(
+            name: "ObservationProject");
+
+        migrationBuilder.DropTable(
+            name: "ObservationTags");
+
+        migrationBuilder.DropTable(
+            name: "ObservationTaxonHierarchy");
+
+        migrationBuilder.DropTable(
+            name: "ObservationTaxons");
+
+        migrationBuilder.DropTable(
+            name: "OrganizationAlias");
+
+        migrationBuilder.DropTable(
+            name: "ProcessRecordResult");
+
+        migrationBuilder.DropTable(
+            name: "ProcessSourceDataResult");
+
+        migrationBuilder.DropTable(
+            name: "ProsessEngineHistory");
+
+        migrationBuilder.DropTable(
+            name: "RecordNotificationType");
+
+        migrationBuilder.DropTable(
+            name: "RecordValidationType");
+
+        migrationBuilder.DropTable(
+            name: "SavedFilter");
+
+        migrationBuilder.DropTable(
+            name: "SensitiveObservationData");
+
+        migrationBuilder.DropTable(
+            name: "SlowQueryLog");
+
+        migrationBuilder.DropTable(
+            name: "spatial_ref_sys");
+
+        migrationBuilder.DropTable(
+            name: "TaxonomyState");
+
+        migrationBuilder.DropTable(
+            name: "TaxonPopularName");
+
+        migrationBuilder.DropTable(
+            name: "TaxonProperty");
+
+        migrationBuilder.DropTable(
+            name: "Users");
+
+        migrationBuilder.DropTable(
+            name: "Area");
+
+        migrationBuilder.DropTable(
+            name: "MediaFileType");
+
+        migrationBuilder.DropTable(
+            name: "Behavior");
+
+        migrationBuilder.DropTable(
+            name: "Tag");
+
+        migrationBuilder.DropTable(
+            name: "Organization");
+
+        migrationBuilder.DropTable(
+            name: "RejectedRecord");
+
+        migrationBuilder.DropTable(
+            name: "Observation");
+
+        migrationBuilder.DropTable(
+            name: "AreaType");
+
+        migrationBuilder.DropTable(
+            name: "OrganizationType");
+
+        migrationBuilder.DropTable(
+            name: "BasisOfRecord");
+
+        migrationBuilder.DropTable(
+            name: "Category");
+
+        migrationBuilder.DropTable(
+            name: "Location");
+
+        migrationBuilder.DropTable(
+            name: "ObservationQualityType");
+
+        migrationBuilder.DropTable(
+            name: "TaxonName");
+
+        migrationBuilder.DropTable(
+            name: "CategoryType");
+
+        migrationBuilder.DropTable(
+            name: "Taxon");
+
+        migrationBuilder.DropTable(
+            name: "TaxonGroup");
+
+        migrationBuilder.DropTable(
+            name: "TaxonRank");
+    }
+}

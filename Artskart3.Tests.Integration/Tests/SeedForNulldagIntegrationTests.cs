@@ -8,7 +8,7 @@ using Tag = Artskart3.Core.Domain.Enums.Tag;
 namespace Artskart3.Tests.Integration.Tests;
 
 /// <summary>
-/// SQL-en i migrasjonen <c>SeedImportPrerequisites</c>, kjørt mot ekte SQL Server.
+/// SQL-en i migrasjonen <c>SeedReferenceData</c>, kjørt mot ekte SQL Server.
 ///
 /// HVORFOR DEN IKKE BARE LESER FIXTURE-BASEN. Fixturen bygger skjemaet med
 /// <c>EnsureCreatedAsync()</c>, altså fra MODELLEN — den kjører aldri migrasjonene. En
@@ -32,7 +32,7 @@ public sealed class SeedForNulldagIntegrationTests
 
     /// <summary>SQL-setningene migrasjonen faktisk kjører, i rekkefølge.</summary>
     private static List<string> Seedsetninger() =>
-        [.. new SeedImportPrerequisites().UpOperations
+        [.. new SeedReferenceData().UpOperations
             .OfType<SqlOperation>()
             .Select(x => x.Sql)];
 
@@ -51,7 +51,7 @@ public sealed class SeedForNulldagIntegrationTests
 
         var setninger = Seedsetninger();
 
-        setninger.Should().HaveCount(3, "migrasjonen seeder tre tabeller");
+        setninger.Should().HaveCount(6, "migrasjonen seeder seks tabeller med rå SQL");
 
         for (var i = 0; i < ganger; i++)
         {
