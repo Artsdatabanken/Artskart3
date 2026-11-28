@@ -156,6 +156,30 @@ builder.Services.AddHttpClient<IDataSourceDocumentSource, RavenDataSourceSource>
 });
 builder.Services.AddScoped<DataSourceRefreshService>();
 
+// Omraaderegisteret. KILDEN ER ARTSKART 2s SQL-INDEKS og ikke RavenDB - se
+// AreaMirrorOptions for hvorfor. Registreres BARE naar tilkoblingen er satt: uten den
+// kjorer importen paa omraadene som staar i basen, og det er en gyldig kjoring.
+builder.Services.AddSingleton(
+    builder.Configuration.GetSection(AreaMirrorOptions.SectionName).Get<AreaMirrorOptions>()
+    ?? new AreaMirrorOptions());
+
+var omradeKilde = builder.Configuration.GetConnectionString("AreaSourceIndex");
+
+if (!string.IsNullOrWhiteSpace(omradeKilde))
+{
+    builder.Services.AddScoped<IAreaSource>(sp => new SqlAreaSource(
+        omradeKilde,
+        ImportStagingSchema.Srid,
+        sp.GetRequiredService<ILogger<SqlAreaSource>>()));
+
+    builder.Services.AddScoped<AreaRefreshService>();
+}
+else
+{
+    logger.LogInformation(
+        "ConnectionStrings:AreaSourceIndex er ikke satt. Omraadespeilingen er av.");
+}
+
 builder.Services.AddScoped<TaxonomyRefreshService>();
 builder.Services.AddScoped<TaxonomyRefreshJob>();
 

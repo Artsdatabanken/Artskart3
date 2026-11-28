@@ -2,6 +2,7 @@ using Artskart3.Core.Application.Import.Writing;
 using Artskart3.Core.Application.Maintenance;
 using Artskart3.Core.Application.Import;
 using Artskart3.Workers.Maintenance;
+using Artskart3.Workers.Areas;
 using Artskart3.Workers.DataSources;
 using Artskart3.Workers.Taxonomy;
 using Hangfire;
@@ -135,6 +136,8 @@ public class ImportJob
     /// grensesnitt for én kaller er mer omflytting enn det er verdt.
     /// </summary>
     private readonly DatabaseMaintenanceJob _vedlikehold;
+    private readonly AreaRefreshService? _omradespeiling;
+    private readonly AreaMirrorOptions _omrader;
     private readonly DataSourceRefreshService _datakildespeiling;
     private readonly DataSourceMirrorOptions _datakilder;
     private readonly TaxonomyRefreshService _taksonomispeiling;
@@ -148,17 +151,21 @@ public class ImportJob
         IObservationCountService tellinger,
         ICountCacheMaintenance buffere,
         DatabaseMaintenanceJob vedlikehold,
+        AreaMirrorOptions omrader,
         DataSourceRefreshService datakildespeiling,
         DataSourceMirrorOptions datakilder,
         TaxonomyRefreshService taksonomispeiling,
         TaxonomyOptions taksonomi,
         IImportStateStore tilstand,
-        ILogger<ImportJob> logger)
+        ILogger<ImportJob> logger,
+        AreaRefreshService? omradespeiling = null)
     {
         _importService = importService;
         _tellinger = tellinger;
         _buffere = buffere;
         _vedlikehold = vedlikehold;
+        _omrader = omrader;
+        _omradespeiling = omradespeiling;
         _datakildespeiling = datakildespeiling;
         _datakilder = datakilder;
         _taksonomispeiling = taksonomispeiling;
@@ -191,6 +198,8 @@ public class ImportJob
 
         await SpeilDatakildene(cancellationToken);
 
+        await SpeilOmradene(cancellationToken);
+
         await SpeilTaksonomien(cancellationToken);
 
         var resultater = await _importService.ImportActiveNodesAsync(cancellationToken);
@@ -211,6 +220,69 @@ public class ImportJob
         }
 
         await KjørEtterarbeid(resultater, cancellationToken);
+    }
+
+    /// <summary>
+    /// Områderegisteret speiles fra en eksisterende Artskart 3-indeks.
+    ///
+    /// ETTER DATAKILDENE, FØR TAKSONOMIEN — men rekkefølgen mot de to andre er egentlig
+    /// fri; den er her fordi områdene hører til samme forberedelse. Det som MÅ holde er
+    /// at den ligger før importen: <c>LocationAreas</c> skrives av publiseringen, så en
+    /// lokalitet importert før områdene finnes får ingen koblinger.
+    ///
+    /// KILDEN ER EN A3-INDEKS, ikke Raven og ikke Artskart 2 — se <see cref="AreaMirrorOptions"/>.
+    /// Ravens kopi avviker fra det som står i indeksen i dag, og å speile derfra ville
+    /// endret områdetilknytningen vi har målt gullsettet mot.
+    ///
+    /// UREGISTRERT KILDE ER EN GYLDIG KJØRING. Er <c>ConnectionStrings:AreaSourceIndex</c>
+    /// ikke satt, registreres tjenesten ikke, og importen bruker områdene som står i
+    /// basen — slik den har gjort fram til nå.
+    ///
+    /// KASTER IKKE VIDERE, av samme grunn som de to andre speilingene.
+    /// </summary>
+    private async Task SpeilOmradene(CancellationToken cancellationToken)
+    {
+        if (_omradespeiling is null)
+        {
+            _logger.LogInformation(
+                "Ingen områdekilde er registrert (ConnectionStrings:AreaSourceIndex). Importen "
+                + "bruker områdene som står i basen.");
+
+            return;
+        }
+
+        if (!_omrader.RefreshBeforeImport)
+        {
+            _logger.LogInformation(
+                "Områdespeilingen er av (AreaMirror:RefreshBeforeImport). Importen bruker "
+                + "områdene som står i basen.");
+
+            return;
+        }
+
+        try
+        {
+            var resultat = await _omradespeiling.RefreshAsync(cancellationToken);
+
+            if (resultat.GeometryChanged > 0)
+            {
+                // GJENTATT HER OG IKKE BARE I TJENESTEN. En endret områdegeometri gjør
+                // LocationAreas foreldet for lokaliteter som alt er importert, og det
+                // rettes først når nodene leses om. Tallet hører i importloggen, ikke
+                // bare i speilingens egen.
+                _logger.LogWarning(
+                    "{Antall} områder endret geometri eller IsCurrent. LocationAreas for "
+                    + "eksisterende lokaliteter er foreldet til nodene importeres om — "
+                    + "vurder UpdateMode = ReIndex på de berørte.",
+                    resultat.GeometryChanged);
+            }
+        }
+        catch (Exception feil)
+        {
+            _logger.LogError(feil,
+                "Områdespeilingen feilet. Importen kjører videre på områdene som står i "
+                + "basen.");
+        }
     }
 
     /// <summary>
