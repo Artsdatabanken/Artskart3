@@ -2,6 +2,7 @@ using Artskart3.Core.Application.Import.Writing;
 using Artskart3.Core.Application.Maintenance;
 using Artskart3.Core.Application.Import;
 using Artskart3.Workers.Maintenance;
+using Artskart3.Workers.DataSources;
 using Artskart3.Workers.Taxonomy;
 using Hangfire;
 
@@ -134,6 +135,8 @@ public class ImportJob
     /// grensesnitt for én kaller er mer omflytting enn det er verdt.
     /// </summary>
     private readonly DatabaseMaintenanceJob _vedlikehold;
+    private readonly DataSourceRefreshService _datakildespeiling;
+    private readonly DataSourceMirrorOptions _datakilder;
     private readonly TaxonomyRefreshService _taksonomispeiling;
     private readonly TaxonomyOptions _taksonomi;
     private readonly IImportStateStore _tilstand;
@@ -145,6 +148,8 @@ public class ImportJob
         IObservationCountService tellinger,
         ICountCacheMaintenance buffere,
         DatabaseMaintenanceJob vedlikehold,
+        DataSourceRefreshService datakildespeiling,
+        DataSourceMirrorOptions datakilder,
         TaxonomyRefreshService taksonomispeiling,
         TaxonomyOptions taksonomi,
         IImportStateStore tilstand,
@@ -154,6 +159,8 @@ public class ImportJob
         _tellinger = tellinger;
         _buffere = buffere;
         _vedlikehold = vedlikehold;
+        _datakildespeiling = datakildespeiling;
+        _datakilder = datakilder;
         _taksonomispeiling = taksonomispeiling;
         _taksonomi = taksonomi;
         _tilstand = tilstand;
@@ -182,6 +189,8 @@ public class ImportJob
         // verdier, en sletting og innsetting som går opp i null, og en koordinatretting.
         await _buffere.UgyldiggjørAsync(cancellationToken);
 
+        await SpeilDatakildene(cancellationToken);
+
         await SpeilTaksonomien(cancellationToken);
 
         var resultater = await _importService.ImportActiveNodesAsync(cancellationToken);
@@ -202,6 +211,45 @@ public class ImportJob
         }
 
         await KjørEtterarbeid(resultater, cancellationToken);
+    }
+
+    /// <summary>
+    /// Datakilderegisteret speiles fra Artskart 2s RavenDB.
+    ///
+    /// FØRST I KJEDEN, FØR TAKSONOMIEN. Den avgjør hvilke noder som i det hele tatt
+    /// finnes: er <c>DataSource</c> tom, logger importen «Ingen noder å importere» og
+    /// gjør ingenting. Registeret finnes BARE i Raven — Artskart 2s indeksdatabase har
+    /// ingen <c>DataSource</c>-tabell.
+    ///
+    /// SPEILES HVER KJØRING fordi registeret redigeres i Artskart 2 gjennom overgangen.
+    /// En node som settes sensitiv eller får nye overstyringer mellom to netter skal
+    /// behandles riktig ved neste kjøring.
+    ///
+    /// KASTER IKKE VIDERE. En retry fra Hangfire ville reimportert alt fordi Raven ikke
+    /// svarte. Importen kjører videre på registeret som står i basen — og er det tomt,
+    /// sier den fra selv.
+    /// </summary>
+    private async Task SpeilDatakildene(CancellationToken cancellationToken)
+    {
+        if (!_datakilder.RefreshBeforeImport)
+        {
+            _logger.LogInformation(
+                "Datakildespeilingen er av (DataSourceMirror:RefreshBeforeImport). Importen "
+                + "bruker registeret som står i basen.");
+
+            return;
+        }
+
+        try
+        {
+            await _datakildespeiling.RefreshAsync(cancellationToken);
+        }
+        catch (Exception feil)
+        {
+            _logger.LogError(feil,
+                "Datakildespeilingen feilet. Importen kjører videre på registeret som "
+                + "står i basen.");
+        }
     }
 
     /// <summary>

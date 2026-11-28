@@ -17,6 +17,7 @@ using Artskart3.Core.Application.Import.Writing;
 using Artskart3.Infrastructure.Import.Writing;
 using Artskart3.Infrastructure.Maintenance;
 using Artskart3.Workers.Maintenance;
+using Artskart3.Workers.DataSources;
 using Artskart3.Workers.Taxonomy;
 using Artskart3.Core.Application.Taxonomy;
 using Artskart3.Workers.Areas;
@@ -141,6 +142,20 @@ builder.Services.AddHttpClient<ITaxonomySource, RavenTaxonomySource>((sp, klient
     // 180 000 taksoner i én strøm. Standardtimeouten på 100 sekunder holder ikke.
     klient.Timeout = TimeSpan.FromMinutes(30);
 });
+// Datakilderegisteret. MIDLERTIDIG av samme grunn som taksonomispeilingen: naar
+// Artskart 3 tar over, fjernes RavenDB og registeret lever i SQL Server.
+builder.Services.AddSingleton(
+    builder.Configuration.GetSection(DataSourceMirrorOptions.SectionName).Get<DataSourceMirrorOptions>()
+    ?? new DataSourceMirrorOptions());
+builder.Services.AddHttpClient<IDataSourceDocumentSource, RavenDataSourceSource>((sp, klient) =>
+{
+    var oppsett = sp.GetRequiredService<DataSourceMirrorOptions>();
+
+    klient.BaseAddress = new Uri(oppsett.BaseAddress);
+    klient.Timeout = TimeSpan.FromSeconds(oppsett.TimeoutSeconds);
+});
+builder.Services.AddScoped<DataSourceRefreshService>();
+
 builder.Services.AddScoped<TaxonomyRefreshService>();
 builder.Services.AddScoped<TaxonomyRefreshJob>();
 
