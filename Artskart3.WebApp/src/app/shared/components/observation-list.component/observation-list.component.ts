@@ -5,6 +5,7 @@ import { LoggingService } from '@shared/logging.service';
 import { LocaleDatePipe } from '@shared/pipes/locale-date.pipe';
 import { ObservationListInfoDto } from '@shared/types/api.types';
 import { ObservationTreeComponent } from '../observation-tree/observation-tree.component';
+import { LoadingIndicatorComponent } from '../loading-indicator/loading-indicator.component';
 import {
   buildObservationTree,
   hasUnknownCategory,
@@ -16,7 +17,7 @@ import {
 
 @Component({
   selector: 'app-observation-list',
-  imports: [TranslateModule, ObservationTreeComponent],
+  imports: [TranslateModule, ObservationTreeComponent, LoadingIndicatorComponent],
   schemas: [CUSTOM_ELEMENTS_SCHEMA],
   templateUrl: './observation-list.component.html',
   styleUrl: './observation-list.component.css',
@@ -77,6 +78,7 @@ export class ObservationListComponent {
       this.logger.error('Invalid observation grouping', 'ObservationList', value);
       return;
     }
+
     this.currentFilter.set(grouping);
   }
 }
