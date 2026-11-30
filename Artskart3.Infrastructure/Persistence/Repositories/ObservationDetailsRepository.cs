@@ -2,6 +2,7 @@ using System.Linq.Expressions;
 using System.Text.RegularExpressions;
 using Artskart3.Core.Application.DTOs;
 using Artskart3.Core.Application.Persistence;
+using Artskart3.Core.Application.Validation;
 using Artskart3.Core.Domain.Entities;
 using Artskart3.Core.Domain.RepositoryInterfaces;
 using Artskart3.Infrastructure.Persistence.Extensions;
@@ -51,6 +52,7 @@ public sealed partial class ObservationDetailsRepository(
             Dataset = context.Set<Organization>().Where(org => org.Id == o.DatasetOrgId && !org.IsDeleted)
                 .Select(org => org.Name).FirstOrDefault(),
             CatalogNumber = o.CatalogNumber,
+            OriginalUrl = OriginalObservationUrl.FromAssociatedReferences(o.ObservationDetail != null ? o.ObservationDetail.AssociatedReferences : null),
         }).AsSplitQuery().SingleOrDefaultAsync(cancellationToken);
         if (detail is null) return null;
 
@@ -95,6 +97,18 @@ public sealed partial class ObservationDetailsRepository(
         }
         return detail;
     }
+
+    public Task<ObservationMapLocation?> GetMapLocationAsync(int id, CancellationToken cancellationToken) =>
+        // Samme offentlige data som GetAsync; aldri SensitiveObservationData.
+        context.Set<Observation>().AsNoTracking()
+            .Where(o => o.Id == id && !o.IsDeleted)
+            .Select(o => new ObservationMapLocation(
+                new ObservationPointDto(o.Latitude, o.Longitude, o.East, o.North),
+                o.CoordinatePrecisionInMeters,
+                o.Location != null ? o.Location.GeometryTypeId : null,
+                o.Location != null ? o.Location.Geometry : null,
+                o.Location != null ? o.Location.LookupId : null))
+            .SingleOrDefaultAsync(cancellationToken);
 
     /// <summary>
     /// Slår opp intern ID for eksterne lenker, som bare kjenner det de kaller occurrenceId.

@@ -11,9 +11,7 @@
 :root {
   --panel-min-width: 358px;
   --panel-max-width: 500px;
-  --home-header-height: 80px;
   --home-handle-height: 56px;
-  --home-mobile-breakpoint: 768px;
   --home-open-gap: 24px;
 }
 
@@ -94,6 +92,20 @@
   transform: translateY(-50%);
   border: 6px solid transparent;
   border-inline-start-color: var(--adb-surface-base-invert);
+}
+
+.map-control-tooltip--right {
+  inset-inline: calc(100% + var(--map-control-tooltip-gap)) auto;
+}
+
+.map-control-tooltip--right::before {
+  inset-inline: auto 100%;
+}
+
+.map-control-tooltip--right::after {
+  inset-inline: auto 100%;
+  border-inline: 6px solid transparent;
+  border-inline-end-color: var(--adb-surface-base-invert);
 }
 
 @media (hover: hover) {
