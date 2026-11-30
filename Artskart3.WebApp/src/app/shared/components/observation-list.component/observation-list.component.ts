@@ -79,8 +79,6 @@ export class ObservationListComponent {
       return;
     }
 
-    if (grouping === this.currentFilter()) return;
-
     this.currentFilter.set(grouping);
   }
 }

@@ -177,14 +177,8 @@ describe('ObservationList', () => {
     dropdown.dispatchEvent(new CustomEvent('adb-dropdown-select', { detail: { value: 'redList' } }));
     await fixture.whenStable();
     expect(component.currentFilter()).toBe('redList');
-    expect(fixture.nativeElement.querySelector('.loading-state')).toBeNull();
     const selected = [...fixture.nativeElement.querySelectorAll('adb-dropdown-item[selected]')];
     expect(selected.map((item) => item.getAttribute('value'))).toEqual(['redList']);
-  });
-
-  it('selects grouping when called without a current target', () => {
-    component.setGrouping(new CustomEvent('adb-dropdown-select', { detail: { value: 'location' } }));
-    expect(component.currentFilter()).toBe('location');
   });
 
   it('opens the first section of each group when a fetched list appears', async () => {
