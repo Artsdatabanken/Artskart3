@@ -199,6 +199,9 @@
     "dataset": "Dataset",
     "noResults": "The selected filter has no observations"
   },
+  "home": {
+    "noResults": "The selected filter combination has no results."
+  },
   "galleryView": {
     "showObservation": "Show observation",
     "noResults": "The selected filter has no images"

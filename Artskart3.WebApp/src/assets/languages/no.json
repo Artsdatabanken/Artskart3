@@ -199,6 +199,9 @@
     "dataset": "Datasett",
     "noResults": "Valgt filter har ingen registreringer"
   },
+  "home": {
+    "noResults": "Den valgte filterkombinasjonen gir ingen treff."
+  },
   "galleryView": {
     "showObservation": "Vis funn",
     "noResults": "Valgt filter har ingen bilder"
