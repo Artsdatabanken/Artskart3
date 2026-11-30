@@ -174,6 +174,11 @@ export class ListViewComponent {
     stream: ({ params }) => this.observationService.searchObservations(params),
   });
 
+  readonly hasNoResults = computed(() => {
+    if (this.observationsResource.isLoading() || this.observationsResource.error() || !this.observationsResource.hasValue()) return false;
+    return (this.observationsResource.value().items?.length ?? 0) === 0;
+  });
+
   readonly totalVisiblePages = computed(() => {
     const response = this.observationsResource.value();
     const lookahead = response?.lookaheadCount ?? 0;
