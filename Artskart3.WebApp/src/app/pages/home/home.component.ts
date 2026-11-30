@@ -1,4 +1,4 @@
-import { Component, CUSTOM_ELEMENTS_SCHEMA, signal, computed, inject, DestroyRef, effect } from '@angular/core';
+import { Component, CUSTOM_ELEMENTS_SCHEMA, signal, computed, inject, DestroyRef, effect, ElementRef, afterNextRender, ChangeDetectorRef, Injector, viewChild, untracked } from '@angular/core';
 import { DOCUMENT } from '@angular/common';
 import { TranslateModule, TranslateService } from '@ngx-translate/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
@@ -12,6 +12,7 @@ import { SidebarComponent } from '../../shared/components/sidebar/sidebar.compon
 import { ModalComponent } from '../../shared/components/modal/modal.component';
 import { SaveFilterDialogComponent } from '../../shared/components/save-filter-dialog/save-filter-dialog.component';
 import { SavedFilterService } from '../../shared/services/saved-filter/saved-filter.service';
+import { FilterLinkService } from '../../shared/services/filter-link/filter-link.service';
 import { SearchFilterService } from '../../shared/services/search-filter/search-filter.service';
 import { CustomAreaDrawingService } from '../../shared/services/custom-area-drawing/custom-area-drawing.service';
 import { ExportService } from '../../shared/services/export/export.service';
@@ -19,6 +20,7 @@ import { AlertService } from '../../shared/services/alert/alert.service';
 import { AuthService } from '../../shared/services/auth/auth.service';
 import { ObservationSearchFilter } from '../../shared/types/api.types';
 import { apiErrorMessage } from '../../shared/utils/api-error';
+import { EXTENT_LINK_PARAM, FILTER_LINK_PARAM, isSavedFilterId, SAVED_FILTER_LINK_PARAM } from '../../shared/utils/filter-link';
 import { FormatNumberPipe } from '../../shared/pipes/format-number.pipe';
 import { FormatFileSizePipe } from '../../shared/pipes/format-file-size.pipe';
 import { FormsModule } from '@angular/forms';
@@ -45,9 +47,6 @@ const SAVED_FILTER_LOGIN_RETRY_MS = 2 * 60 * 1000;
     FormatFileSizePipe,
   ],
   schemas: [CUSTOM_ELEMENTS_SCHEMA],
-  host: {
-    '(window:resize)': 'onWindowResize()',
-  },
   templateUrl: './home.component.html',
   styleUrl: './home.component.css',
 })
@@ -59,6 +58,7 @@ export class HomeComponent {
   readonly alertService = inject(AlertService);
   readonly authService = inject(AuthService);
   private readonly savedFilterService = inject(SavedFilterService);
+  private readonly filterLinkService = inject(FilterLinkService);
   private readonly route = inject(ActivatedRoute);
   private readonly router = inject(Router);
 
@@ -66,30 +66,23 @@ export class HomeComponent {
   readonly maxWidth = this.getCSSVar('--panel-max-width', 500);
   readonly filterPanelWidth = signal(this.minWidth);
 
-  private readonly HEADER_HEIGHT = this.getCSSVar('--home-header-height', 80);
   private readonly HANDLE_HEIGHT = this.getCSSVar('--home-handle-height', 56);
-  private readonly MOBILE_BREAKPOINT = this.getCSSVar('--home-mobile-breakpoint', 768);
   private readonly OPEN_GAP = this.getCSSVar('--home-open-gap', 24);
+  private readonly filterSheet = viewChild.required<ElementRef<HTMLElement>>('filterSheet');
   readonly isFilterOpen = signal(false);
   readonly isDragging = signal(false);
   private readonly dragTranslatePx = signal<number | null>(null);
-  private readonly viewportTick = signal(0);
   private dragStartY = 0;
   private dragStartTranslate = 0;
 
-  readonly sheetTransform = computed(() => {
-    this.viewportTick();
-    if (!this.isMobileViewport()) {
-      return 'none';
-    }
+  readonly dragTransform = computed(() => {
     const dragValue = this.dragTranslatePx();
-    if (dragValue !== null) {
-      return `translateY(${dragValue}px)`;
-    }
-    return `translateY(${this.isFilterOpen() ? this.OPEN_GAP : this.getCollapsedTranslateY()}px)`;
+    return dragValue === null ? null : `translateY(${dragValue}px)`;
   });
 
   activeTab = signal(0);
+  private readonly listView = viewChild(ListViewComponent);
+  private noResultsAlert: number | null = null;
 
   private readonly customAreaDrawing = inject(CustomAreaDrawingService);
   // On mobile the filter sheet would cover the map, so it is closed too.
@@ -113,12 +106,20 @@ export class HomeComponent {
   showSaveFilterModal = signal(false);
 
   private readonly destroyRef = inject(DestroyRef);
+  private readonly injector = inject(Injector);
+  private readonly changeDetector = inject(ChangeDetectorRef);
   private readonly cancelSummary$ = new Subject<void>();
 
   constructor() {
+    effect(() => {
+      const noResults = this.listView()?.hasNoResults() ?? false;
+      untracked(() => this.setNoResultsAlert(noResults));
+    });
+    this.destroyRef.onDestroy(() => this.setNoResultsAlert(false));
+
     this.route.queryParamMap
       .pipe(
-        map((params) => params.get('filter')),
+        map((params) => params.get(SAVED_FILTER_LINK_PARAM)),
         filter((id): id is string => !!id),
         switchMap((id) => this.authService.getSession().pipe(map((session) => ({ id, session })))),
         takeUntilDestroyed(),
@@ -137,12 +138,52 @@ export class HomeComponent {
         if (attemptedAt && Date.now() - attemptedAt < SAVED_FILTER_LOGIN_RETRY_MS) {
           sessionStorage.removeItem(SAVED_FILTER_LOGIN_ATTEMPTED_KEY);
           this.alertService.showError(this.translate.instant('savedFilters.loginRequired'));
-          this.clearFilterQueryParam();
+          this.clearSavedFilterQueryParam();
           return;
         }
         sessionStorage.setItem(SAVED_FILTER_LOGIN_ATTEMPTED_KEY, String(Date.now()));
         this.authService.login();
       });
+
+    this.route.queryParamMap
+      .pipe(
+        filter((params) => params.has(FILTER_LINK_PARAM)),
+        takeUntilDestroyed(),
+      )
+      .subscribe(async (params) => {
+        const filterParam = params.get(FILTER_LINK_PARAM)!;
+        if (isSavedFilterId(filterParam)) {
+          this.router.navigate([], {
+            queryParams: { [FILTER_LINK_PARAM]: null, [SAVED_FILTER_LINK_PARAM]: filterParam },
+            queryParamsHandling: 'merge',
+            replaceUrl: true,
+          });
+          return;
+        }
+
+        const observationId = params.get('observationId');
+        await this.filterLinkService.apply(filterParam, params.get(EXTENT_LINK_PARAM));
+        // The map closes the details when the filter changes, so an observation from the same link opens after that.
+        afterNextRender(
+          () =>
+            this.router.navigate([], {
+              queryParams: { [FILTER_LINK_PARAM]: null, [EXTENT_LINK_PARAM]: null, observationId },
+              queryParamsHandling: 'merge',
+              replaceUrl: true,
+            }),
+          { injector: this.injector },
+        );
+        this.changeDetector.markForCheck();
+      });
+  }
+
+  private setNoResultsAlert(show: boolean): void {
+    if (show && this.noResultsAlert === null) {
+      this.noResultsAlert = this.alertService.showWarning(this.translate.instant('home.noResults'), { autoDismissMs: 0 });
+    } else if (!show && this.noResultsAlert !== null) {
+      this.alertService.dismiss(this.noResultsAlert);
+      this.noResultsAlert = null;
+    }
   }
 
   private activateSavedFilterFromUrl(id: string): void {
@@ -153,17 +194,17 @@ export class HomeComponent {
         } else {
           this.alertService.showError(this.translate.instant('savedFilters.notFound'));
         }
-        this.clearFilterQueryParam();
+        this.clearSavedFilterQueryParam();
       },
       error: (error: unknown) => {
         this.alertService.showError(apiErrorMessage(error, this.translate.instant('savedFilters.activateFailed')));
-        this.clearFilterQueryParam();
+        this.clearSavedFilterQueryParam();
       },
     });
   }
 
-  private clearFilterQueryParam(): void {
-    this.router.navigate([], { queryParams: { filter: null }, queryParamsHandling: 'merge', replaceUrl: true });
+  private clearSavedFilterQueryParam(): void {
+    this.router.navigate([], { queryParams: { [SAVED_FILTER_LINK_PARAM]: null }, queryParamsHandling: 'merge', replaceUrl: true });
   }
 
   onTabChange(event: Event) {
@@ -239,10 +280,6 @@ export class HomeComponent {
     this.isFilterOpen.update((open) => !open);
   }
 
-  onWindowResize(): void {
-    this.viewportTick.update((tick) => tick + 1);
-  }
-
   onHandlePointerDown(event: PointerEvent): void {
     this.isDragging.set(true);
     this.dragStartY = event.clientY;
@@ -279,12 +316,7 @@ export class HomeComponent {
   }
 
   private getCollapsedTranslateY(): number {
-    const viewportHeight = this.document.defaultView?.innerHeight ?? 0;
-    return Math.max(viewportHeight - this.HEADER_HEIGHT - this.HANDLE_HEIGHT, 0);
-  }
-
-  private isMobileViewport(): boolean {
-    return (this.document.defaultView?.innerWidth ?? 0) <= this.MOBILE_BREAKPOINT;
+    return Math.max(this.filterSheet().nativeElement.offsetHeight - this.HANDLE_HEIGHT, 0);
   }
 
   private startExportWithName(filter: ObservationSearchFilter, name: string): void {
