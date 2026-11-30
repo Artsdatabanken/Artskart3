@@ -1424,8 +1424,14 @@ public partial class ArtskartDbContext : DbContext, IArtsKartDbContext
                 .HasDatabaseName("IX_ObservationEntityIndex_EntityLookup");
             entity.HasIndex(e => new { e.EntityTypeId, e.EntityId, e.AlienSpeciesCategoryId })
                 .HasDatabaseName("IX_OEI_AreaAlienSpeciesCategory")
-                .HasFilter("[AlienSpeciesCategoryId] IS NOT NULL")
-                .IncludeProperties(e => new { e.DateTimeCollected, e.ObservationId })
+                .HasFilter("[AlienSpeciesCategoryId] > 0")
+                .IncludeProperties(e => new
+                {
+                    e.HiddenByAnnotation,
+                    e.LocationId,
+                    e.ObservationId,
+                    e.RegistrationStatusId
+                })
                 .IsCreatedOnline();
             entity.HasIndex(e => new { e.ObservationId, e.EntityTypeId, e.EntityId })
                 .HasDatabaseName("IX_OEI_AlienSpeciesUnmaterialized")
