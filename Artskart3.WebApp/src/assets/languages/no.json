@@ -417,6 +417,7 @@
       "position": "Din posisjon",
       "cluster": "Lokalitet med flere funn",
       "polygonCluster": "Flate med flere funn",
+      "markerCountExample": "0 k",
       "sensitive": "Sensitive funn",
       "imageAlt": "Tegnforklaring for {{layer}}",
       "imagePartAlt": "Tegnforklaring for {{layer}}, del {{index}} av {{count}}"
