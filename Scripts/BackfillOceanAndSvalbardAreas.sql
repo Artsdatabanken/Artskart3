@@ -298,7 +298,8 @@ END
 --
 -- Identisk join som seksjon A i BackfillAll, avgrenset til typene i #Typer.
 -- Radene faar TaxonGroupId = 0 fra defaultverdien, som er markoeren steg 3
--- leter etter.
+-- leter etter, og 0 i fremmedartskategorien slik at fremmedartsfilteret kan
+-- bruke den materialiserte kolonnen uten nullfallback.
 -- ===========================================================================
 RAISERROR('', 0, 1) WITH NOWAIT;
 RAISERROR('=== STEG 2: sett inn manglende rader ===', 0, 1) WITH NOWAIT;
@@ -333,8 +334,9 @@ BEGIN
         ) AS q;
     ELSE
     BEGIN
-        INSERT INTO dbo.ObservationEntityIndex (ObservationId, EntityTypeId, EntityId)
-        SELECT DISTINCT o.Id, g.EntityTypeId, g.EntityId
+        INSERT INTO dbo.ObservationEntityIndex (
+            ObservationId, EntityTypeId, EntityId, AlienSpeciesCategoryId)
+        SELECT DISTINCT o.Id, g.EntityTypeId, g.EntityId, 0
         FROM dbo.Observation o
         JOIN dbo.Location l       ON l.Id = o.LocationId
         JOIN dbo.LocationAreas la ON la.LocationId = l.Id

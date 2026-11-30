@@ -1926,10 +1926,10 @@ namespace Artskart3.Infrastructure.Migrations
 
                     b.HasIndex("EntityTypeId", "EntityId", "AlienSpeciesCategoryId")
                         .HasDatabaseName("IX_OEI_AreaAlienSpeciesCategory")
-                        .HasFilter("[AlienSpeciesCategoryId] IS NOT NULL")
+                        .HasFilter("[AlienSpeciesCategoryId] > 0")
                         .HasAnnotation("SqlServer:Online", true);
 
-                    SqlServerIndexBuilderExtensions.IncludeProperties(b.HasIndex("EntityTypeId", "EntityId", "AlienSpeciesCategoryId"), new[] { "DateTimeCollected", "ObservationId" });
+                    SqlServerIndexBuilderExtensions.IncludeProperties(b.HasIndex("EntityTypeId", "EntityId", "AlienSpeciesCategoryId"), new[] { "HiddenByAnnotation", "LocationId", "ObservationId", "RegistrationStatusId" });
 
                     b.HasIndex("ObservationId", "EntityTypeId", "EntityId")
                         .HasDatabaseName("IX_OEI_AlienSpeciesUnmaterialized")

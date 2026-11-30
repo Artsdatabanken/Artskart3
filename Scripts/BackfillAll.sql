@@ -248,10 +248,12 @@ BEGIN
     -- AreaTypeId speiler ObservationIndexEntityType 1-4 direkte.
     -- Fid konverteres til int: RestrictedArea (3) har prefikset "Naturbase VV",
     -- historiske fylkes-Fid-er har understrek ("15_2017").
-    INSERT INTO dbo.ObservationEntityIndex (ObservationId, EntityTypeId, EntityId)
+    INSERT INTO dbo.ObservationEntityIndex (
+        ObservationId, EntityTypeId, EntityId, AlienSpeciesCategoryId)
     SELECT DISTINCT o.Id, a.AreaTypeId,
         CASE WHEN a.AreaTypeId = 3 THEN CAST(REPLACE(a.Fid, 'Naturbase VV', '') AS INT)
-             ELSE CAST(REPLACE(a.Fid, '_', '') AS INT) END
+             ELSE CAST(REPLACE(a.Fid, '_', '') AS INT) END,
+        0
     FROM dbo.Observation o
     JOIN dbo.Location l       ON l.Id = o.LocationId
     JOIN dbo.LocationAreas la ON la.LocationId = l.Id

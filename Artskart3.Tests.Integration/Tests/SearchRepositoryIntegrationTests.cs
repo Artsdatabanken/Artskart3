@@ -565,6 +565,59 @@ public class SearchRepositoryIntegrationTests : IAsyncLifetime
         bom.Where(a => a.Fid == areaFid).Sum(a => a.ObservationCount).Should().Be(0);
     }
 
+    [Fact]
+    public async Task GetAreaCountsAsync_AlienSpeciesFilter_CountsMaterializedRows()
+    {
+        const int observationId = 981001;
+        const string areaFid = "981011";
+        const int areaEntityId = 981011;
+
+        var repository = CreateCompleteFilterRepository();
+        await RemoveSyntheticRowsAsync(observationId, areaFid);
+        SeedArea(areaFid, "Fremmedart test kommune");
+        SeedIndexRow(observationId, areaEntityId, alienSpeciesCategoryId: _testAlienCategoryId);
+        await _context.SaveChangesAsync();
+
+        var result = await repository.GetAreaCountsAsync(
+            2,
+            new LocationSearchFilterDto { CategoryIds = [_testAlienCategoryId] });
+
+        result.Where(area => area.Fid == areaFid).Sum(area => area.ObservationCount).Should().Be(1);
+    }
+
+    [Fact]
+    public async Task GetAreaCountsAsync_MixedCategoryFilter_CountsOverlappingRowOnce()
+    {
+        const int observationId = 981002;
+        const int secondObservationId = 981003;
+        const string areaFid = "981012";
+        const int areaEntityId = 981012;
+
+        var repository = CreateCompleteFilterRepository();
+        await RemoveSyntheticRowsAsync(observationId, areaFid);
+        await RemoveSyntheticRowsAsync(secondObservationId, areaFid);
+        SeedArea(areaFid, "Blandet kategori test kommune");
+        SeedIndexRow(
+            observationId,
+            areaEntityId,
+            categoryId: TestCategoryOneId,
+            alienSpeciesCategoryId: _testAlienCategoryId);
+        SeedIndexRow(
+            secondObservationId,
+            areaEntityId,
+            alienSpeciesCategoryId: _testAlienCategoryId);
+        await _context.SaveChangesAsync();
+
+        var result = await repository.GetAreaCountsAsync(
+            2,
+            new LocationSearchFilterDto
+            {
+                CategoryIds = [TestCategoryOneId, _testAlienCategoryId]
+            });
+
+        result.Where(area => area.Fid == areaFid).Sum(area => area.ObservationCount).Should().Be(2);
+    }
+
     /// <summary>
     /// BehaviorId er tinyint. C# caster unchecked, så (byte)257 blir 1: en
     /// forespørsel med behaviorIds=[257] ville talt atferd 1 på kartet, mens
@@ -2056,6 +2109,8 @@ public class SearchRepositoryIntegrationTests : IAsyncLifetime
     private void SeedIndexRow(
         int observationId,
         int areaEntityId,
+        int? categoryId = null,
+        int? alienSpeciesCategoryId = null,
         int? institutionOrgId = null,
         int? datasetOrgId = null,
         byte? behaviorId = null,
@@ -2070,6 +2125,8 @@ public class SearchRepositoryIntegrationTests : IAsyncLifetime
             EntityTypeId = TestAreaTypeMunicipalityId,
             EntityId = areaEntityId,
             TaxonGroupId = TestObservationTaxonGroupOneId,
+            CategoryId = categoryId,
+            AlienSpeciesCategoryId = alienSpeciesCategoryId,
             BasisOfRecordId = TestBasisOfRecordOneId,
             RegistrationStatusId = 0,
             InstitutionOrgId = institutionOrgId,

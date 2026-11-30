@@ -190,6 +190,10 @@ public class SearchRepositoryTests
             CreateObservation(1, 1, taxonId: taxon.Id, categoryId: 12),
             CreateObservation(2, 2, categoryId: 13));
         await context.SaveChangesAsync();
+        context.Set<ObservationEntityIndex>()
+            .Single(row => row.ObservationId == 1)
+            .AlienSpeciesCategoryId = category.Id;
+        await context.SaveChangesAsync();
 
         var result = await sut.GetLocationsAsync(new LocationSearchFilterDto { CategoryIds = [7] });
 

@@ -61,6 +61,13 @@ public sealed class QueryHintInterceptor : DbCommandInterceptor
     public const string CountColumnstoreTag = "count-columnstore";
 
     /// <summary>
+    /// Tvinger lokasjonssøk med bare fremmedartskategorier til den selektive,
+    /// dekkende indeksen. Uten hintet velger optimizeren columnstore for brede
+    /// utsnitt og leser alle 60 millioner radene på nytt.
+    /// </summary>
+    public const string AlienSpeciesLocationsTag = "alien-species-locations";
+
+    /// <summary>
     /// Tagg → hintet den utløser. Rekkefølgen her blir rekkefølgen i OPTION-leddet.
     ///
     /// Flere hint på samme spørring slås sammen til ett OPTION-ledd, for to ledd i
@@ -84,6 +91,7 @@ public sealed class QueryHintInterceptor : DbCommandInterceptor
         (NoGrantFeedbackTag, "USE HINT('DISABLE_BATCH_MODE_MEMORY_GRANT_FEEDBACK', 'DISABLE_ROW_MODE_MEMORY_GRANT_FEEDBACK')"),
         (NoRowGoalTag, "USE HINT('DISABLE_OPTIMIZER_ROWGOAL')"),
         (CountColumnstoreTag, "TABLE HINT([o], INDEX([IX_OEI_Columnstore]))"),
+        (AlienSpeciesLocationsTag, "TABLE HINT([o], INDEX([IX_OEI_AreaAlienSpeciesCategory]))"),
     ];
 
     public override InterceptionResult<DbDataReader> ReaderExecuting(
