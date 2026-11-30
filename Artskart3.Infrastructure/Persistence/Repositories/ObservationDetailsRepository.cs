@@ -27,9 +27,9 @@ public sealed partial class ObservationDetailsRepository(
             Author = o.Taxon.ValidScientificNameAuthorship,
             // Imported legacy taxon keys are public Artsdatabanken IDs until ExternalTaxonId is populated.
             ExternalTaxonId = o.Taxon.ExternalTaxonId > 0 ? o.Taxon.ExternalTaxonId : o.TaxonId,
-            CategoryId = o.CategoryId,
-            CategoryCode = o.Category != null ? o.Category.Code : null,
-            CategoryTypeId = o.Category != null ? o.Category.CategoryTypeId : null,
+            CategoryId = o.Category != null && o.Category.CategoryType.Name == "Fremmedart" ? null : o.CategoryId,
+            CategoryCode = o.Category != null && o.Category.CategoryType.Name != "Fremmedart" ? o.Category.Code : null,
+            CategoryTypeId = o.Category != null && o.Category.CategoryType.Name != "Fremmedart" ? o.Category.CategoryTypeId : null,
             Collected = o.DateTimeCollected,
             Collector = o.ObservationDetail != null ? o.ObservationDetail.Collector : null,
             BasisOfRecord = o.BasisOfRecord.Name,
@@ -125,28 +125,19 @@ public sealed partial class ObservationDetailsRepository(
                 : group.First(row => row.Area == "N").Assessment)
             .ToList();
 
-        if (detail.CategoryId is not int categoryId)
-            return ApplyAssessments(detail, assessments);
-
-        var existing = assessments.FirstOrDefault(a => a.CategoryId == categoryId);
-        if (existing is null)
+        if (detail.CategoryId is int categoryId &&
+            detail.CategoryTypeId is int categoryTypeId &&
+            assessments.All(a => a.CategoryTypeId != categoryTypeId))
         {
             assessments.Insert(0, new ObservationAssessmentDto
             {
                 CategoryId = categoryId,
                 CategoryCode = detail.CategoryCode!,
-                CategoryTypeId = detail.CategoryTypeId!.Value,
+                CategoryTypeId = categoryTypeId,
                 AssessmentUrl = detail.AssessmentUrl
             });
         }
 
-        return ApplyAssessments(detail, assessments);
-    }
-
-    private static ObservationDetailDto ApplyAssessments(
-        ObservationDetailDto detail,
-        IReadOnlyList<ObservationAssessmentDto> assessments)
-    {
         detail.Assessments.AddRange(assessments);
         return detail;
     }

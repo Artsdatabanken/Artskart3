@@ -232,7 +232,74 @@ public class SearchRepositoryIntegrationTests : IAsyncLifetime
             IncludeDescendantTaxa = false
         });
         observations.Should().HaveCount(6)
-            .And.OnlyContain(observation => observation.AlienSpeciesCategoryId == _testAlienCategoryId);
+            .And.OnlyContain(observation =>
+                observation.AlienSpeciesCategoryId == _testAlienCategoryId &&
+                (observation.CategoryId == TestCategoryOneId || observation.CategoryId == TestCategoryTwoId));
+    }
+
+    [Fact]
+    public async Task GetObservationsAsync_IgnoresLegacyAlienCategoryWithOrWithoutAnAreaFilter()
+    {
+        var oldCategoryId = await _context.Categories
+            .Where(c => c.CategoryType.Name == "Fremmedart" && c.Code == "LO")
+            .Select(c => c.Id)
+            .SingleAsync();
+        var observation = await _context.Observations.AsNoTracking()
+            .Where(o => o.LocationId == _locationOne.Id)
+            .OrderBy(o => o.Id)
+            .FirstAsync();
+        var observationRow = _context.Observations.Where(o => o.Id == observation.Id);
+        const int areaId = 981955;
+        try
+        {
+            await observationRow.ExecuteUpdateAsync(update => update.SetProperty(o => o.CategoryId, oldCategoryId));
+            _context.Set<ObservationEntityIndex>().Add(new ObservationEntityIndex
+            {
+                ObservationId = observation.Id,
+                EntityTypeId = (int)ObservationIndexEntityType.Municipality,
+                EntityId = areaId,
+                CategoryId = oldCategoryId,
+                AlienSpeciesCategoryId = _testAlienCategoryId
+            });
+            await _context.SaveChangesAsync();
+
+            var filter = new ObservationSearchFilterDto { ObservationIds = [observation.Id], CategoryIds = [oldCategoryId] };
+            (await _repository.GetObservationsAsync(filter)).Should().BeEmpty();
+            filter.MunicipalityIds = [areaId.ToString()];
+            (await _repository.GetObservationsAsync(filter)).Should().BeEmpty();
+
+            filter.CategoryIds = [_testAlienCategoryId];
+            var inArea = (await _repository.GetObservationsAsync(filter)).Should().ContainSingle().Which;
+            inArea.Id.Should().Be(observation.Id);
+            inArea.CategoryId.Should().BeNull();
+            inArea.AlienSpeciesCategoryId.Should().Be(_testAlienCategoryId);
+
+            filter.MunicipalityIds = null;
+            var withoutArea = (await _repository.GetObservationsAsync(filter)).Should().ContainSingle().Which;
+            withoutArea.Id.Should().Be(observation.Id);
+            withoutArea.CategoryId.Should().BeNull();
+            withoutArea.AlienSpeciesCategoryId.Should().Be(_testAlienCategoryId);
+
+            var listInfo = (await _repository.GetObservationListInfo(new ObservationListInfoRequestDto
+            {
+                Ids = [_locationOne.Id],
+                Filter = filter
+            })).Should().ContainSingle().Which;
+            listInfo.Id.Should().Be(observation.Id);
+            listInfo.CategoryId.Should().BeNull();
+            listInfo.CategoryCode.Should().BeNull();
+            listInfo.CategoryTypeId.Should().BeNull();
+            listInfo.CategoryName.Should().BeNull();
+            listInfo.AlienSpeciesCategoryId.Should().Be(_testAlienCategoryId);
+            listInfo.AlienSpeciesCategoryCode.Should().Be("HI");
+        }
+        finally
+        {
+            await _context.Set<ObservationEntityIndex>()
+                .Where(idx => idx.ObservationId == observation.Id && idx.EntityId == areaId)
+                .ExecuteDeleteAsync();
+            await observationRow.ExecuteUpdateAsync(update => update.SetProperty(o => o.CategoryId, observation.CategoryId));
+        }
     }
 
     [Fact]
@@ -2391,6 +2458,7 @@ public class SearchRepositoryIntegrationTests : IAsyncLifetime
             EntityId = TestLocationsAreaEntityId,
             TaxonGroupId = o.TaxonGroupId,
             CategoryId = o.CategoryId,
+            AlienSpeciesCategoryId = _testAlienCategoryId,
             BasisOfRecordId = o.BasisOfRecordId,
             CoordinatePrecisionInMeters = o.CoordinatePrecisionInMeters,
             DateTimeCollected = o.DateTimeCollected,

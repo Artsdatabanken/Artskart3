@@ -9,6 +9,7 @@ using Microsoft.EntityFrameworkCore;
 using HiddenObservationFilter = Artskart3.Core.Domain.Enums.HiddenObservationFilter;
 using ObservationIndexEntityType = Artskart3.Core.Domain.Enums.ObservationIndexEntityType;
 using TagEnum = Artskart3.Core.Domain.Enums.Tag;
+using TaxonAssessmentSource = Artskart3.Core.Domain.Enums.TaxonAssessmentSource;
 
 namespace Artskart3.Tests.Unit;
 
@@ -32,6 +33,43 @@ public class ObservationQueryBuilderTests
         var result = Apply(context, new ObservationSearchFilterDto());
 
         result.Should().HaveCount(2);
+    }
+
+    [Fact]
+    public void ApplyFilters_WithMixedCategories_IgnoresLegacyAlienCategoryButKeepsRedListMatches()
+    {
+        using var context = CreateInMemoryContext();
+        var legacyAlien = new Category { Id = 1, Code = "LO", Name = "Lav risiko", CategoryTypeId = 1 };
+        var effectiveAlien = new Category { Id = 2, Code = "HI", Name = "Høy risiko", CategoryTypeId = 1 };
+        var redList = new Category { Id = 3, Code = "EN", Name = "Sterkt truet", CategoryTypeId = 2 };
+        context.AddRange(
+            new CategoryType { Id = 1, Name = "Fremmedart" },
+            new CategoryType { Id = 2, Name = "Rødliste" },
+            new Taxon { Id = 1, TaxonIdHiarchy = "1", ScientificNameIdHiarchy = "1" },
+            new Taxon { Id = 2, TaxonIdHiarchy = "2", ScientificNameIdHiarchy = "2" },
+            legacyAlien, effectiveAlien, redList);
+        context.TaxonAssessments.Add(new TaxonAssessment
+        {
+            TaxonId = 1,
+            CategoryTypeId = effectiveAlien.CategoryTypeId,
+            CategoryId = effectiveAlien.Id,
+            Area = "N",
+            ExternalAssessmentId = "1",
+            Source = TaxonAssessmentSource.Current,
+            IsEffective = true
+        });
+        var reclassified = CreateObservation(1);
+        reclassified.CategoryId = legacyAlien.Id;
+        var redListed = CreateObservation(2, taxonId: 2);
+        redListed.CategoryId = redList.Id;
+        SeedObservations(context, reclassified, redListed);
+        context.SaveChanges();
+
+        var filter = new ObservationSearchFilterDto { CategoryIds = [legacyAlien.Id, redList.Id] };
+        Apply(context, filter).Should().ContainSingle().Which.Id.Should().Be(redListed.Id);
+
+        filter.CategoryIds = [effectiveAlien.Id, redList.Id];
+        Apply(context, filter).Select(o => o.Id).Should().BeEquivalentTo([reclassified.Id, redListed.Id]);
     }
 
     [Fact]

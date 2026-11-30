@@ -6,6 +6,7 @@ using Artskart3.Core.Domain.Entities;
 using Artskart3.Core.Domain.Enums;
 using Artskart3.Infrastructure.Services;
 using Microsoft.EntityFrameworkCore;
+using AssessmentCategory = Artskart3.Core.Domain.Entities.Category;
 using GeographicAreaType = Artskart3.Core.Domain.Enums.AreaType;
 
 namespace Artskart3.Infrastructure.Persistence.QueryBuilders;
@@ -80,6 +81,7 @@ public static class ObservationQueryBuilder
             }
         }
 
+        query = ApplyCategoryFilter(context, query, filter.CategoryIds);
         query = ApplyDirectFilters(query, filter);
         query = ApplyTaxonFilter(context, taxonHierarchy, query, filter);
         query = ApplyIdentifierFilters(context, query, filter);
@@ -193,36 +195,51 @@ public static class ObservationQueryBuilder
         return query;
     }
 
+    internal static IQueryable<int> SelectAlienSpeciesCategoryIds(IArtsKartDbContext context, int[] categoryIds) =>
+        context.Set<AssessmentCategory>().AsNoTracking()
+            .Where(category => categoryIds.Contains(category.Id) && category.CategoryType.Name == "Fremmedart")
+            .Select(category => category.Id);
+
+    internal static IQueryable<Observation> ApplyCategoryFilter(
+        IArtsKartDbContext context,
+        IQueryable<Observation> query,
+        int[]? categoryIds)
+    {
+        if (categoryIds is not { Length: > 0 })
+            return query;
+
+        var alienSpeciesCategoryIds = SelectAlienSpeciesCategoryIds(context, categoryIds);
+        return query.Where(o =>
+            (o.CategoryId.HasValue && categoryIds.Contains(o.CategoryId.Value) &&
+             !alienSpeciesCategoryIds.Contains(o.CategoryId.Value)) ||
+            o.Taxon.Assessments.Any(a =>
+                !a.IsDeleted &&
+                a.IsEffective &&
+                a.CategoryType.Name == "Fremmedart" &&
+                categoryIds.Contains(a.CategoryId) &&
+                a.Area == (
+                    o.Location != null &&
+                    o.Location.Areas.Any(area =>
+                        !area.IsDeleted &&
+                        area.IsCurrent &&
+                        (area.AreaTypeId == (int)GeographicAreaType.SvalbardBjørnøyaAndJanMayen ||
+                         (area.AreaTypeId == (int)GeographicAreaType.County &&
+                          area.Fid == "21"))) &&
+                    o.Taxon.Assessments.Any(s =>
+                        !s.IsDeleted &&
+                        s.IsEffective &&
+                        s.CategoryType.Name == "Fremmedart" &&
+                        s.Area == "S")
+                        ? "S"
+                        : "N")));
+    }
+
     private static IQueryable<Observation> ApplyDirectFilters(
         IQueryable<Observation> query,
         ObservationSearchFilterDto filter)
     {
         if (filter.TaxonGroupIds?.Any() == true)
             query = query.Where(o => filter.TaxonGroupIds.Contains(o.TaxonGroupId));
-
-        if (filter.CategoryIds?.Any() == true)
-            query = query.Where(o =>
-                (o.CategoryId != null && filter.CategoryIds.Contains(o.CategoryId.Value)) ||
-                o.Taxon.Assessments.Any(a =>
-                    !a.IsDeleted &&
-                    a.IsEffective &&
-                    a.CategoryType.Name == "Fremmedart" &&
-                    filter.CategoryIds.Contains(a.CategoryId) &&
-                    a.Area == (
-                        o.Location != null &&
-                        o.Location.Areas.Any(area =>
-                            !area.IsDeleted &&
-                            area.IsCurrent &&
-                            (area.AreaTypeId == (int)GeographicAreaType.SvalbardBjørnøyaAndJanMayen ||
-                             (area.AreaTypeId == (int)GeographicAreaType.County &&
-                              area.Fid == "21"))) &&
-                        o.Taxon.Assessments.Any(s =>
-                            !s.IsDeleted &&
-                            s.IsEffective &&
-                            s.CategoryType.Name == "Fremmedart" &&
-                            s.Area == "S")
-                            ? "S"
-                            : "N")));
 
         // Atferd — denormalisert kolonne. Verdiene filtreres til tinyint-området
         // FØR castet: C# caster unchecked, så (byte)257 ville blitt 1.

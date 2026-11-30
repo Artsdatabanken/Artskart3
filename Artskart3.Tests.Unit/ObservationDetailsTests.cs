@@ -120,14 +120,18 @@ public class ObservationDetailsTests
         (await repository.FindIdByOccurrenceIdAsync("nina/skandobs/deleted", default)).Should().BeNull();
     }
 
-    [Fact]
-    public async Task Repository_ReturnsEffectiveAlienAssessmentAlongsideLegacyRedListCategory()
+    [Theory]
+    [InlineData(true, true)]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    public async Task Repository_UsesOnlyEffectiveAssessmentsForAlienCategories(bool legacyIsAlien, bool hasEffectiveAssessment)
     {
         await using var context = CreateInMemoryContext();
         var redList = new CategoryType { Id = 1, Name = "Rødliste" };
         var alienSpecies = new CategoryType { Id = 2, Name = "Fremmedart" };
         var redCategory = new Category { Id = 13, Code = "EN", Name = "Sterkt truet", CategoryTypeId = 1 };
         var alienCategory = new Category { Id = 7, Code = "HI", Name = "Høy risiko", CategoryTypeId = 2 };
+        var oldAlienCategory = new Category { Id = 8, Code = "LO", Name = "Lav risiko", CategoryTypeId = 2 };
         var taxon = new Taxon
         {
             Id = 100,
@@ -137,13 +141,13 @@ public class ObservationDetailsTests
             TaxonIdHiarchy = "100"
         };
         var basisOfRecord = new BasisOfRecord { Id = 1, Name = "Observation", Variants = "Observation" };
-        context.AddRange(redList, alienSpecies, redCategory, alienCategory, taxon, basisOfRecord);
+        context.AddRange(redList, alienSpecies, redCategory, alienCategory, oldAlienCategory, taxon, basisOfRecord);
         context.Observations.Add(new Observation
         {
             Id = 42,
             TaxonId = taxon.Id,
             BasisOfRecordId = basisOfRecord.Id,
-            CategoryId = redCategory.Id
+            CategoryId = legacyIsAlien ? oldAlienCategory.Id : redCategory.Id
         });
         context.TaxonAssessments.Add(new TaxonAssessment
         {
@@ -156,29 +160,33 @@ public class ObservationDetailsTests
             ExternalAssessmentId = "123",
             Source = TaxonAssessmentSource.Current,
             AssessmentUrl = "https://lister.artsdatabanken.no/arter/fremmedartslista/123",
-            IsEffective = true
+            IsEffective = hasEffectiveAssessment
         });
         await context.SaveChangesAsync();
         var repository = new ObservationDetailsRepository(context, NullLogger<ObservationDetailsRepository>.Instance);
 
-        var result = await repository.GetAsync(42, default);
+        var result = (await repository.GetAsync(42, default))!;
 
-        result!.Assessments.Should().BeEquivalentTo([
-            new ObservationAssessmentDto
-            {
-                CategoryId = alienCategory.Id,
-                CategoryCode = "HI",
-                CategoryTypeId = alienSpecies.Id,
-                AssessmentUrl = "https://lister.artsdatabanken.no/arter/fremmedartslista/123"
-            },
-            new ObservationAssessmentDto
-            {
-                CategoryId = redCategory.Id,
-                CategoryCode = "EN",
-                CategoryTypeId = redList.Id,
-                AssessmentUrl = null
-            }
-        ], options => options.WithoutStrictOrdering());
+        if (hasEffectiveAssessment)
+        {
+            var effective = result.Assessments.Should().ContainSingle(a => a.CategoryTypeId == alienSpecies.Id).Which;
+            effective.CategoryId.Should().Be(alienCategory.Id);
+            effective.CategoryCode.Should().Be("HI");
+            effective.AssessmentUrl.Should().Be("https://lister.artsdatabanken.no/arter/fremmedartslista/123");
+        }
+
+        if (legacyIsAlien)
+        {
+            result.CategoryId.Should().BeNull();
+            result.CategoryTypeId.Should().BeNull();
+            result.CategoryCode.Should().BeNull();
+            result.Assessments.Should().HaveCount(hasEffectiveAssessment ? 1 : 0);
+        }
+        else
+        {
+            result.CategoryId.Should().Be(redCategory.Id);
+            result.Assessments.Should().Contain(a => a.CategoryId == redCategory.Id && a.CategoryTypeId == redList.Id);
+        }
     }
 
     private static ArtskartDbContext CreateInMemoryContext() =>
