@@ -3,7 +3,8 @@ import { RegistrationStatus, registrationStatusFromTags } from '@shared/helpers/
 import { localeFromLanguage } from '@shared/helpers/locale/locale';
 import { ObservationListInfoDto } from '@shared/types/api.types';
 
-export type ObservationGrouping = 'taxonGroup' | 'location' | 'redList' | 'alienSpecies';
+export const OBSERVATION_GROUPINGS = ['taxonGroup', 'location', 'redList', 'alienSpecies'] as const;
+export type ObservationGrouping = (typeof OBSERVATION_GROUPINGS)[number];
 export type ObservationRequestState = 'loading' | 'ready' | 'error';
 
 export interface ObservationSelection {
