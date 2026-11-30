@@ -783,6 +783,11 @@ public partial class ArtskartDbContext : DbContext, IArtsKartDbContext
             // ingen parameter for DATA_COMPRESSION.
             entity.HasIndex(e => e.CatalogNumber).HasDatabaseName("IX_Observation_CatalogNumber");
 
+            // Importen slår opp observasjonene på ProxyId når den publiserer, se PublishSql.
+            // Ikke unik: duplikatkontrollen ligger i importen.
+            entity.HasIndex(e => e.ProxyId, "IX_Observation_ProxyId")
+                .UseDataCompression(DataCompressionType.Page);
+
             // CompleteFilter — InstitutionOrgId og DatasetOrgId er bevisst IKKE
             // modellert som relasjoner. Selve FK-constrainten opprettes med rå SQL i
             // migrasjonen, så databasen har referanseintegriteten uten at EF eier

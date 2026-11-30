@@ -60,13 +60,28 @@ public sealed class EfMaskingGridSource : IMaskingGridSource
 
         if (ruter.Count == 0)
         {
-            // TOM TABELL ER IKKE HARMLØST. Da faller maskeringen tilbake på det
-            // beregnede rutenettet, og i dag er de to inndelingene identiske — men
-            // endres rutenettet hos Miljødirektoratet, maskerer vi etter en gammel
-            // inndeling uten at noe sier det.
-            _logger.LogWarning(
-                "Maskeringsrutenettet for {CelleKm} km er tomt. Maskeringen faller tilbake "
-                + "på det beregnede rutenettet.", cellSizeKm);
+            // TOM TABELL ER FORVENTET, OG DET SKAL TEKSTEN SI.
+            //
+            // Rutenettet er en FORMEL, ikke et datasett: origo (-216 000, 6 326 000)
+            // pluss cellestørrelsen. Målt mot kilden ligger alle 118 128 ruter i
+            // Maskeringsruter_4x4km, _8x8km og _16x16km eksakt på det gitteret — 0 avvik
+            // på alle tre størrelser. Tabellene bærer altså ingen informasjon
+            // beregningen ikke har. De er Artskart 2s implementasjon, der A2 gjorde ett
+            // SQL-oppslag per sensitiv observasjon.
+            //
+            // DEN GAMLE TEKSTEN VAR EN ADVARSEL OM «TILBAKEFALL», og den fikk en leser
+            // til å spørre om vi hadde glemt å seede noe. Det hadde vi ikke. En advarsel
+            // hver kjøring på en tilstand som er korrekt, lærer folk å overse advarsler.
+            //
+            // NÅR DET VILLE BETYDD NOE: hvis origo eller cellestørrelse endres som et
+            // vedtak. Det er en konstant i MaskingGridService som må endres, ikke en
+            // tabell som må fylles. Skal rutenettet derimot hentes fra Miljødirektoratet
+            // slik verneområdene gjør, må det bygges en henting — ingenting oppdaterer
+            // disse tabellene i dag.
+            _logger.LogInformation(
+                "Maskeringsrutenett {CelleKm} km: tabellen er tom, så maskeringen bruker "
+                + "det beregnede rutenettet. Det er forventet — inndelingene er "
+                + "identiske, så resultatet blir det samme.", cellSizeKm);
         }
         else
         {

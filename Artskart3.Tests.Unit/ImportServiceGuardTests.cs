@@ -81,6 +81,20 @@ public class ImportServiceGuardTests
             context.SaveChanges();
         }
 
+        // ÉN UTGIVER, fordi ImportActiveNodesAsync nekter å kjøre mot et tomt
+        // organisasjonsregister. Uten utgivere avviser importen HVER post med
+        // InstitutionCodeNotKnown — målt til 2 921 av 2 921 på node 387 — så en kjøring
+        // uten dem er ikke en kjøring disse testene skal beskrive.
+        context.Set<Organization>().Add(new Organization
+        {
+            Id = 426,
+            Code = "TROM",
+            Name = "Tromso museum",
+            OrganizationTypeId = 1
+        });
+
+        context.SaveChanges();
+
         return context;
     }
 

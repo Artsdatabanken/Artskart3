@@ -21,6 +21,12 @@ namespace Artskart3.Tests.Integration.Tests;
 /// <c>Tag</c> tom gir fremmednøkkelbrudd som velter hele runden, og
 /// <c>MediaFileType</c> tom feller enhver node med bilder.
 ///
+/// OG <c>ObservationQualityType</c> TOM FELLER HELE NODER, men bare noen av dem:
+/// <c>Observation.ObservationQualityTypeId</c> er NULLBAR, så en node der ingen post har
+/// en kvalitetsverdi går gjennom. Derfor ble den ikke oppdaget før node 8 og 22 i
+/// nulldagskjøringen feilet med fremmednøkkelbrudd mot den — etter at 21 noder hadde
+/// gått fint. Den slags halvt synlige mangel er nettopp det denne testen skal fange.
+///
 /// RULLES TILBAKE. Fixture-basen deles med resten av suiten.
 /// </summary>
 [Collection(nameof(DatabaseCollection))]
@@ -51,7 +57,7 @@ public sealed class SeedForNulldagIntegrationTests
 
         var setninger = Seedsetninger();
 
-        setninger.Should().HaveCount(6, "migrasjonen seeder seks tabeller med rå SQL");
+        setninger.Should().HaveCount(7, "migrasjonen seeder sju tabeller med rå SQL");
 
         for (var i = 0; i < ganger; i++)
         {
@@ -69,7 +75,10 @@ public sealed class SeedForNulldagIntegrationTests
             ["Tag"] = await Les(
                 "SELECT Id, Name FROM dbo.Tag ORDER BY Id;", tilkobling, transaksjon),
             ["MediaFileType"] = await Les(
-                "SELECT Id, MimeType FROM dbo.MediaFileType ORDER BY Id;", tilkobling, transaksjon)
+                "SELECT Id, MimeType FROM dbo.MediaFileType ORDER BY Id;", tilkobling, transaksjon),
+            ["ObservationQualityType"] = await Les(
+                "SELECT Id, Value FROM dbo.ObservationQualityType ORDER BY Id;",
+                tilkobling, transaksjon)
         };
 
         await transaksjon.RollbackAsync();
@@ -139,6 +148,23 @@ public sealed class SeedForNulldagIntegrationTests
     }
 
     /// <summary>
+    /// DE TRE KVALITETSVERDIENE. Fremmednøkkelen fra <c>Observation</c> er nullbar, så en
+    /// node uten kvalitetsverdier går gjennom uansett — og det var nettopp derfor
+    /// mangelen levde til node 8 og 22 i nulldagskjøringen, etter 21 noder som gikk fint.
+    /// Verdiene er hentet ordrett fra den produksjonslike basen.
+    /// </summary>
+    [Fact]
+    public async Task Kvalitetsverdiene_dekker_de_tre_fra_artskart_2()
+    {
+        var rader = (await Kjør())["ObservationQualityType"];
+
+        rader.Should().HaveCount(3);
+        rader.Should().Contain(x => x.Id == 1 && x.Tekst == "Good Quality");
+        rader.Should().Contain(x => x.Id == 2 && x.Tekst == "Quality Issue");
+        rader.Should().Contain(x => x.Id == 3 && x.Tekst == "Quality Issue - Hidden");
+    }
+
+    /// <summary>
     /// Migrasjonen kjøres mot alle miljøer, også baser som alt har radene. To kjøringer
     /// skal gi samme antall — uten <c>NOT EXISTS</c>-vakten ville andre kjøring brutt
     /// primærnøkkelen.
@@ -151,5 +177,6 @@ public sealed class SeedForNulldagIntegrationTests
         svar["ProsessEngineHistory"].Should().HaveCount(5);
         svar["Tag"].Should().HaveCount(Enum.GetValues<Tag>().Length);
         svar["MediaFileType"].Should().HaveCount(2);
+        svar["ObservationQualityType"].Should().HaveCount(3);
     }
 }

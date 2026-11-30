@@ -169,7 +169,9 @@ public sealed class AreaRefreshService(
                     område.Id, område.DocumentId, område.Fid, område.Name, område.AreaTypeId,
                     område.ParentFid, område.SyncDateTime, område.Bbox,
                     område.TimeStamp, område.IsCurrent, område.ZoomLevel,
-                    (object?)område.WktPolygon?.AsBinary() ?? DBNull.Value,
+                    // NULL, IKKE DBNull.Value: EF Core har ingen typemapping for
+                    // DBNull og kaster paa den. Parameteren blir DBNull uansett.
+                    område.WktPolygon?.AsBinary()!,
                     srid
                 ]);
         }

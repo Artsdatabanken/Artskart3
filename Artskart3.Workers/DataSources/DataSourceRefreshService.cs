@@ -1,5 +1,4 @@
 using Artskart3.Core.Domain.Entities;
-using Artskart3.Core.Domain.Enums;
 using Artskart3.Infrastructure.Data;
 using Microsoft.EntityFrameworkCore;
 
@@ -104,7 +103,7 @@ public sealed class DataSourceRefreshService(
     private static void Kopier(DataSourceDocument fra, DataSource til)
     {
         til.Name = fra.Name;
-        til.RemoteDataSourceType = (RemoteDataSourceType)fra.RemoteDataSourceType;
+        til.RemoteDataSourceType = fra.RemoteDataSourceType;
         til.RecordsBatchSize = fra.RecordsBatchSize;
         til.RemoteDataSourceV = fra.RemoteDataSourceV;
         til.RemoteDataSourceAdress = fra.RemoteDataSourceAdress;

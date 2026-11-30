@@ -161,6 +161,30 @@ public partial class SeedReferenceData : Migration
             WHERE NOT EXISTS (SELECT 1 FROM dbo.MediaFileType m WHERE m.Id = v.Id);
             """);
 
+        // --- ObservationQualityType -----------------------------------------
+        //
+        // TRE RADER, OG DE FELLER HELE NODER. Observation.ObservationQualityTypeId er
+        // NULLBAR med fremmednøkkel, så de fleste nodene skriver null og går gjennom —
+        // derfor ble den ikke oppdaget før node 8 og 22 i nulldagskjøringen feilet med
+        // «The MERGE statement conflicted with the FOREIGN KEY constraint
+        // FK_dbo.Observation_dbo.ObservationQualityType_ObservationQualityTypeId».
+        //
+        // Det er samme klasse feil som de andre i denne migrasjonen: en arvet
+        // referansetabell uten egen migrasjon. Verdiene er hentet ordrett fra
+        // Artskart3IndexProdLikeTestMigrations.
+        //
+        // Id er ValueGeneratedNever, så ingen IDENTITY_INSERT trengs.
+        migrationBuilder.Sql("""
+            INSERT INTO dbo.ObservationQualityType (Id, Value, CreatedAt, UpdatedAt, IsDeleted)
+            SELECT v.Id, v.Value, SYSUTCDATETIME(), SYSUTCDATETIME(), 0
+            FROM (VALUES
+                (1, N'Good Quality'),
+                (2, N'Quality Issue'),
+                (3, N'Quality Issue - Hidden')
+            ) AS v(Id, Value)
+            WHERE NOT EXISTS (SELECT 1 FROM dbo.ObservationQualityType t WHERE t.Id = v.Id);
+            """);
+
         // --- MapLayer -------------------------------------------------------
         //
         // SLUTTILSTANDEN, IKKE ET REPLAY. Først forsøkte jeg å spille av de gamle

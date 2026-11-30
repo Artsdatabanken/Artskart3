@@ -21,6 +21,7 @@ using Artskart3.Workers.DataSources;
 using Artskart3.Workers.Taxonomy;
 using Artskart3.Core.Application.Taxonomy;
 using Artskart3.Workers.Areas;
+using Artskart3.Workers.Organizations;
 using Artskart3.Core.Application.Areas;
 
 Encoding.RegisterProvider(CodePagesEncodingProvider.Instance);
@@ -179,6 +180,41 @@ else
     logger.LogInformation(
         "ConnectionStrings:AreaSourceIndex er ikke satt. Omraadespeilingen er av.");
 }
+
+// Organisasjonsregisteret. SAMME KILDEBASE SOM OMRAADENE, og samme grunn til at id-ene
+// maa bevares: Observation.InstitutionOrgId peker paa dem. Se
+// OrganizationMirrorOptions for hvorfor importen ikke kan opprette en utgiver selv.
+builder.Services.AddSingleton(
+    builder.Configuration.GetSection(OrganizationMirrorOptions.SectionName)
+        .Get<OrganizationMirrorOptions>()
+    ?? new OrganizationMirrorOptions());
+
+if (!string.IsNullOrWhiteSpace(omradeKilde))
+{
+    builder.Services.AddScoped<IOrganizationSource>(sp => new SqlOrganizationSource(
+        omradeKilde,
+        sp.GetRequiredService<ILogger<SqlOrganizationSource>>()));
+
+    builder.Services.AddScoped<OrganizationRefreshService>();
+}
+
+else
+{
+    logger.LogInformation(
+        "ConnectionStrings:AreaSourceIndex er ikke satt. Organisasjonsspeilingen er av.");
+}
+
+// Institusjonsaliasene. SAMME RAVEN SOM DATAKILDENE — aliasene finnes ikke i noen
+// SQL-tabell, de ligger som en liste paa institusjonsdokumentet (Institution.Aliases).
+// Registreres uavhengig av AreaSourceIndex: kodene hentes fra vaar egen base.
+builder.Services.AddHttpClient<IInstitutionAliasSource, RavenInstitutionSource>((sp, klient) =>
+{
+    var oppsett = sp.GetRequiredService<DataSourceMirrorOptions>();
+
+    klient.BaseAddress = new Uri(oppsett.BaseAddress);
+    klient.Timeout = TimeSpan.FromSeconds(oppsett.TimeoutSeconds);
+});
+builder.Services.AddScoped<OrganizationAliasRefreshService>();
 
 builder.Services.AddScoped<TaxonomyRefreshService>();
 builder.Services.AddScoped<TaxonomyRefreshJob>();

@@ -2,6 +2,7 @@ extern alias workers;
 
 using System.Net;
 using System.Text;
+using Artskart3.Core.Domain.Enums;
 using FluentAssertions;
 using Microsoft.Extensions.Logging.Abstractions;
 using DataSourceMirrorOptions = workers::Artskart3.Workers.DataSources.DataSourceMirrorOptions;
@@ -12,10 +13,17 @@ namespace Artskart3.Tests.Unit;
 /// <summary>
 /// Lesingen av datakilderegisteret fra Artskart 2s RavenDB.
 ///
-/// HVORFOR ID-OPPSLAG ER FORMEN. <c>docs?id=SourceDataBases/&lt;node&gt;</c> er det eneste
-/// Raven-endepunktet vi har BEVIS for virker — <c>10-FrysAnnotasjoner.ps1</c> henter
-/// GbifDataSetId den veien fra samme server. Taksonomiens
-/// <c>streams/docs?startsWith=</c> er dokumentert som uverifisert.
+/// HVORFOR ID-OPPSLAG ER FORMEN. Id-oppslag er det eneste Raven-endepunktet vi har
+/// BEVIS for virker — <c>10-FrysAnnotasjoner.ps1</c> henter GbifDataSetId den veien fra
+/// samme server. Taksonomiens <c>streams/docs?startsWith=</c> er dokumentert som
+/// uverifisert.
+///
+/// MEN STIEN ER <c>/queries</c>, IKKE <c>/docs</c>. Skriptet henter én id, og da svarer
+/// <c>docs?id=</c> med dokumentet direkte. Multi-get på flere id-er er <c>/queries</c>,
+/// som er den som svarer <c>Results</c>. Ruteren under svarer likt uansett adresse, så
+/// den kan ikke fange en feil sti — derfor står påstanden om adressen i
+/// <c>Peker_pa_den_konfigurerte_databasen</c>, og den er nå det eneste vernet mot at
+/// endepunktet endres tilbake.
 ///
 /// HULL I NUMMERERINGEN ER NORMALT. Artskart 2 slår opp id 1–999, og Raven svarer
 /// <c>null</c> for de som ikke finnes. Testene her måler at de hoppes over og ikke blir
@@ -36,6 +44,71 @@ public class RavenDataSourceSourceTests
         new(new HttpClient(handler) { BaseAddress = new Uri("http://raven.test:8181/") },
             oppsett ?? Innstillinger(),
             NullLogger<RavenDataSourceSource>.Instance);
+
+    /// <summary>
+    /// RAVEN LAGRER ENUM-NAVNET, IKKE TALLET. Artskart 2 lagrer
+    /// <c>RemoteDataSourceTypeEnum</c> gjennom RavenDBs klient, som serialiserer enums
+    /// som strenger — basen inneholder «GbifIpt», ikke 1. Feltet var deklarert som
+    /// <c>int</c>, og speilingen feilet mot en kjørende server med «The JSON value could
+    /// not be converted to System.Int32».
+    ///
+    /// Ingen av de andre testene brukte strengformen, så ingen av dem fanget det.
+    /// </summary>
+    /// <summary>
+    /// STANDARDEN MÅ DEKKE NODE 1010. Den har 37 389 034 observasjoner — 96 % av hele
+    /// datasettet — og faller utenfor 1–999, som speilingen opprinnelig kopierte fra
+    /// Artskart 2s <c>GetDataSourcesById(Enumerable.Range(1, 999))</c>. De kallene
+    /// lister GbifIpt-kilder for harvest, ikke nodene importen skal kjøre.
+    ///
+    /// Med 999 havnet 1010 aldri i <c>DataSource</c>, og en full kjøring uten
+    /// <c>Import:Nodes</c> ville hoppet over nesten alle dataene og meldt seg ferdig.
+    /// Registeret ga 503 rader mot 504 forventede, og denne noden var differansen.
+    /// </summary>
+    [Fact]
+    public void Standardtaket_dekker_node_1010()
+    {
+        new DataSourceMirrorOptions().MaxNodeId.Should().BeGreaterThanOrEqualTo(1010);
+    }
+
+    /// <summary>Og hele id-spennet skal faktisk slås opp, ikke bare det første.</summary>
+    [Fact]
+    public async Task Slar_opp_hele_spennet_opp_til_taket()
+    {
+        var handler = new Ruter("""{"Results":[]}""");
+
+        await Kilde(handler, Innstillinger(maks: 1010, bunt: 500)).ReadAllAsync();
+
+        string.Join(" ", handler.Kall).Should().Contain(
+            Uri.EscapeDataString("SourceDataBases/1010"),
+            "node 1010 maa vaere med i et av oppslagene");
+    }
+
+    [Fact]
+    public async Task Leser_datakildetypen_som_enum_navn()
+    {
+        var handler = new Ruter("""
+            {"Results":[{"Id":43,"RemoteDataSourceType":"GbifIpt"}]}
+            """);
+
+        var kilder = await Kilde(handler).ReadAllAsync();
+
+        kilder.Should().ContainSingle().Which
+            .RemoteDataSourceType.Should().Be(RemoteDataSourceType.GbifIpt);
+    }
+
+    /// <summary>Tallformen skal fortsatt leses, i tilfelle basen inneholder begge.</summary>
+    [Fact]
+    public async Task Leser_datakildetypen_som_tall_ogsa()
+    {
+        var handler = new Ruter("""
+            {"Results":[{"Id":43,"RemoteDataSourceType":4}]}
+            """);
+
+        var kilder = await Kilde(handler).ReadAllAsync();
+
+        kilder.Should().ContainSingle().Which
+            .RemoteDataSourceType.Should().Be(RemoteDataSourceType.GbifApi);
+    }
 
     [Fact]
     public async Task Leser_feltene_fra_dokumentet()
@@ -127,7 +200,7 @@ public class RavenDataSourceSourceTests
 
         await Kilde(handler).ReadAllAsync();
 
-        handler.Kall[0].Should().Contain("databases/Artskart2Core/docs?id=");
+        handler.Kall[0].Should().Contain("databases/Artskart2Core/queries?id=");
     }
 
     [Fact]

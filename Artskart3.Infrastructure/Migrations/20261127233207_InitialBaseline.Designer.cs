@@ -1792,6 +1792,10 @@ namespace Artskart3.Infrastructure.Migrations
 
                     b.HasIndex(new[] { "MonthCollected" }, "IX_Observation_MonthCollected");
 
+                    b.HasIndex(new[] { "ProxyId" }, "IX_Observation_ProxyId");
+
+                    SqlServerIndexBuilderExtensions.UseDataCompression(b.HasIndex(new[] { "ProxyId" }, "IX_Observation_ProxyId"), DataCompressionType.Page);
+
                     b.HasIndex(new[] { "TaxonGroupId" }, "IX_Observation_TaxonGroupId");
 
                     b.HasIndex(new[] { "TaxonGroupId", "LocationId" }, "IX_Observation_TaxonGroupId_LocationId");

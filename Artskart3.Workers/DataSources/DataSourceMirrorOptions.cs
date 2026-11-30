@@ -30,12 +30,25 @@ public sealed class DataSourceMirrorOptions
     /// <summary>
     /// Høyeste node-id som slås opp.
     ///
-    /// ARTSKART 2 GJØR DET SAMME: <c>GetDataSourcesById(Enumerable.Range(1, 999))</c> i
-    /// både <c>LoadNodes</c> og <c>GetNewNodes</c>. Registeret har ingen indeks å liste
-    /// fra som vi har bevis for virker, så id-ene slås opp direkte — se
-    /// <see cref="RavenDataSourceSource"/> for hvorfor.
+    /// MÅ DEKKE NODE 1010, og det er grunnen til at den ikke er 999. Artskart 2 kaller
+    /// <c>GetDataSourcesById(Enumerable.Range(1, 999))</c> i <c>CoreArtskartService</c>,
+    /// og speilingen kopierte det tallet — men de kallene lister GbifIpt-kilder for
+    /// harvest, ikke nodene importen skal kjøre. Node 1010 er spesialbehandlet overalt
+    /// ellers i Artskart 2 (<c>locationID</c>-nøkkelen, sensitivitetsreglene,
+    /// <c>HarvestContext</c>) og faller utenfor 1–999.
+    ///
+    /// MÅLT: node 1010 har 37 389 034 observasjoner, altså 96 % av hele datasettet. Med
+    /// 999 havnet den aldri i <c>DataSource</c>, og en full kjøring uten
+    /// <c>Import:Nodes</c> ville hoppet over nesten alle dataene og meldt seg ferdig.
+    /// Registeret ga 503 rader mot de 504 dokumentasjonen oppgir — differansen var denne.
+    ///
+    /// 1 100 GIR MARGIN. Kontrollert mot Raven: 1010 finnes, og ingenting mellom 1000 og
+    /// 2000 ellers. Hvert hundre id-er koster to oppslag med <c>BatchSize</c> 50, så
+    /// margin er billig. Den varige løsningen er å liste samlingen framfor å gjette et
+    /// tak — <c>streams/docs?startsWith=</c> er nå bevist å virke gjennom
+    /// taksonomispeilingen.
     /// </summary>
-    public int MaxNodeId { get; init; } = 999;
+    public int MaxNodeId { get; init; } = 1100;
 
     /// <summary>
     /// Hvor mange id-er som slås opp per forespørsel. Raven tar flere <c>id=</c> i samme

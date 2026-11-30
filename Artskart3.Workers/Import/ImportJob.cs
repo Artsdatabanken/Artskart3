@@ -3,6 +3,7 @@ using Artskart3.Core.Application.Maintenance;
 using Artskart3.Core.Application.Import;
 using Artskart3.Workers.Maintenance;
 using Artskart3.Workers.Areas;
+using Artskart3.Workers.Organizations;
 using Artskart3.Workers.DataSources;
 using Artskart3.Workers.Taxonomy;
 using Hangfire;
@@ -138,6 +139,9 @@ public class ImportJob
     private readonly DatabaseMaintenanceJob _vedlikehold;
     private readonly AreaRefreshService? _omradespeiling;
     private readonly AreaMirrorOptions _omrader;
+    private readonly OrganizationRefreshService? _organisasjonsspeiling;
+    private readonly OrganizationAliasRefreshService? _aliasspeiling;
+    private readonly OrganizationMirrorOptions _organisasjoner;
     private readonly DataSourceRefreshService _datakildespeiling;
     private readonly DataSourceMirrorOptions _datakilder;
     private readonly TaxonomyRefreshService _taksonomispeiling;
@@ -152,13 +156,16 @@ public class ImportJob
         ICountCacheMaintenance buffere,
         DatabaseMaintenanceJob vedlikehold,
         AreaMirrorOptions omrader,
+        OrganizationMirrorOptions organisasjoner,
         DataSourceRefreshService datakildespeiling,
         DataSourceMirrorOptions datakilder,
         TaxonomyRefreshService taksonomispeiling,
         TaxonomyOptions taksonomi,
         IImportStateStore tilstand,
         ILogger<ImportJob> logger,
-        AreaRefreshService? omradespeiling = null)
+        AreaRefreshService? omradespeiling = null,
+        OrganizationRefreshService? organisasjonsspeiling = null,
+        OrganizationAliasRefreshService? aliasspeiling = null)
     {
         _importService = importService;
         _tellinger = tellinger;
@@ -166,6 +173,9 @@ public class ImportJob
         _vedlikehold = vedlikehold;
         _omrader = omrader;
         _omradespeiling = omradespeiling;
+        _organisasjoner = organisasjoner;
+        _organisasjonsspeiling = organisasjonsspeiling;
+        _aliasspeiling = aliasspeiling;
         _datakildespeiling = datakildespeiling;
         _datakilder = datakilder;
         _taksonomispeiling = taksonomispeiling;
@@ -199,6 +209,8 @@ public class ImportJob
         await SpeilDatakildene(cancellationToken);
 
         await SpeilOmradene(cancellationToken);
+
+        await SpeilOrganisasjonene(cancellationToken);
 
         await SpeilTaksonomien(cancellationToken);
 
@@ -282,6 +294,119 @@ public class ImportJob
             _logger.LogError(feil,
                 "Områdespeilingen feilet. Importen kjører videre på områdene som står i "
                 + "basen.");
+        }
+    }
+
+    /// <summary>
+    /// Organisasjonsregisteret speiles fra den samme Artskart 3-indeksen som områdene.
+    ///
+    /// MÅ LIGGE FØR IMPORTEN. <c>ImportRecordIdStep</c> slår opp utgiveren på
+    /// institusjonskoden, og finner den ingen, avvises posten med
+    /// <c>InstitutionCodeNotKnown</c>. Importen kan IKKE opprette en utgiver —
+    /// <c>IOrganizationCreator</c> lager bare datasett under en som alt finnes.
+    ///
+    /// KASTER VIDERE NÅR MÅLBASEN ER TOM, og det er et bevisst avvik fra de tre andre
+    /// speilingene. Målt på en tom base: node 387 ga 0 importerte og 2 921 avviste, alle
+    /// med <c>InstitutionCodeNotKnown</c> og kontekst «TROM» — og jobben sto som
+    /// vellykket i Hangfire. En import uten utgivere er ikke en degradert kjøring, den er
+    /// en verdiløs kjøring som ser riktig ut. Står det derimot utgivere i basen fra før,
+    /// er en feilet speiling kurant og importen går videre på dem.
+    /// </summary>
+    private async Task SpeilOrganisasjonene(CancellationToken cancellationToken)
+    {
+        if (_organisasjonsspeiling is null)
+        {
+            _logger.LogInformation(
+                "Ingen organisasjonskilde er registrert (ConnectionStrings:AreaSourceIndex). "
+                + "Importen bruker utgiverne som står i basen.");
+
+            return;
+        }
+
+        if (!_organisasjoner.RefreshBeforeImport)
+        {
+            _logger.LogInformation(
+                "Organisasjonsspeilingen er av (OrganizationMirror:RefreshBeforeImport). "
+                + "Importen bruker utgiverne som står i basen.");
+
+            return;
+        }
+
+        try
+        {
+            await _organisasjonsspeiling.RefreshAsync(cancellationToken);
+        }
+        catch (Exception feil)
+        {
+            var iBasen = 0;
+
+            try
+            {
+                iBasen = await _organisasjonsspeiling.CountInTargetAsync(cancellationToken);
+            }
+            catch (Exception telleFeil)
+            {
+                _logger.LogError(telleFeil,
+                    "Organisasjonsspeilingen feilet, og antallet utgivere i basen kunne "
+                    + "ikke slås opp. Importen stoppes.");
+
+                throw;
+            }
+
+            if (iBasen == 0)
+            {
+                _logger.LogError(feil,
+                    "Organisasjonsspeilingen feilet og basen har ingen utgivere. Importen "
+                    + "stoppes — uten utgivere ville hver post blitt avvist med "
+                    + "InstitutionCodeNotKnown.");
+
+                throw;
+            }
+
+            _logger.LogError(feil,
+                "Organisasjonsspeilingen feilet. Basen har {Antall} utgivere fra før, så "
+                + "importen kjører videre på dem.", iBasen);
+        }
+
+        await SpeilAliasene(cancellationToken);
+    }
+
+    /// <summary>
+    /// Institusjonsaliasene speiles fra Artskart 2s RavenDB, ETTER organisasjonene —
+    /// aliasene henger på utgiverne og kan ikke skrives før de finnes.
+    ///
+    /// KASTER VIDERE NÅR ALIASTABELLEN ER TOM, samme regel som for organisasjonene. Et
+    /// manglende alias gir ikke feilplasserte poster, det gir BORTE poster:
+    /// <c>PublisherByAlias</c> treffer ikke, <c>PublisherByCode</c> treffer ikke, og
+    /// posten avvises med <c>InstitutionCodeNotKnown</c>. Er tabellen tom, kan vi ikke
+    /// skille «ingen aliaser trengs» fra «aliasene mangler», og da skal importen stoppe
+    /// framfor å tape data stille.
+    /// </summary>
+    private async Task SpeilAliasene(CancellationToken cancellationToken)
+    {
+        if (_aliasspeiling is null) return;
+
+        try
+        {
+            await _aliasspeiling.RefreshAsync(cancellationToken);
+        }
+        catch (Exception feil)
+        {
+            var iBasen = await _aliasspeiling.CountInTargetAsync(cancellationToken);
+
+            if (iBasen == 0)
+            {
+                _logger.LogError(feil,
+                    "Aliasspeilingen feilet og basen har ingen aliaser. Importen stoppes "
+                    + "— poster med en historisk institusjonskode ville blitt avvist med "
+                    + "InstitutionCodeNotKnown og forsvunnet stille.");
+
+                throw;
+            }
+
+            _logger.LogError(feil,
+                "Aliasspeilingen feilet. Basen har {Antall} aliaser fra før, så importen "
+                + "kjører videre på dem.", iBasen);
         }
     }
 

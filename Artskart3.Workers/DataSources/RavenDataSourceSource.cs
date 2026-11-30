@@ -1,5 +1,6 @@
 using System.Text.Json;
 using System.Text.Json.Serialization;
+using Artskart3.Core.Domain.Enums;
 
 namespace Artskart3.Workers.DataSources;
 
@@ -10,7 +11,16 @@ public sealed class DataSourceDocument
 
     public string? Name { get; set; }
 
-    public int RemoteDataSourceType { get; set; }
+    /// <summary>
+    /// ENUM, IKKE INT. Raven lagrer verdien som enum-NAVNET — «GbifIpt», ikke 1 — fordi
+    /// Artskart 2 lagrer <c>RemoteDataSourceTypeEnum</c> gjennom RavenDBs klient, som
+    /// serialiserer enums som strenger. Deklarert som int feilet tolkningen med
+    /// «The JSON value could not be converted to System.Int32».
+    ///
+    /// Konverteren tar både navn og tall, så begge formene i basen leses.
+    /// A2s fem medlemmer er verifisert like våre, i samme rekkefølge.
+    /// </summary>
+    public RemoteDataSourceType RemoteDataSourceType { get; set; }
 
     public int RecordsBatchSize { get; set; }
 
@@ -71,6 +81,11 @@ public interface IDataSourceDocumentSource
 /// <c>docs?id=SourceDataBases/&lt;node&gt;</c> fra denne serveren og får svar. Derfor
 /// slås id-ene opp direkte, i bunter.
 ///
+/// MEN BEVISET DEKKER ÉN ID, IKKE FLERE. Skriptet henter én node per kall. Multi-get på
+/// flere id-er er et annet endepunkt i Raven 3.5 — <c>/queries</c>, ikke <c>/docs</c> —
+/// og det var denne forskjellen som gjorde at speilingen feilet mot en kjørende server.
+/// Enhetstestene fanget det ikke: attrappen svarer <c>Results</c> uansett adresse.
+///
 /// 999 ID-ER, SOM I ARTSKART 2. <c>GetDataSourcesById(Enumerable.Range(1, 999))</c> er
 /// hvordan Artskart 2 selv lister registeret. Hull i nummereringen er normalt — Raven
 /// svarer <c>null</c> for en id som ikke finnes, og de hoppes over.
@@ -85,7 +100,11 @@ public sealed class RavenDataSourceSource : IDataSourceDocumentSource
     private static readonly JsonSerializerOptions Oppsett = new()
     {
         PropertyNameCaseInsensitive = true,
-        NumberHandling = JsonNumberHandling.AllowReadingFromString
+        NumberHandling = JsonNumberHandling.AllowReadingFromString,
+
+        // Leser enums fra navn. JsonStringEnumConverter tar tall også, så en base som
+        // inneholder begge formene fungerer.
+        Converters = { new JsonStringEnumConverter() }
     };
 
     private readonly HttpClient _klient;
@@ -130,7 +149,13 @@ public sealed class RavenDataSourceSource : IDataSourceDocumentSource
         var ider = string.Join('&', Enumerable.Range(fra, til - fra + 1)
             .Select(x => $"id={Uri.EscapeDataString($"{_innstillinger.Collection}/{x}")}"));
 
-        var adresse = $"databases/{_innstillinger.Database}/docs?{ider}";
+        // /queries OG IKKE /docs. I RavenDB 3.5 er `docs?id=` ETT oppslag som svarer
+        // med dokumentet direkte, uten innpakning. Multi-get pa flere id-er er /queries,
+        // og DEN svarer {"Results":[ ... ]}. Ba vi om 50 id-er mot /docs, tok serveren
+        // den forste og svarte med et dokument uten «Results» - som er noyaktig feilen
+        // riggen traff. Bekreftet mot Raven.Client.Lightweight 3.5.9, som inneholder
+        // bade /docs?id= og /queries.
+        var adresse = $"databases/{_innstillinger.Database}/queries?{ider}";
 
         using var svar = await _klient.GetAsync(adresse, cancellationToken);
 

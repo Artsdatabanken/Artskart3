@@ -57,7 +57,7 @@ public sealed class DatakildespeilingIntegrationTests
             IsDeleted = slettet,
             RecordsBatchSize = 5000,
             UpdateFrequencyInDays = 1,
-            RemoteDataSourceType = 1
+            RemoteDataSourceType = Artskart3.Core.Domain.Enums.RemoteDataSourceType.GbifIpt
         };
 
     /// <summary>

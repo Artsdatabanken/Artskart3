@@ -96,12 +96,90 @@ public class ImportService
     }
 
     /// <summary>
+    /// Utgivertypen, slik <c>EfOrganizationRegistry</c> definerer den.
+    /// </summary>
+    private const int UtgiverType = 1;
+
+    /// <summary>
+    /// Nekter å importere når utgiverregisteret er tomt.
+    ///
+    /// HVORFOR DENNE VAKTEN FINNES. <c>ImportRecordIdStep</c> slår opp utgiveren på
+    /// institusjonskoden og avviser posten med <c>InstitutionCodeNotKnown</c> om den ikke
+    /// finnes. Importen kan ikke opprette en utgiver — <c>IOrganizationCreator</c> lager
+    /// bare datasett under en som alt eksisterer. Er registeret tomt, avvises derfor
+    /// HVER post, kjøringen bruker full tid, og Hangfire melder «Succeeded».
+    ///
+    /// Målt: node 387 ga 0 importerte og 2 921 avviste, alle med kontekst «TROM» — fordi
+    /// <c>OrganizationMirror:RefreshBeforeImport</c> ikke var satt. Det tok tre kjøringer
+    /// å finne, nettopp fordi ingenting feilet. En tom tabell er en oppsettsfeil, og den
+    /// skal stoppe før 38 millioner poster leses, ikke etterpå.
+    ///
+    /// ALIASENE ADVARES OM, MEN STOPPER IKKE. Et tomt aliasregister gjør bare postene med
+    /// en HISTORISK kode borte, ikke alle — kjøringen er delvis nyttig, i motsetning til
+    /// en uten utgivere. Det fatale tilfellet er alt dekket: <c>ImportJob.SpeilAliasene</c>
+    /// kaster hvis speilingen feiler mot en tom tabell.
+    /// </summary>
+    private async Task KrevUtgiverregisterAsync(CancellationToken cancellationToken)
+    {
+        var utgivere = await _context.Set<Organization>()
+            .CountAsync(
+                x => x.OrganizationTypeId == UtgiverType && x.Code != null && x.Code != "",
+                cancellationToken);
+
+        KrevUtgivere(utgivere);
+
+        var aliaser = await _context.Set<OrganizationAlias>().CountAsync(cancellationToken);
+
+        AdvarOmTommeAliaser(utgivere, aliaser, _logger);
+    }
+
+    /// <summary>
+    /// Advarselen om tomt aliasregister. Skilt ut for å kunne testes uten å tråde hele
+    /// <see cref="ImportService"/> sine avhengigheter.
+    /// </summary>
+    /// <param name="utgivere">Antall utgivere med kode i basen.</param>
+    /// <param name="aliaser">Antall aliaser i basen.</param>
+    /// <param name="logger">Loggeren advarselen skrives til.</param>
+    public static void AdvarOmTommeAliaser(int utgivere, int aliaser, ILogger logger)
+    {
+        if (aliaser > 0) return;
+
+        logger.LogWarning(
+            "Aliasregisteret er tomt ({Utgivere} utgivere finnes). Poster med en "
+            + "historisk institusjonskode vil avvises med InstitutionCodeNotKnown og "
+            + "forsvinne. Kjør aliasspeilingen hvis det ikke er tilsiktet.",
+            utgivere);
+    }
+
+    /// <summary>
+    /// Regelen for tomt utgiverregister. Skilt ut av samme grunn som
+    /// <see cref="AdvarOmTommeAliaser"/>: vakten er billig å teste, og den kostet tre
+    /// kjøringer å oppdage da den ikke fantes.
+    /// </summary>
+    /// <param name="utgivere">Antall utgivere med kode i basen.</param>
+    /// <exception cref="InvalidOperationException">Når registeret er tomt.</exception>
+    public static void KrevUtgivere(int utgivere)
+    {
+        if (utgivere > 0) return;
+
+        throw new InvalidOperationException(
+            "Utgiverregisteret er tomt: ingen rader i dbo.Organization har "
+            + $"OrganizationTypeId = {UtgiverType} og en kode. Importen ville avvist "
+            + "hver post med InstitutionCodeNotKnown. Kjør organisasjonsspeilingen "
+            + "først — sett OrganizationMirror:RefreshBeforeImport og "
+            + "ConnectionStrings:AreaSourceIndex.");
+    }
+
+    /// <summary>
     /// Kjører nodene i <see cref="ImportOptions.Nodes"/>, eller alle som ikke er merket
     /// slettet i <c>DataSource</c>.
     ///
     /// EN NODE SOM FEILER STOPPER IKKE DE ANDRE. Feilhåndteringen per node — og
     /// <c>FailCount</c>, som deaktiverer en kilde etter hver femte feil — hører til
     /// fase 9; her logges feilen og neste node tas.
+    ///
+    /// KREVER ET UTGIVERREGISTER, men først når det finnes noder å importere — se
+    /// <see cref="KrevUtgivere"/>.
     /// </summary>
     public async Task<IReadOnlyList<ImportNodeResult>> ImportActiveNodesAsync(
         CancellationToken cancellationToken)
@@ -139,6 +217,11 @@ public class ImportService
 
             return [];
         }
+
+        // ETTER NODELISTEN, IKKE FOER. En kjoering uten noder aa importere trenger
+        // ingen utgivere, og vakten skal ikke gjoere en lovlig tomgangskjoering til en
+        // feil.
+        await KrevUtgiverregisterAsync(cancellationToken);
 
         _logger.LogInformation("Importerer {Antall} noder: {Noder}", noder.Length, string.Join(", ", noder));
 
