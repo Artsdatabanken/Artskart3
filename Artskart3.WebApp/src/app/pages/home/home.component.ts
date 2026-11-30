@@ -1,7 +1,4 @@
-import {
-  Component, CUSTOM_ELEMENTS_SCHEMA, signal, computed, inject, DestroyRef, effect,
-  ElementRef, viewChild, afterNextRender, ChangeDetectorRef, Injector,
-} from '@angular/core';
+import { Component, CUSTOM_ELEMENTS_SCHEMA, signal, computed, inject, DestroyRef, effect, ElementRef, afterNextRender, ChangeDetectorRef, Injector, viewChild, untracked } from '@angular/core';
 import { DOCUMENT } from '@angular/common';
 import { TranslateModule, TranslateService } from '@ngx-translate/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
@@ -84,6 +81,8 @@ export class HomeComponent {
   });
 
   activeTab = signal(0);
+  private readonly listView = viewChild(ListViewComponent);
+  private noResultsAlert: number | null = null;
 
   private readonly customAreaDrawing = inject(CustomAreaDrawingService);
   // On mobile the filter sheet would cover the map, so it is closed too.
@@ -112,6 +111,12 @@ export class HomeComponent {
   private readonly cancelSummary$ = new Subject<void>();
 
   constructor() {
+    effect(() => {
+      const noResults = this.listView()?.hasNoResults() ?? false;
+      untracked(() => this.setNoResultsAlert(noResults));
+    });
+    this.destroyRef.onDestroy(() => this.setNoResultsAlert(false));
+
     this.route.queryParamMap
       .pipe(
         map((params) => params.get(SAVED_FILTER_LINK_PARAM)),
@@ -170,6 +175,15 @@ export class HomeComponent {
         );
         this.changeDetector.markForCheck();
       });
+  }
+
+  private setNoResultsAlert(show: boolean): void {
+    if (show && this.noResultsAlert === null) {
+      this.noResultsAlert = this.alertService.showWarning(this.translate.instant('home.noResults'), { autoDismissMs: 0 });
+    } else if (!show && this.noResultsAlert !== null) {
+      this.alertService.dismiss(this.noResultsAlert);
+      this.noResultsAlert = null;
+    }
   }
 
   private activateSavedFilterFromUrl(id: string): void {

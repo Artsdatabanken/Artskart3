@@ -60,6 +60,13 @@ describe('ListViewComponent', () => {
     expect(component.pageSizeOptions).toEqual([10, 25, 50]);
   });
 
+  it('only reports no results after a successful empty response', async () => {
+    expect(component.hasNoResults()).toBe(false);
+    
+    await respond([]);
+    expect(component.hasNoResults()).toBe(true);
+  });
+
   it('renders the risk category badge with the category lookup code', async () => {
     const httpTesting = TestBed.inject(HttpTestingController);
     httpTesting
