@@ -150,28 +150,19 @@ public sealed partial class ObservationDetailsRepository(
                 : group.First(row => row.Area == "N").Assessment)
             .ToList();
 
-        if (detail.CategoryId is not int categoryId)
-            return ApplyAssessments(detail, assessments);
-
-        var existing = assessments.FirstOrDefault(a => a.CategoryId == categoryId);
-        if (existing is null)
+        if (detail.CategoryId is int categoryId &&
+            detail.CategoryTypeId is int categoryTypeId &&
+            assessments.All(a => a.CategoryTypeId != categoryTypeId))
         {
             assessments.Insert(0, new ObservationAssessmentDto
             {
                 CategoryId = categoryId,
                 CategoryCode = detail.CategoryCode!,
-                CategoryTypeId = detail.CategoryTypeId!.Value,
+                CategoryTypeId = categoryTypeId,
                 AssessmentUrl = detail.AssessmentUrl
             });
         }
 
-        return ApplyAssessments(detail, assessments);
-    }
-
-    private static ObservationDetailDto ApplyAssessments(
-        ObservationDetailDto detail,
-        IReadOnlyList<ObservationAssessmentDto> assessments)
-    {
         detail.Assessments.AddRange(assessments);
         return detail;
     }

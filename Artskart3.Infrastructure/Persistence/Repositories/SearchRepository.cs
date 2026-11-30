@@ -19,7 +19,6 @@ using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 using System.Linq.Expressions;
 using System.Runtime.CompilerServices;
-using AssessmentCategory = Artskart3.Core.Domain.Entities.Category;
 using AreaType = Artskart3.Core.Domain.Enums.AreaType;
 
 namespace Artskart3.Infrastructure.Persistence.Repositories;
@@ -1686,7 +1685,7 @@ public class SearchRepository : ISearchRepository
                 .Select(idx => idx.EntityId.ToString())
                 .FirstOrDefault(),
             TaxonGroupId = o.TaxonGroupId,
-            CategoryId = o.CategoryId,
+            CategoryId = o.Category != null && o.Category.CategoryType.Name == "Fremmedart" ? null : o.CategoryId,
             AlienSpeciesCategoryId = o.Taxon.Assessments
                 .Where(a =>
                     !a.IsDeleted &&
@@ -2315,31 +2314,7 @@ public class SearchRepository : ISearchRepository
             query = query.Where(o => combinedQuery!.Contains(o.Id));
         }
 
-        if (filter.CategoryIds?.Any() == true)
-        {
-            var categoryIds = filter.CategoryIds.ToList();
-            query = query.Where(o =>
-                (o.CategoryId.HasValue && categoryIds.Contains(o.CategoryId.Value)) ||
-                o.Taxon.Assessments.Any(a =>
-                    !a.IsDeleted &&
-                    a.IsEffective &&
-                    a.CategoryType.Name == "Fremmedart" &&
-                    categoryIds.Contains(a.CategoryId) &&
-                    a.Area == (
-                        o.Location != null &&
-                        o.Location.Areas.Any(area =>
-                            !area.IsDeleted &&
-                            area.IsCurrent &&
-                            (area.AreaTypeId == (int)AreaType.SvalbardBjørnøyaAndJanMayen ||
-                             (area.AreaTypeId == (int)AreaType.County && area.Fid == "21"))) &&
-                        o.Taxon.Assessments.Any(s =>
-                            !s.IsDeleted &&
-                            s.IsEffective &&
-                            s.CategoryType.Name == "Fremmedart" &&
-                            s.Area == "S")
-                            ? "S"
-                            : "N")));
-        }
+        query = ObservationQueryBuilder.ApplyCategoryFilter(_context, query, filter.CategoryIds);
 
         // Geografiske områdefiltre (OR — observasjon i minst ett av områdene). Fylker,
         // kommuner, verneområder og havområder via ObservationEntityIndex, matrikkelenheter
@@ -3647,12 +3622,8 @@ public class SearchRepository : ISearchRepository
         bool forceAlienSpeciesIndex = false)
     {
         var selectedCategoryIds = categoryIds.Distinct().ToArray();
-        var alienSpeciesCategoryIds = await _context.Set<AssessmentCategory>()
-            .AsNoTracking()
-            .Where(category =>
-                selectedCategoryIds.Contains(category.Id) &&
-                category.CategoryType.Name == "Fremmedart")
-            .Select(category => category.Id)
+        var alienSpeciesCategoryIds = await ObservationQueryBuilder
+            .SelectAlienSpeciesCategoryIds(_context, selectedCategoryIds)
             .ToArrayAsync(cancellationToken);
         var observationCategoryIds = selectedCategoryIds
             .Except(alienSpeciesCategoryIds)

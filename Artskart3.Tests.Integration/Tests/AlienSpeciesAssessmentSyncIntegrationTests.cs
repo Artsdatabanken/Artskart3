@@ -1,3 +1,4 @@
+using System.Data.Common;
 using Artskart3.Core.Domain.Entities;
 using Artskart3.Core.Domain.Enums;
 using Artskart3.Infrastructure.Data;
@@ -5,6 +6,7 @@ using Artskart3.Infrastructure.Services.AlienSpecies;
 using Artskart3.Tests.Integration.Fixtures;
 using FluentAssertions;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
 
@@ -14,14 +16,14 @@ namespace Artskart3.Tests.Integration.Tests;
 public class AlienSpeciesAssessmentSyncIntegrationTests : IAsyncLifetime
 {
     private readonly DatabaseFixture _db;
+    private readonly ProjectionCancellationInterceptor _projectionCancellation = new();
     private ArtskartDbContext _context = null!;
     private Dictionary<int, int?> _originalCategoryCounts = [];
     private readonly List<int> _createdSyncRunIds = [];
+    private readonly List<int> _createdObservationIds = [];
     private int _scientificNameId;
     private int _snapshotScientificNameId;
     private int _duplicateTaxonId;
-    private int _unassessedObservationId;
-    private int _observationId;
 
     public AlienSpeciesAssessmentSyncIntegrationTests(DatabaseFixture db)
     {
@@ -32,6 +34,7 @@ public class AlienSpeciesAssessmentSyncIntegrationTests : IAsyncLifetime
     {
         var options = new DbContextOptionsBuilder<ArtskartDbContext>()
             .UseSqlServer(_db.ConnectionString, x => x.UseNetTopologySuite())
+            .AddInterceptors(_projectionCancellation)
             .Options;
         _context = new ArtskartDbContext(options);
     }
@@ -53,15 +56,10 @@ public class AlienSpeciesAssessmentSyncIntegrationTests : IAsyncLifetime
                 .ExecuteDeleteAsync();
         }
         await _context.Set<ObservationEntityIndex>()
-            .Where(index =>
-                index.ObservationId == _observationId ||
-                index.ObservationId == _unassessedObservationId)
+            .Where(index => _createdObservationIds.Contains(index.ObservationId))
             .ExecuteDeleteAsync();
         await _context.Observations
-            .Where(observation => observation.Id == _observationId)
-            .ExecuteDeleteAsync();
-        await _context.Observations
-            .Where(observation => observation.Id == _unassessedObservationId)
+            .Where(observation => _createdObservationIds.Contains(observation.Id))
             .ExecuteDeleteAsync();
 
         if (_duplicateTaxonId > 0)
@@ -107,11 +105,10 @@ public class AlienSpeciesAssessmentSyncIntegrationTests : IAsyncLifetime
                 name.TaxonId != sourceTaxonName.TaxonId)
             .FirstAsync();
         var taxon = sourceTaxonName.Taxon!;
-        var basisOfRecord = await _context.BasisOfRecords.FirstAsync();
         _scientificNameId = sourceTaxonName.Id;
         _snapshotScientificNameId = snapshotOnlyTaxonName.Id;
         _duplicateTaxonId = 2_147_400_000;
-        _context.Taxons.Add(new Taxon
+        var duplicateTaxon = new Taxon
         {
             Id = _duplicateTaxonId,
             ExternalTaxonId = 0,
@@ -123,7 +120,8 @@ public class AlienSpeciesAssessmentSyncIntegrationTests : IAsyncLifetime
             ExistsInCountry = true,
             ScientificNameIdHiarchy = taxon.ValidScientificNameId.ToString(),
             TaxonIdHiarchy = _duplicateTaxonId.ToString()
-        });
+        };
+        _context.Taxons.Add(duplicateTaxon);
         _context.TaxonAssessments.Add(new TaxonAssessment
         {
             ScientificNameId = 990_000_004,
@@ -141,69 +139,9 @@ public class AlienSpeciesAssessmentSyncIntegrationTests : IAsyncLifetime
             .Where(category => category.CategoryTypeId == categoryType.Id)
             .ToDictionaryAsync(category => category.Id, category => category.ObservationCount);
 
-        var observationEntity = new Observation
-        {
-            DateLastModified = DateTime.UtcNow,
-            DateTimeRecordImported = DateTime.UtcNow,
-            DateTimeRecordProcessed = DateTime.UtcNow,
-            NodeId = 1,
-            TaxonId = taxon.Id,
-            MatchedScientificNameId = sourceTaxonName.Id,
-            TaxonGroupId = taxon.TaxonGroupId,
-            CategoryId = redCategory.Id,
-            BasisOfRecordId = basisOfRecord.Id,
-            Latitude = 60,
-            Longitude = 10,
-            East = 100,
-            North = 100,
-            HashCode = 1,
-            ProcessEngineId = 1
-        };
-        _context.Observations.Add(observationEntity);
-        await _context.SaveChangesAsync();
-        _observationId = observationEntity.Id;
-        _context.Set<ObservationEntityIndex>().Add(new ObservationEntityIndex
-        {
-            ObservationId = observationEntity.Id,
-            EntityTypeId = 1,
-            EntityId = 1,
-            TaxonGroupId = taxon.TaxonGroupId,
-            CategoryId = redCategory.Id,
-            BasisOfRecordId = basisOfRecord.Id,
-            RegistrationStatusId = 1
-        });
-        var unassessedObservation = new Observation
-        {
-            DateLastModified = DateTime.UtcNow,
-            DateTimeRecordImported = DateTime.UtcNow,
-            DateTimeRecordProcessed = DateTime.UtcNow,
-            NodeId = 1,
-            TaxonId = _duplicateTaxonId,
-            MatchedScientificNameId = sourceTaxonName.Id,
-            TaxonGroupId = taxon.TaxonGroupId,
-            CategoryId = redCategory.Id,
-            BasisOfRecordId = basisOfRecord.Id,
-            Latitude = 60,
-            Longitude = 10,
-            East = 100,
-            North = 100,
-            HashCode = 2,
-            ProcessEngineId = 1
-        };
-        _context.Observations.Add(unassessedObservation);
-        await _context.SaveChangesAsync();
-        _unassessedObservationId = unassessedObservation.Id;
-        _context.Set<ObservationEntityIndex>().Add(new ObservationEntityIndex
-        {
-            ObservationId = unassessedObservation.Id,
-            EntityTypeId = 1,
-            EntityId = 1,
-            TaxonGroupId = taxon.TaxonGroupId,
-            CategoryId = redCategory.Id,
-            BasisOfRecordId = basisOfRecord.Id,
-            RegistrationStatusId = 1
-        });
-        await _context.SaveChangesAsync();
+        var observationId = await SeedObservationIndexAsync(taxon, sourceTaxonName.Id, redCategory.Id, null, 1);
+        var unassessedObservationId = await SeedObservationIndexAsync(
+            duplicateTaxon, sourceTaxonName.Id, redCategory.Id, alienCategory.Id, 2);
 
         var client = new StubAlienSpeciesAssessmentClient(
             [new CurrentAlienSpeciesAssessment(
@@ -240,21 +178,16 @@ public class AlienSpeciesAssessmentSyncIntegrationTests : IAsyncLifetime
         _createdSyncRunIds.Add(run!.Id);
 
         var observation = await _context.Observations.AsNoTracking()
-            .SingleAsync(item => item.Id == _observationId);
+            .SingleAsync(item => item.Id == observationId);
         var assessments = await _context.TaxonAssessments.AsNoTracking()
             .Where(item =>
                 !item.IsDeleted &&
                 (item.ScientificNameId == sourceTaxonName.Id ||
                  item.ScientificNameId == snapshotOnlyTaxonName.Id))
             .ToListAsync();
-        var index = await _context.Set<ObservationEntityIndex>().AsNoTracking()
-            .SingleAsync(item => item.ObservationId == _observationId);
-
         observation.CategoryId.Should().Be(redCategory.Id);
-        index.AlienSpeciesCategoryId.Should().Be(alienCategory.Id);
-        var unassessedIndex = await _context.Set<ObservationEntityIndex>().AsNoTracking()
-            .SingleAsync(item => item.ObservationId == _unassessedObservationId);
-        unassessedIndex.AlienSpeciesCategoryId.Should().Be(0);
+        (await ReadProjectedCategoryAsync(observationId)).Should().Be(alienCategory.Id);
+        (await ReadProjectedCategoryAsync(unassessedObservationId)).Should().Be(0);
         assessments.Should().HaveCount(3);
         var currentAssessment = assessments.Single(item => item.Source == TaxonAssessmentSource.Current);
         currentAssessment.TaxonId.Should().Be(taxon.Id);
@@ -298,6 +231,146 @@ public class AlienSpeciesAssessmentSyncIntegrationTests : IAsyncLifetime
             .SingleAsync();
         continuityAssessment.TaxonId.Should().Be(taxon.Id);
         continuityAssessment.ScientificNameId.Should().Be(sourceTaxonName.Id);
+    }
+
+    [Fact]
+    public async Task SynchronizeAsync_RetryProjectsFallbackAfterCancelledAssessmentMove()
+    {
+        var source = await _context.TaxonNames.Include(n => n.Taxon)
+            .FirstAsync(n => !n.IsDeleted && n.Taxon != null && !n.Taxon.IsDeleted);
+        var destination = await _context.TaxonNames
+            .FirstAsync(n => !n.IsDeleted && n.Taxon != null && !n.Taxon.IsDeleted && n.TaxonId != source.TaxonId);
+        _scientificNameId = source.Id;
+        _snapshotScientificNameId = destination.Id;
+        var categories = await _context.Categories
+            .Where(c => c.CategoryType.Name == "Fremmedart")
+            .ToDictionaryAsync(c => c.Code);
+        var oldCategory = categories["LO"];
+        var fallbackCategory = categories["HI"];
+        _originalCategoryCounts = categories.Values.ToDictionary(c => c.Id, c => c.ObservationCount);
+
+        var snapshot = new TaxonAssessment
+        {
+            TaxonId = source.TaxonId!.Value,
+            ScientificNameId = source.Id,
+            CategoryTypeId = fallbackCategory.CategoryTypeId,
+            CategoryId = fallbackCategory.Id,
+            Area = "N",
+            Source = TaxonAssessmentSource.Snapshot2023,
+            ExternalAssessmentId = "2023"
+        };
+        _context.TaxonAssessments.Add(snapshot);
+        await _context.SaveChangesAsync();
+        _context.TaxonAssessments.Add(new TaxonAssessment
+        {
+            TaxonId = source.TaxonId.Value,
+            ScientificNameId = source.Id,
+            CategoryTypeId = oldCategory.CategoryTypeId,
+            CategoryId = oldCategory.Id,
+            Area = "N",
+            Source = TaxonAssessmentSource.Current,
+            ExternalAssessmentId = "101",
+            IsEffective = true
+        });
+        var observationId = await SeedObservationIndexAsync(source.Taxon!, source.Id, oldCategory.Id, oldCategory.Id, 1);
+
+        var client = new StubAlienSpeciesAssessmentClient(
+            [new CurrentAlienSpeciesAssessment(101, "N", "LO", new AlienSpeciesScientificNameInformation(destination.Id), [])],
+            [new AlienSpeciesAssessment2023(2023, "N", new AlienSpeciesScientificName(source.Id), "HI")]);
+        var service = new AlienSpeciesAssessmentSyncService(
+            _context, client, Options.Create(new AlienSpeciesAssessmentOptions()),
+            NullLogger<AlienSpeciesAssessmentSyncService>.Instance);
+        var lastRunId = await _context.TaxonAssessmentSyncRuns.MaxAsync(r => (int?)r.Id) ?? 0;
+        using var cancellation = new CancellationTokenSource();
+        _projectionCancellation.CancelBeforeProjection = cancellation;
+
+        try
+        {
+            await Assert.ThrowsAnyAsync<OperationCanceledException>(() => service.SynchronizeAsync(cancellation.Token));
+
+            var failedRun = await _context.TaxonAssessmentSyncRuns.AsNoTracking().SingleAsync(r => r.Id > lastRunId);
+            failedRun.Status.Should().Be(TaxonAssessmentSyncStatus.Failed);
+            (await _context.TaxonAssessments.AsNoTracking().SingleAsync(a => a.Id == snapshot.Id))
+                .IsEffective.Should().BeTrue();
+            (await ReadProjectedCategoryAsync(observationId)).Should().Be(oldCategory.Id);
+
+            var retry = await service.SynchronizeAsync();
+
+            retry!.Status.Should().Be(TaxonAssessmentSyncStatus.Succeeded);
+            (await ReadProjectedCategoryAsync(observationId)).Should().Be(fallbackCategory.Id);
+            (await _context.Categories.AsNoTracking().SingleAsync(c => c.Id == fallbackCategory.Id))
+                .ObservationCount.Should().BeGreaterThanOrEqualTo(1);
+        }
+        finally
+        {
+            _createdSyncRunIds.AddRange(await _context.TaxonAssessmentSyncRuns
+                .Where(r => r.Id > lastRunId).Select(r => r.Id).ToListAsync());
+        }
+    }
+
+    private Task<int?> ReadProjectedCategoryAsync(int observationId) =>
+        _context.Set<ObservationEntityIndex>()
+            .Where(index => index.ObservationId == observationId)
+            .Select(index => index.AlienSpeciesCategoryId)
+            .SingleAsync();
+
+    private async Task<int> SeedObservationIndexAsync(
+        Taxon taxon, int scientificNameId, int categoryId, int? alienCategoryId, int hashCode)
+    {
+        var basisOfRecord = await _context.BasisOfRecords.FirstAsync();
+        var observation = new Observation
+        {
+            DateLastModified = DateTime.UtcNow,
+            DateTimeRecordImported = DateTime.UtcNow,
+            DateTimeRecordProcessed = DateTime.UtcNow,
+            NodeId = 1,
+            TaxonId = taxon.Id,
+            MatchedScientificNameId = scientificNameId,
+            TaxonGroupId = taxon.TaxonGroupId,
+            CategoryId = categoryId,
+            BasisOfRecordId = basisOfRecord.Id,
+            Latitude = 60,
+            Longitude = 10,
+            East = 100,
+            North = 100,
+            HashCode = hashCode,
+            ProcessEngineId = 1
+        };
+        _context.Observations.Add(observation);
+        await _context.SaveChangesAsync();
+        _createdObservationIds.Add(observation.Id);
+        _context.Set<ObservationEntityIndex>().Add(new ObservationEntityIndex
+        {
+            ObservationId = observation.Id,
+            EntityTypeId = 1,
+            EntityId = 1,
+            TaxonGroupId = taxon.TaxonGroupId,
+            CategoryId = categoryId,
+            AlienSpeciesCategoryId = alienCategoryId,
+            BasisOfRecordId = basisOfRecord.Id,
+            RegistrationStatusId = 1
+        });
+        await _context.SaveChangesAsync();
+        return observation.Id;
+    }
+
+    private sealed class ProjectionCancellationInterceptor : DbCommandInterceptor
+    {
+        public CancellationTokenSource? CancelBeforeProjection { get; set; }
+
+        public override ValueTask<InterceptionResult<int>> NonQueryExecutingAsync(
+            DbCommand command, CommandEventData eventData, InterceptionResult<int> result,
+            CancellationToken cancellationToken = default)
+        {
+            if (CancelBeforeProjection is { } source &&
+                command.CommandText.Contains("SET idx.AlienSpeciesCategoryId", StringComparison.Ordinal))
+            {
+                CancelBeforeProjection = null;
+                source.Cancel();
+                cancellationToken.ThrowIfCancellationRequested();
+            }
+            return base.NonQueryExecutingAsync(command, eventData, result, cancellationToken);
+        }
     }
 
     private sealed class StubAlienSpeciesAssessmentClient(
