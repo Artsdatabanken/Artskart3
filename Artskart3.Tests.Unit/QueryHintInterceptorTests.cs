@@ -120,6 +120,19 @@ public class QueryHintInterceptorTests
     }
 
     [Fact]
+    public void Fremmedartslokasjoner_bruker_den_dekkende_indeksen()
+    {
+        const string sql = """
+            -- alien-species-locations
+
+            SELECT [o].[LocationId] FROM [ObservationEntityIndex] AS [o]
+            """;
+
+        QueryHintInterceptor.Rewrite(sql).Should()
+            .EndWith("OPTION (TABLE HINT([o], INDEX([IX_OEI_AreaAlienSpeciesCategory])))");
+    }
+
+    [Fact]
     public void To_hint_kjoert_to_ganger_gir_samme_resultat()
     {
         var en = QueryHintInterceptor.Rewrite(LokasjonstellingSql);
@@ -197,9 +210,10 @@ public class QueryHintInterceptorTests
     /// fra HELE Full-nivået bak seg. Enkeltmålinger lyver her; det var nettopp
     /// slik det slapp inn begge gangene.
     ///
-    /// Ett slikt valg finnes: områdetellinger avgrenset til områder og en periode
-    /// tvinges til IX_OEI_Columnstore, se QueryHintInterceptor.CountColumnstoreTag.
-    /// Det gir dem planen de hadde før IX_OEI_AreaListView fantes.
+    /// To målte unntak finnes: avgrensede område-periodetellinger bruker
+    /// IX_OEI_Columnstore, og rene fremmedartslokasjonssøk bruker den dekkende,
+    /// filtrerte fremmedartsindeksen. Begge er avgrenset til brede spørringer der
+    /// optimizeren ellers velger den dokumentert tregeste planen.
     /// </summary>
     [Fact]
     public void Ingen_spoerring_faar_tvunget_planvalg()
