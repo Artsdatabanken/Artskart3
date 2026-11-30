@@ -22,6 +22,7 @@ kjøre når som helst; alt som skriver skal avklares først, og mot hvilken inst
 | `MeasureLocationSortCost.sql` | Bryter ned hva et buffret lokasjonsoppslag bruker tiden på | Nei | Ved regresjon i lokasjonsstien |
 | `PerfTestListView.ps1` | Kort måling av listevisningen | Nei* | Rask sjekk |
 | `PerfTestAreaCounts.ps1` | Kort måling av områdetellingene | Nei* | Rask sjekk |
+| `PerfTestFacetLoad.ps1` | Måler tallene i filterpanelet med flere samtidige brukere, og om kart og liste blir tregere. Viser bare planen uten `-Run` | Nei* | Når grensene for fasett-tellingene endres |
 | `PerfSuite/` | Hele ytelsessuiten | Nei* | Se `PerfSuite/README.md` |
 
 \* Skriver ikke, men krever et kjørende API mot en produksjonslignende database
