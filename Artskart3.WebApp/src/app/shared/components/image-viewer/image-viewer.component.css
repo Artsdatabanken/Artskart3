@@ -66,3 +66,9 @@ img {
 .original {
   margin-top: var(--adb-spacing-sm);
 }
+.map-sources {
+  margin: 0;
+}
+.label {
+  font-weight: var(--adb-font-weight-heavy);
+}

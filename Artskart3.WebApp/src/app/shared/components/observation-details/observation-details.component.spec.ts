@@ -313,6 +313,21 @@ describe('ObservationDetails', () => {
     expect(links[0].textContent).toContain('feedback.opensInNewTab');
   });
 
+  it('links the map data sources when a map is enlarged', async () => {
+    const fixture = await create();
+    fixture.componentInstance.enlargeMap('overview');
+    await settle(fixture);
+
+    const element: HTMLElement = fixture.nativeElement;
+    const links = [...element.querySelectorAll<HTMLAnchorElement>('app-image-viewer .map-sources a')];
+    expect(links.map((link) => link.textContent!.replace('feedback.opensInNewTab', '').trim())).toEqual([
+      'Kartverket',
+      'GEBCO',
+      'Norsk Polarinstitutt',
+    ]);
+    expect(links[0].href).toBe('https://www.kartverket.no/');
+  });
+
   it('never hides a quality warning behind a validated label', async () => {
     const fixture = await create();
     fixture.componentRef.setInput('detail', { id: 42, quality: 2, tags: ['Validated'], hasErrors: true });

@@ -26,7 +26,7 @@ import { RegistrationMarkerComponent } from '../registration-marker/registration
 import { RiskCategoryBadgeComponent } from '../risk-category-badge/risk-category-badge.component';
 import { ObservationGalleryComponent } from '../observation-gallery/observation-gallery.component';
 import { ImageViewerComponent } from '../image-viewer/image-viewer.component';
-import { ViewerImage } from '../image-viewer/image-source';
+import { MapSource, ViewerImage } from '../image-viewer/image-source';
 
 export type DetailState = 'loading' | 'ready' | 'notFound' | 'error';
 type MapView = 'local' | 'overview';
@@ -51,6 +51,13 @@ const NOT_FOUND_DESCRIPTION_KEYS: Record<Exclude<RegistrationStatus, 'found'>, s
   absent: 'sidebar.registreringStatus.absentDescription',
   notRecovered: 'sidebar.registreringStatus.notrefoundDescription',
 };
+
+// Kartverket's terms ask for a link to their site where possible; the images can't carry one.
+const MAP_SOURCES: readonly MapSource[] = [
+  { name: 'Kartverket', url: 'https://www.kartverket.no/' },
+  { name: 'GEBCO', url: 'https://www.gebco.net/' },
+  { name: 'Norsk Polarinstitutt', url: 'https://www.npolar.no/' },
+];
 
 @Component({
   imports: [TranslateModule, RegistrationMarkerComponent, RiskCategoryBadgeComponent, ObservationGalleryComponent, ImageViewerComponent],
@@ -260,7 +267,7 @@ export class ObservationDetailsComponent {
   }
 
   enlargeMap(view: MapView): void {
-    this.viewer.set({ src: this.mapUrl(view), alt: this.translate.instant(`observationDetails.maps.${view}`) });
+    this.viewer.set({ src: this.mapUrl(view), alt: this.translate.instant(`observationDetails.maps.${view}`), mapSources: MAP_SOURCES });
   }
 
   viewerFailed(): void {

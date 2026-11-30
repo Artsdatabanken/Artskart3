@@ -109,6 +109,22 @@ public class ObservationDetailsTests
         (await repository.FindIdByOccurrenceIdAsync("nina/skandobs/deleted", default)).Should().BeNull();
     }
 
+    [Fact]
+    public async Task Repository_MapLocationCarriesTheRegistrationStatus()
+    {
+        await using var context = CreateInMemoryContext();
+        context.Observations.AddRange(
+            new Observation { Id = 1, RegistrationStatusId = (byte)RegistrationStatus.Found },
+            new Observation { Id = 2, RegistrationStatusId = (byte)RegistrationStatus.Absent },
+            new Observation { Id = 3, RegistrationStatusId = (byte)RegistrationStatus.NotRecovered });
+        await context.SaveChangesAsync();
+        var repository = new ObservationDetailsRepository(context, NullLogger<ObservationDetailsRepository>.Instance);
+
+        (await repository.GetMapLocationAsync(1, default))!.RegistrationStatus.Should().Be(RegistrationStatus.Found);
+        (await repository.GetMapLocationAsync(2, default))!.RegistrationStatus.Should().Be(RegistrationStatus.Absent);
+        (await repository.GetMapLocationAsync(3, default))!.RegistrationStatus.Should().Be(RegistrationStatus.NotRecovered);
+    }
+
     private static ArtskartDbContext CreateInMemoryContext() =>
         new(new DbContextOptionsBuilder<ArtskartDbContext>().UseInMemoryDatabase(Guid.NewGuid().ToString()).Options);
 
@@ -119,10 +135,10 @@ public class ObservationDetailsTests
         var maps = new Mock<IObservationMapService>();
         var controller = CreateController(details, maps);
         (await controller.Map(42, "local", default)).Should().BeOfType<NotFoundObjectResult>();
-        details.Setup(d => d.GetMapSubjectAsync(42, default)).ReturnsAsync(new ObservationMapSubject(null, null, null, false));
+        details.Setup(d => d.GetMapSubjectAsync(42, default)).ReturnsAsync(new ObservationMapSubject(null, null, null, false, RegistrationStatus.Found));
         (await controller.Map(42, "local", default)).Should().BeOfType<UnprocessableEntityObjectResult>();
 
-        var subject = new ObservationMapSubject(new(60, 10, 200000, 6500000), null, null, false);
+        var subject = new ObservationMapSubject(new(60, 10, 200000, 6500000), null, null, false, RegistrationStatus.Found);
         details.Setup(d => d.GetMapSubjectAsync(42, default)).ReturnsAsync(subject);
         maps.Setup(m => m.Fingerprint(subject, false)).Returns("ABC");
         maps.Setup(m => m.RenderAsync(subject, false, default)).ThrowsAsync(new InvalidDataException("WMS exception"));
@@ -137,7 +153,7 @@ public class ObservationDetailsTests
     {
         var details = new Mock<IObservationDetailsService>();
         var maps = new Mock<IObservationMapService>();
-        var subject = new ObservationMapSubject(new(60, 10, 200000, 6500000), 25, null, false);
+        var subject = new ObservationMapSubject(new(60, 10, 200000, 6500000), 25, null, false, RegistrationStatus.Found);
         details.Setup(d => d.GetMapSubjectAsync(42, default)).ReturnsAsync(subject);
         maps.Setup(m => m.Fingerprint(subject, true)).Returns("ABC");
         maps.Setup(m => m.RenderAsync(subject, true, default)).ReturnsAsync(new ObservationImageFile([1, 2, 3], "image/webp"));
@@ -168,12 +184,13 @@ public class ObservationDetailsTests
         var repository = new Mock<IObservationDetailsRepository>();
         var geometry = new WKTReader().Read(wkt);
         repository.Setup(r => r.GetMapLocationAsync(42, default))
-            .ReturnsAsync(new ObservationMapLocation(new(60, 10, 200000, 6500000), 25, type, geometry, lookupId));
+            .ReturnsAsync(new ObservationMapLocation(new(60, 10, 200000, 6500000), 25, type, geometry, lookupId, RegistrationStatus.NotRecovered));
         var service = new ObservationDetailsService(repository.Object, NullLogger<ObservationDetailsService>.Instance);
         var subject = await service.GetMapSubjectAsync(42, default);
         subject!.Shape.Should().Be(drawn ? geometry : null);
         subject.ShapeIsMaskingSquare.Should().Be(maskingSquare);
         subject.CoordinatePrecision.Should().Be(25);
+        subject.RegistrationStatus.Should().Be(RegistrationStatus.NotRecovered);
     }
 
     [Fact]
@@ -181,7 +198,7 @@ public class ObservationDetailsTests
     {
         var repository = new Mock<IObservationDetailsRepository>();
         repository.Setup(r => r.GetMapLocationAsync(42, default))
-            .ReturnsAsync(new ObservationMapLocation(new(0, 0, 0, 0), null, null, null, null));
+            .ReturnsAsync(new ObservationMapLocation(new(0, 0, 0, 0), null, null, null, null, RegistrationStatus.Found));
         var service = new ObservationDetailsService(repository.Object, NullLogger<ObservationDetailsService>.Instance);
         (await service.GetMapSubjectAsync(42, default))!.Point.Should().BeNull();
         (await service.GetMapSubjectAsync(43, default)).Should().BeNull();

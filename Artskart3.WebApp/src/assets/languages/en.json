@@ -48,6 +48,7 @@
     "speciesName": "Species name",
     "description": "Description",
     "license": "License",
+    "mapData": "Map data",
     "maps": { "local": "Local map showing the observation", "overview": "Overview map showing the observation" },
     "annotations": { "unknownAuthor": "Unknown author", "originalValue": "Original value:", "newValue": "New value:", "unavailable": "Could not load annotations." },
     "sections": { "observation": "Observation information", "place": "Locality", "dataset": "Data source", "annotations": "Change log" },

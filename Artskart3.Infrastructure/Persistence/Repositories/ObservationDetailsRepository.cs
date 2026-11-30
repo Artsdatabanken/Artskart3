@@ -4,6 +4,7 @@ using Artskart3.Core.Application.DTOs;
 using Artskart3.Core.Application.Persistence;
 using Artskart3.Core.Application.Validation;
 using Artskart3.Core.Domain.Entities;
+using Artskart3.Core.Domain.Enums;
 using Artskart3.Core.Domain.RepositoryInterfaces;
 using Artskart3.Infrastructure.Persistence.Extensions;
 using Microsoft.EntityFrameworkCore;
@@ -107,7 +108,8 @@ public sealed partial class ObservationDetailsRepository(
                 o.CoordinatePrecisionInMeters,
                 o.Location != null ? o.Location.GeometryTypeId : null,
                 o.Location != null ? o.Location.Geometry : null,
-                o.Location != null ? o.Location.LookupId : null))
+                o.Location != null ? o.Location.LookupId : null,
+                (RegistrationStatus)o.RegistrationStatusId))
             .SingleOrDefaultAsync(cancellationToken);
 
     /// <summary>

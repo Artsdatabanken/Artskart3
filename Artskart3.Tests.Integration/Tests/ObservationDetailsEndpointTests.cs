@@ -6,6 +6,7 @@ using System.Text.Json;
 using Artskart3.Core.Application.DTOs;
 using Artskart3.Core.Application.Services.Interfaces;
 using Artskart3.Core.Domain.Entities;
+using Artskart3.Core.Domain.Enums;
 using Artskart3.Infrastructure.Data;
 using Artskart3.Infrastructure.Services;
 using Artskart3.Tests.Integration.Fixtures;
@@ -212,7 +213,7 @@ public sealed class ObservationDetailsEndpointTests(DatabaseFixture db) : IAsync
     {
         using var wms = new TransparentWmsHandler();
         using var mapFactory = factory.WithWebHostBuilder(builder => builder.ConfigureTestServices(services =>
-            services.AddSingleton<IObservationMapService>(new ObservationMapService(new StubHttpClientFactory(wms)))));
+            services.AddSingleton<IObservationMapService>(_ => new ObservationMapService(new StubHttpClientFactory(wms)))));
         using var mapClient = mapFactory.CreateClient();
         using var scope = factory.Services.CreateScope();
         var context = scope.ServiceProvider.GetRequiredService<ArtskartDbContext>();
@@ -227,14 +228,14 @@ public sealed class ObservationDetailsEndpointTests(DatabaseFixture db) : IAsync
         first.Headers.CacheControl!.MaxAge.Should().Be(TimeSpan.FromMinutes(5));
         var etag = first.Headers.ETag!;
         etag.IsWeak.Should().BeTrue();
-        wms.Calls.Should().Be(3);
+        wms.Calls.Should().Be(2);
 
         using (var revalidation = new HttpRequestMessage(HttpMethod.Get, url))
         {
             revalidation.Headers.IfNoneMatch.Add(etag);
             (await mapClient.SendAsync(revalidation)).StatusCode.Should().Be(HttpStatusCode.NotModified);
         }
-        wms.Calls.Should().Be(3);
+        wms.Calls.Should().Be(2);
 
         // En sekskant rundt funnet, så GeometryTypeId-kolonnen sier Polygon og rektangelregelen ikke slår inn.
         var (east, north) = (observation.East, observation.North);
@@ -255,6 +256,39 @@ public sealed class ObservationDetailsEndpointTests(DatabaseFixture db) : IAsync
         finally
         {
             location.Geometry = originalGeometry;
+            await context.SaveChangesAsync();
+        }
+    }
+
+    [Fact]
+    public async Task Map_DrawsTheNotFoundMarkerFromTheRegistrationStatus()
+    {
+        using var wms = new TransparentWmsHandler();
+        using var mapFactory = factory.WithWebHostBuilder(builder => builder.ConfigureTestServices(services =>
+            services.AddSingleton<IObservationMapService>(_ => new ObservationMapService(new StubHttpClientFactory(wms)))));
+        using var mapClient = mapFactory.CreateClient();
+        using var scope = factory.Services.CreateScope();
+        var context = scope.ServiceProvider.GetRequiredService<ArtskartDbContext>();
+        var observation = await context.Observations.SingleAsync(o => o.Id == ObservationId);
+        var originalStatus = observation.RegistrationStatusId;
+        observation.RegistrationStatusId = (byte)RegistrationStatus.NotRecovered;
+        await context.SaveChangesAsync();
+        try
+        {
+            var response = await mapClient.GetAsync($"/api/observations/{ObservationId}/maps/overview");
+            response.StatusCode.Should().Be(HttpStatusCode.OK);
+            using var bitmap = SKBitmap.Decode(await response.Content.ReadAsByteArrayAsync());
+            var extent = ObservationMapService.GetOverviewExtent(new ObservationPointDto(0, 0, observation.East, observation.North));
+            var x = (int)Math.Round((observation.East - extent[0]) / (extent[2] - extent[0]) * ObservationMapService.OverviewWidth);
+            var y = (int)Math.Round((extent[3] - observation.North) / (extent[3] - extent[1]) * ObservationMapService.OverviewHeight);
+            var fill = bitmap.GetPixel(x, y - 7);
+            // Den lyse fyllfargen #D2DDE0, verken den blå markøren eller tomt kart.
+            new[] { fill.Red - 0xD2, fill.Green - 0xDD, fill.Blue - 0xE0 }.Should()
+                .OnlyContain(difference => Math.Abs(difference) < 16, $"{fill} is the light fill of the not found marker");
+        }
+        finally
+        {
+            observation.RegistrationStatusId = originalStatus;
             await context.SaveChangesAsync();
         }
     }
