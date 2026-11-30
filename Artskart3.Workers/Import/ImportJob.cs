@@ -68,6 +68,10 @@ namespace Artskart3.Workers.Import;
 /// stående, teller lokasjonssøket observasjonen på en lokalitet den ikke hører til
 /// lenger. Samme for MonthCollected: raden blir stående i sin gamle periodebøtte.
 ///
+/// På nye og endrede indeksrader må AlienSpeciesCategoryId settes fra gjeldende
+/// vurdering for taksonet og regionen, med Norge som reserve for Svalbard. Bruk
+/// 0 når ingen vurdering gjelder, ikke NULL eller Observation.CategoryId.
+///
 /// OG DET ER IKKE NOE SIKKERHETSNETT FOR DETTE
 /// Både spørringen og bufferen leser idx-kolonnen, så de er ENIGE om det gale
 /// svaret. Sammenligningen «buffer skal gi nøyaktig det tellingen gir», som fanger

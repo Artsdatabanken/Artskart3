@@ -83,7 +83,8 @@ public sealed class AlienSpeciesAssessmentSyncService(
                 .Where(a => a.CategoryTypeId == categoryType.Id)
                 .ToListAsync(cancellationToken);
             var existing = allExisting.Where(a => !a.IsDeleted).ToList();
-            var effectiveBefore = GetEffectiveProjection(existing);
+            var effectiveKeysBefore = existing.Where(a => a.IsEffective)
+                .ToDictionary(a => a.Id, a => (a.TaxonId, a.Area));
 
             if (_options.ResetAssessmentsBeforeSync)
             {
@@ -123,33 +124,41 @@ public sealed class AlienSpeciesAssessmentSyncService(
             var skippedCount = snapshotResult.Skipped + currentResult.Skipped;
 
             AlienSpeciesAssessmentMerger.SelectEffective(existing);
-            var effectiveAfter = GetEffectiveProjection(existing);
-            var changedTaxonIds = GetChangedTaxonIds(effectiveBefore, effectiveAfter);
-            var effectiveTaxonIds = effectiveAfter.Keys
-                .Select(key => key.TaxonId)
-                .Distinct()
-                .ToArray();
-            var retainedCount = existing.Count(a => a.IsEffective && a.IsRetained);
+            var effective = existing.Where(a => a.IsEffective).ToArray();
+            var promotions = effective.Where(a =>
+                !effectiveKeysBefore.TryGetValue(a.Id, out var key) ||
+                key != (a.TaxonId, a.Area)).ToArray();
 
             run.CurrentPageCount = currentFetch.PageCount;
             run.CurrentAssessmentCount = current.Count;
             run.SnapshotAssessmentCount = snapshot.Count;
             run.AppliedAssessmentCount = appliedCount;
-            run.RetainedAssessmentCount = retainedCount;
+            run.RetainedAssessmentCount = effective.Count(a => a.IsRetained);
             run.SkippedAssessmentCount = skippedCount;
-            run.Status = TaxonAssessmentSyncStatus.Succeeded;
-            run.CompletedAt = DateTime.UtcNow;
-
+            // Frigjør nøklene i den filtrerte unike indeksen før nye rader blir gjeldende.
+            foreach (var assessment in promotions)
+                assessment.IsEffective = false;
             await context.SaveChangesAsync(cancellationToken);
+
+            if (promotions.Length > 0)
+            {
+                foreach (var assessment in promotions)
+                    assessment.IsEffective = true;
+                await context.SaveChangesAsync(cancellationToken);
+            }
+
             await transaction.CommitAsync(cancellationToken);
             await ProjectObservationIndexCategoriesAsync(
                 categoryType.Id,
-                changedTaxonIds,
-                effectiveTaxonIds,
+                effective.Select(a => a.TaxonId).Distinct().ToArray(),
                 cancellationToken);
             await UpdateAlienCategoryObservationCountsAsync(
                 categoryType.Id,
                 cancellationToken);
+
+            run.Status = TaxonAssessmentSyncStatus.Succeeded;
+            run.CompletedAt = DateTime.UtcNow;
+            await context.SaveChangesAsync(cancellationToken);
 
             logger.LogInformation(
                 "Fremmedartsvurderinger synkronisert. Gjeldende: {Current}, 2023: {Snapshot}, anvendt: {Applied}, beholdt: {Retained}, hoppet over: {Skipped}.",
@@ -157,7 +166,7 @@ public sealed class AlienSpeciesAssessmentSyncService(
                 run.RetainedAssessmentCount, run.SkippedAssessmentCount);
             return run;
         }
-        catch (Exception ex) when (ex is not OperationCanceledException || !cancellationToken.IsCancellationRequested)
+        catch (Exception ex)
         {
             if (context is DbContext dbContext)
                 dbContext.ChangeTracker.Clear();
@@ -168,7 +177,10 @@ public sealed class AlienSpeciesAssessmentSyncService(
             failedRun.CompletedAt = DateTime.UtcNow;
             failedRun.ErrorMessage = Truncate(ex.Message, 2000);
             await context.SaveChangesAsync(CancellationToken.None);
-            logger.LogError(ex, "Synkronisering av fremmedartsvurderinger feilet i kjøring {RunId}.", failedRun.Id);
+            if (ex is OperationCanceledException && cancellationToken.IsCancellationRequested)
+                logger.LogInformation("Synkronisering av fremmedartsvurderinger ble avbrutt i kjøring {RunId}.", failedRun.Id);
+            else
+                logger.LogError(ex, "Synkronisering av fremmedartsvurderinger feilet i kjøring {RunId}.", failedRun.Id);
             throw;
         }
     }
@@ -394,34 +406,32 @@ public sealed class AlienSpeciesAssessmentSyncService(
 
     private async Task ProjectObservationIndexCategoriesAsync(
         int categoryTypeId,
-        IReadOnlyCollection<int> changedTaxonIds,
         IReadOnlyCollection<int> effectiveTaxonIds,
         CancellationToken cancellationToken)
     {
-        var changedTaxonJson = JsonSerializer.Serialize(changedTaxonIds);
-        var effectiveTaxonJson = JsonSerializer.Serialize(effectiveTaxonIds);
-
-        while (changedTaxonIds.Count > 0 &&
-               await InvalidateNextIndexBatchAsync(
-                   categoryTypeId, changedTaxonJson, cancellationToken) > 0)
-        {
-            cancellationToken.ThrowIfCancellationRequested();
-        }
-
+        // En avbrutt kjøring kan ha etterlatt gamle kategorier selv om vurderingene er oppdatert.
         int rows;
         do
         {
-            rows = await ZeroNextIndexBatchAsync(
-                categoryTypeId, cancellationToken);
+            rows = await ProjectNextIndexBatchAsync(categoryTypeId, effectiveTaxonJson: null, cancellationToken);
             cancellationToken.ThrowIfCancellationRequested();
         } while (rows > 0);
 
         do
         {
-            rows = await ProjectNextIndexBatchAsync(
-                categoryTypeId, effectiveTaxonJson, cancellationToken);
+            rows = await ZeroNextIndexBatchAsync(categoryTypeId, cancellationToken);
             cancellationToken.ThrowIfCancellationRequested();
         } while (rows > 0);
+
+        if (effectiveTaxonIds.Count > 0)
+        {
+            var effectiveTaxonJson = JsonSerializer.Serialize(effectiveTaxonIds);
+            do
+            {
+                rows = await ProjectNextIndexBatchAsync(categoryTypeId, effectiveTaxonJson, cancellationToken);
+                cancellationToken.ThrowIfCancellationRequested();
+            } while (rows > 0);
+        }
     }
 
     private Task<int> ZeroNextIndexBatchAsync(
@@ -483,58 +493,33 @@ public sealed class AlienSpeciesAssessmentSyncService(
             cancellationToken);
     }
 
-    private Task<int> InvalidateNextIndexBatchAsync(
-        int categoryTypeId,
-        string taxonJson,
-        CancellationToken cancellationToken) =>
-        ExecuteIndexSqlAsync(
-            """
-            ;WITH Batch AS
-            (
-                SELECT TOP (@BatchSize) idx.ObservationId, idx.EntityTypeId, idx.EntityId
-                FROM dbo.ObservationEntityIndex idx
-                INNER JOIN dbo.Observation observation ON observation.Id = idx.ObservationId
-                WHERE idx.AlienSpeciesCategoryId IS NOT NULL
-                  AND observation.TaxonId IN
-                  (
-                      SELECT TRY_CONVERT(int, value)
-                      FROM OPENJSON(@TaxonIds)
-                  )
-                ORDER BY idx.ObservationId, idx.EntityTypeId, idx.EntityId
-            )
-            UPDATE idx
-            SET idx.AlienSpeciesCategoryId = NULL
-            FROM dbo.ObservationEntityIndex idx
-            INNER JOIN Batch batch
-              ON batch.ObservationId = idx.ObservationId
-             AND batch.EntityTypeId = idx.EntityTypeId
-             AND batch.EntityId = idx.EntityId
-            OPTION (RECOMPILE);
-            """,
-            categoryTypeId,
-            taxonJson,
-            cancellationToken);
-
     private Task<int> ProjectNextIndexBatchAsync(
         int categoryTypeId,
-        string taxonJson,
-        CancellationToken cancellationToken) =>
-        ExecuteIndexSqlAsync(
-            """
+        string? effectiveTaxonJson,
+        CancellationToken cancellationToken)
+    {
+        var candidates = effectiveTaxonJson is null
+            ? "idx.AlienSpeciesCategoryId > 0"
+            : "idx.AlienSpeciesCategoryId = 0";
+        var taxonJoin = effectiveTaxonJson is null
+            ? ""
+            : """
+              INNER JOIN OPENJSON(@TaxonIds) assessedTaxon
+                ON TRY_CONVERT(int, assessedTaxon.value) = observation.TaxonId
+              """;
+
+        return ExecuteIndexSqlAsync(
+            $$"""
             ;WITH Batch AS
             (
                 SELECT TOP (@BatchSize)
                        idx.ObservationId,
                        idx.EntityTypeId,
                        idx.EntityId,
-                       COALESCE(
-                           CASE WHEN region.IsSvalbard = 1 THEN svalbard.CategoryId END,
-                           norway.CategoryId,
-                           0) AS AlienSpeciesCategoryId
+                       expected.CategoryId
                 FROM dbo.ObservationEntityIndex idx
                 INNER JOIN dbo.Observation observation ON observation.Id = idx.ObservationId
-                INNER JOIN OPENJSON(@TaxonIds) assessedTaxon
-                  ON TRY_CONVERT(int, assessedTaxon.value) = observation.TaxonId
+                {{taxonJoin}}
                 CROSS APPLY
                 (
                     SELECT CASE WHEN EXISTS
@@ -563,23 +548,19 @@ public sealed class AlienSpeciesAssessmentSyncService(
                  AND norway.Area = N'N'
                  AND norway.IsEffective = 1
                  AND norway.IsDeleted = 0
-                WHERE idx.AlienSpeciesCategoryId = 0
-                  AND COALESCE(
-                      CASE WHEN region.IsSvalbard = 1 THEN svalbard.CategoryId END,
-                      norway.CategoryId) IS NOT NULL
-                  AND EXISTS
+                CROSS APPLY
                   (
-                      SELECT 1
-                      FROM dbo.TaxonAssessment assessment
-                      WHERE assessment.TaxonId = observation.TaxonId
-                        AND assessment.CategoryTypeId = @CategoryTypeId
-                        AND assessment.IsDeleted = 0
-                        AND assessment.IsEffective = 1
-                  )
+                      VALUES (COALESCE(
+                          CASE WHEN region.IsSvalbard = 1 THEN svalbard.CategoryId END,
+                          norway.CategoryId,
+                          0))
+                  ) expected(CategoryId)
+                WHERE {{candidates}}
+                  AND idx.AlienSpeciesCategoryId <> expected.CategoryId
                 ORDER BY idx.ObservationId, idx.EntityTypeId, idx.EntityId
             )
             UPDATE idx
-            SET idx.AlienSpeciesCategoryId = batch.AlienSpeciesCategoryId
+            SET idx.AlienSpeciesCategoryId = batch.CategoryId
             FROM dbo.ObservationEntityIndex idx
             INNER JOIN Batch batch
               ON batch.ObservationId = idx.ObservationId
@@ -588,8 +569,9 @@ public sealed class AlienSpeciesAssessmentSyncService(
             OPTION (RECOMPILE);
             """,
             categoryTypeId,
-            taxonJson,
+            effectiveTaxonJson ?? "[]",
             cancellationToken);
+    }
 
     private async Task<int> ExecuteIndexSqlAsync(
         string sql,
@@ -620,31 +602,6 @@ public sealed class AlienSpeciesAssessmentSyncService(
             context.Database.SetCommandTimeout(previousTimeout);
         }
     }
-
-    private static int[] GetChangedTaxonIds(
-        Dictionary<(int TaxonId, string Area), int?> before,
-        Dictionary<(int TaxonId, string Area), int?> after) =>
-        before.Keys
-            .Concat(after.Keys)
-            .Select(key => key.TaxonId)
-            .Distinct()
-            .Where(taxonId =>
-                !before
-                    .Where(pair => pair.Key.TaxonId == taxonId)
-                    .OrderBy(pair => pair.Key.Area)
-                    .Select(pair => $"{pair.Key.Area}:{pair.Value}")
-                    .SequenceEqual(
-                        after
-                            .Where(pair => pair.Key.TaxonId == taxonId)
-                            .OrderBy(pair => pair.Key.Area)
-                            .Select(pair => $"{pair.Key.Area}:{pair.Value}")))
-            .ToArray();
-
-    private static Dictionary<(int TaxonId, string Area), int?> GetEffectiveProjection(
-        IEnumerable<TaxonAssessment> assessments) =>
-        assessments
-            .Where(a => a.IsEffective && !a.IsDeleted)
-            .ToDictionary(a => (a.TaxonId, a.Area), a => (int?)a.CategoryId);
 
     private static string Truncate(string value, int maxLength) =>
         value.Length <= maxLength ? value : value[..maxLength];
