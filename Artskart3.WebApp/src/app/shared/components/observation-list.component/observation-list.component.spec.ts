@@ -6,6 +6,7 @@ import { buildObservationTree, ObservationGrouping, registrationStatus } from '.
 import { LocaleDatePipe } from '@shared/pipes/locale-date.pipe';
 import { By } from '@angular/platform-browser';
 import { ObservationTreeComponent } from '../observation-tree/observation-tree.component';
+import { LoadingIndicatorComponent } from '../loading-indicator/loading-indicator.component';
 
 const record = (id: number, overrides: Partial<ObservationListInfoDto> = {}): ObservationListInfoDto => ({
   id,
@@ -176,8 +177,14 @@ describe('ObservationList', () => {
     dropdown.dispatchEvent(new CustomEvent('adb-dropdown-select', { detail: { value: 'redList' } }));
     await fixture.whenStable();
     expect(component.currentFilter()).toBe('redList');
+    expect(fixture.nativeElement.querySelector('.loading-state')).toBeNull();
     const selected = [...fixture.nativeElement.querySelectorAll('adb-dropdown-item[selected]')];
     expect(selected.map((item) => item.getAttribute('value'))).toEqual(['redList']);
+  });
+
+  it('selects grouping when called without a current target', () => {
+    component.setGrouping(new CustomEvent('adb-dropdown-select', { detail: { value: 'location' } }));
+    expect(component.currentFilter()).toBe('location');
   });
 
   it('opens the first section of each group when a fetched list appears', async () => {
@@ -205,12 +212,18 @@ describe('ObservationList', () => {
   });
 
   it('shows explicit loading and error states and emits retry', async () => {
+    const loadingIndicator = fixture.debugElement.query(By.directive(LoadingIndicatorComponent))
+      .componentInstance as LoadingIndicatorComponent;
+    expect(loadingIndicator.active()).toBe(false);
+
     fixture.componentRef.setInput('requestState', 'loading');
     await fixture.whenStable();
-    expect(fixture.nativeElement.querySelector('[role="status"]')).not.toBeNull();
+    expect(loadingIndicator.active()).toBe(true);
     expect(fixture.nativeElement.querySelector('[role="tree"]')).toBeNull();
+
     fixture.componentRef.setInput('requestState', 'error');
     await fixture.whenStable();
+    expect(loadingIndicator.active()).toBe(false);
     const retry = vi.fn();
     component.retry.subscribe(retry);
     fixture.nativeElement.querySelector('button.retry').click();

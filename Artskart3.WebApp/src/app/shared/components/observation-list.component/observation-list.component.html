@@ -16,8 +16,7 @@
     } @else if (location(); as place) {
       @if (place.name || place.areas) {
         <div>
-          <strong>{{ place.name }}</strong
-          >{{ place.name && place.areas ? ', ' : '' }}{{ place.areas }}
+          <strong>{{ place.name }}</strong>{{ place.name && place.areas ? ', ' : '' }}{{ place.areas }}
         </div>
       }
     }
@@ -39,29 +38,15 @@
         </adb-dropdown-item>
       }
     </adb-dropdown>
-     </header>
-    @if (groupingLoadingVisible()) {
-       <div class="loading-state">
-      <app-loading-indicator
-        [active]="true"
-        [variant]="'inline'"
-        [label]="'observationList.loading' | translate"
-        [showDelayMs]="0"
-      />
-      </div>
-    }
+  </header>
+
+  <app-loading-indicator
+    [active]="requestState() === 'loading'"
+    [variant]="'inline'"
+    [label]="'observationList.loading' | translate"
+  />
 
   @switch (requestState()) {
-    @case ('loading') {
-      <div class="loading-state">
-        <app-loading-indicator
-          [active]="true"
-          [variant]="'inline'"
-          [label]="'observationList.loading' | translate"
-          [showDelayMs]="0"
-        />
-      </div>
-    }
     @case ('error') {
       <p role="alert">{{ 'observationList.error' | translate }}</p>
       <button type="button" class="retry" (click)="retry.emit()">{{ 'observationList.retry' | translate }}</button>

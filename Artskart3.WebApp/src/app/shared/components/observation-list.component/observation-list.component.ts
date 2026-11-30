@@ -31,13 +31,11 @@ export class ObservationListComponent {
   readonly observationActivated = output<number>();
   readonly filters: ObservationGrouping[] = ['taxonGroup', 'location', 'redList', 'alienSpecies'];
   readonly currentFilter = signal<ObservationGrouping>('taxonGroup');
-  readonly groupingLoadingVisible = signal(false);
 
   private readonly translate = inject(TranslateService);
   private readonly logger = inject(LoggingService);
   private readonly languageChange = toSignal(this.translate.onLangChange);
   private readonly datePipe = new LocaleDatePipe();
-  private groupingLoadingTimer: ReturnType<typeof setTimeout> | undefined;
 
   readonly groups = computed(() => {
     const language = this.languageChange()?.lang ?? this.translate.getCurrentLang();
@@ -81,14 +79,8 @@ export class ObservationListComponent {
       return;
     }
 
-    const dropdown = event.currentTarget as HTMLElement & { open?: boolean };
-    dropdown.open = false;
-
     if (grouping === this.currentFilter()) return;
 
-    this.groupingLoadingVisible.set(true);
     this.currentFilter.set(grouping);
-    clearTimeout(this.groupingLoadingTimer);
-    this.groupingLoadingTimer = setTimeout(() => this.groupingLoadingVisible.set(false), 300);
   }
 }
