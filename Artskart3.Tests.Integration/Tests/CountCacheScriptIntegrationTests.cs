@@ -83,14 +83,25 @@ public class CountCacheScriptIntegrationTests : IAsyncLifetime
 
         _context = new ArtskartDbContext(options);
         await SeedAsync();
+        await SetImageOnOneObservationAsync(true);
         await ClearCacheAsync();
     }
 
     public async Task DisposeAsync()
     {
+        await SetImageOnOneObservationAsync(false);
         await ClearCacheAsync();
         await _context.DisposeAsync();
     }
+
+    /// <summary>
+    /// Gir ett synlig funn et bilde, så maskefasetten har noe å telle. Fjernes etterpå,
+    /// siden databasen deles med de andre testklassene.
+    /// </summary>
+    private Task<int> SetImageOnOneObservationAsync(bool hasImage) =>
+        _context.Set<ObservationEntityIndex>()
+            .Where(i => i.EntityTypeId == Kommune && i.EntityId == KommuneB && i.TaxonGroupId == TaksongruppeB)
+            .ExecuteUpdateAsync(s => s.SetProperty(i => i.HasMediaFiles, hasImage));
 
     // -----------------------------------------------------------------------
     // Skriptene bygger en buffer tjenestene godtar
@@ -237,8 +248,9 @@ public class CountCacheScriptIntegrationTests : IAsyncLifetime
         // det en aggregering gir, bøtte for bøtte.
         //
         // Observasjon 0 har TO områderader (kommune og fylke), så en buffer som
-        // teller indeksrader i stedet for observasjoner svarer 5 der den skal svare
-        // 4 for taksongruppe A. Det er den feilen #obs-dedupliseringen finnes for.
+        // teller indeksrader i stedet for observasjoner svarer 4 der den skal svare
+        // 3 for taksongruppe A. Det er den feilen #obs-dedupliseringen finnes for.
+        // Observasjon 1 er skjult og telles ikke i standardfilteret.
 
         // Tomt filter: nivå 1.
         await AssertFacetSameAsAggregationAsync("taxonGroup", new LocationSearchFilterDto());
@@ -249,6 +261,53 @@ public class CountCacheScriptIntegrationTests : IAsyncLifetime
         {
             Period = new PeriodDto { Months = [6] },
         });
+
+        await AssertFacetSameAsAggregationAsync("taxonGroup", new LocationSearchFilterDto
+        {
+            HiddenObservations = HiddenObservationFilter.Only,
+        });
+        await AssertFacetSameAsAggregationAsync("taxonGroup", new LocationSearchFilterDto
+        {
+            HiddenObservations = HiddenObservationFilter.Include,
+        });
+
+        // Alle seks dimensjonene mot den ekte tellestien. Kommunefilteret holder radene fra
+        // andre testklasser utenfor, og dekker i tillegg geografiparene i nivå 2.
+        //
+        // Hvert funn har én verdi i hver dimensjon, så summen skal være antallet funn. Uten
+        // den kontrollen ville to tomme svar regnes som enige.
+        foreach (var (hidden, observations) in new[]
+                 {
+                     (HiddenObservationFilter.Exclude, 5),
+                     (HiddenObservationFilter.Only, 1),
+                     (HiddenObservationFilter.Include, 6),
+                 })
+        {
+            foreach (var facet in FacetCountCacheDimensions.All)
+            {
+                var filter = OwnMunicipalities(hidden);
+                var fraBuffer = await FacetService().TryGetDimensionCountsAsync(facet, filter);
+                var live = await WithoutCache().AggregateFacetCountsAsync(
+                    new ResolvedFacetFilter(filter), facet, FilterMask.Select(filter));
+
+                fraBuffer.Should().NotBeNull();
+                fraBuffer!.Should().Equal(live, $"fasetten «{facet.Key}» med {hidden} må gi samme tall fra begge kildene");
+                live.Values.Sum().Should().Be(observations, $"fasetten «{facet.Key}» med {hidden} skal telle alle funnene");
+            }
+        }
+
+        // Bufferen kan ikke svare på filtre som blir til lokasjoner, selv om den er klar.
+        foreach (var filter in new[]
+                 {
+                     new LocationSearchFilterDto { CustomAreaWkt = "POLYGON ((0 0, 10 0, 10 10, 0 0))" },
+                     new LocationSearchFilterDto { HistoricalAreaIds = [669] },
+                 })
+        {
+            (await FacetService().TryGetDimensionCountsAsync(
+                FacetCountCacheDimensions.FindDimension("taxonGroup")!, filter)).Should().BeNull();
+            (await FacetService().TryGetMaskCountAsync(
+                FacetCountCacheDimensions.FindMaskFacet("withImages")!, true, filter)).Should().BeNull();
+        }
 
         // Egen dimensjon skal IKKE begrense: taksongruppefasetten med taksongruppe
         // valgt er fortsatt nivå 1, og tallene er de samme som for tomt filter.
@@ -269,19 +328,32 @@ public class CountCacheScriptIntegrationTests : IAsyncLifetime
             "tallet svarer på «hva får du hvis du velger denne», så brukerens eget " +
             "valg i samme gruppe skal ikke begrense");
 
-        // Maskefasett: ingen av de seedede observasjonene har mediefiler, så
-        // negasjonen skal gi alle og det positive alternativet null. Negasjonen er
-        // den som lett blir feil.
-        var medBilde = await FacetService().TryGetMaskCountAsync(
-            FacetCountCacheDimensions.FindMaskFacet("withImages")!, true, new LocationSearchFilterDto());
-        var utenBilde = await FacetService().TryGetMaskCountAsync(
-            FacetCountCacheDimensions.FindMaskFacet("withImages")!, false, new LocationSearchFilterDto());
+        // Maskefasett: fem av de seks observasjonene er synlige, og én av dem har bilde.
+        // Negasjonen er den som lett blir feil.
+        (await ImageCountAsync(true)).Should().Be(1);
+        (await ImageCountAsync(false)).Should().Be(4);
+    }
 
-        var alle = await _context.Set<ObservationEntityIndex>().AsNoTracking()
-            .Select(i => i.ObservationId).Distinct().CountAsync();
+    private static LocationSearchFilterDto OwnMunicipalities(
+        HiddenObservationFilter hidden = HiddenObservationFilter.Exclude) => new()
+        {
+            MunicipalityIds = [KommuneA.ToString(), KommuneB.ToString()],
+            HiddenObservations = hidden,
+        };
 
-        medBilde.Should().Be(0);
-        utenBilde.Should().Be(alle);
+    /// <summary>Antallet fra bufferen, etter en kontroll av at den ekte tellestien er enig.</summary>
+    private async Task<int?> ImageCountAsync(bool withImages)
+    {
+        var filter = OwnMunicipalities();
+        var facet = FacetCountCacheDimensions.FindMaskFacet("withImages")!;
+
+        var fraBuffer = await FacetService().TryGetMaskCountAsync(facet, withImages, filter);
+        var live = await WithoutCache().AggregateFacetTotalAsync(
+            new ResolvedFacetFilter(filter),
+            FilterMask.WithBit(FilterMask.Select(filter), facet.Bit, withImages));
+
+        fraBuffer.Should().Be(live);
+        return fraBuffer;
     }
 
     // -----------------------------------------------------------------------
@@ -493,7 +565,7 @@ public class CountCacheScriptIntegrationTests : IAsyncLifetime
         // Testens AggregerAsync er et uavhengig grunnlag; denne er koden som faktisk
         // kjører, med egen dimensjon utelatt av ApplyAttributeFiltersToEntityIndex.
         var fraRepository = await WithoutCache().AggregateFacetCountsAsync(
-            filter, facet, FilterMask.Select(filter), cadastralLocationIds: null);
+            new ResolvedFacetFilter(filter), facet, FilterMask.Select(filter));
 
         fraRepository.Where(b => b.Value > 0).Should().Equal(aggregert,
             "aggregeringsstien og bufferen må svare likt, ellers endrer tallet seg når " +
@@ -520,6 +592,13 @@ public class CountCacheScriptIntegrationTests : IAsyncLifetime
             var monthValues = months.Select(m => (byte)m).ToArray();
             query = query.Where(i => i.MonthCollected != null && monthValues.Contains(i.MonthCollected.Value));
         }
+
+        query = filter.HiddenObservations switch
+        {
+            HiddenObservationFilter.Exclude => query.Where(i => !i.HiddenByAnnotation),
+            HiddenObservationFilter.Only => query.Where(i => i.HiddenByAnnotation),
+            _ => query,
+        };
 
         // Bøtta per observasjon. Distinct på paret gir COUNT(DISTINCT ObservationId)
         // per bøtte, siden hver observasjon har én verdi i dimensjonen.
@@ -710,6 +789,8 @@ public class CountCacheScriptIntegrationTests : IAsyncLifetime
             TaxonGroupId = taksongruppeId,
             CategoryId = obs.CategoryId,
             BasisOfRecordId = 986400,
+            BehaviorId = (byte)(taksongruppeId == TaksongruppeA ? 1 : 2),
+            InstitutionOrgId = taksongruppeId == TaksongruppeA ? 986600 : 986601,
             RegistrationStatusId = 1,
             DateTimeCollected = dato,
 

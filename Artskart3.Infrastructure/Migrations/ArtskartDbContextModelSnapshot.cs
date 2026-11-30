@@ -2061,7 +2061,7 @@ namespace Artskart3.Infrastructure.Migrations
                         .HasAnnotation("SqlServer:Online", true);
 
                     SqlServerIndexBuilderExtensions.UseDataCompression(b.HasIndex("EntityTypeId", "EntityId", "DateTimeCollected", "ObservationId"), DataCompressionType.Page);
-                    SqlServerIndexBuilderExtensions.IncludeProperties(b.HasIndex("EntityTypeId", "EntityId", "DateTimeCollected", "ObservationId"), new[] { "TaxonGroupId", "CategoryId", "HiddenByAnnotation" });
+                    SqlServerIndexBuilderExtensions.IncludeProperties(b.HasIndex("EntityTypeId", "EntityId", "DateTimeCollected", "ObservationId"), new[] { "TaxonGroupId", "CategoryId", "HiddenByAnnotation", "OrderTaxonId", "InstitutionOrgId", "BasisOfRecordId", "CoordinatePrecisionInMeters" });
 
                     b.HasIndex("EntityTypeId", "EntityId", "TaxonGroupId", "CategoryId")
                         .HasDatabaseName("IX_ObservationEntityIndex_EntityLookup");

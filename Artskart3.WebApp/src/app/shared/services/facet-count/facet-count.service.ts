@@ -1,7 +1,7 @@
 import { HttpClient } from '@angular/common/http';
 import { Injectable, computed, inject, signal } from '@angular/core';
 import { toObservable, toSignal } from '@angular/core/rxjs-interop';
-import { EMPTY, Observable, catchError, debounceTime, distinctUntilChanged, of, switchMap, tap } from 'rxjs';
+import { EMPTY, Observable, catchError, debounceTime, distinctUntilChanged, map, of, switchMap } from 'rxjs';
 import { SearchFilterService } from '../search-filter/search-filter.service';
 import { ObservationSearchFilter } from '../../types/api.types';
 
@@ -48,6 +48,19 @@ export interface FacetCountsResponse {
   areas: FacetAreaCount[];
 }
 
+interface FacetCountRequest {
+  filter: ObservationSearchFilter;
+  dimensions: FacetDimensionKey[];
+  boolFilters: FacetBoolKey[];
+  includeAreas: boolean;
+}
+
+/** Svaret sammen med det det ble spurt om, så vi vet hvilket filter tallene gjelder. */
+interface LoadedFacetCounts {
+  request: FacetCountRequest;
+  response: FacetCountsResponse;
+}
+
 /** Tallene slått opp per bøtte-id, klare for maler. */
 export type FacetCountMap = ReadonlyMap<number, number>;
 
@@ -74,7 +87,8 @@ const EMPTY_COUNTS: FacetCountMap = new Map<number, number>();
  * Mens et kall er underveis, og om det feiler, beholdes tallene fra forrige runde.
  * `toSignal` holder på siste utsendte verdi, og et feilet kall sender ingenting
  * (`catchError` → `EMPTY`). Tallene er en hjelp, ikke noe brukeren er avhengig av —
- * de skal ikke blinke bort, og en feil skal ikke velte panelet.
+ * de skal ikke blinke bort, og en feil skal ikke velte panelet. `isStale` sier fra når de
+ * gjelder et annet filter enn det som er valgt, så de ikke framstår som gjeldende.
  *
  * TALLENE FØLGER FILTERET, IKKE KARTUTSNITTET. Det er med vilje, og det er en
  * forutsetning for at serveren kan svare fra en forhåndsberegnet buffer.
@@ -98,44 +112,55 @@ export class FacetCountService {
    */
   private readonly areasOpen = signal(false);
 
-  private readonly loadingSignal = signal(false);
+  private readonly updateFailedSignal = signal(false);
 
-  /** True mens et kall er underveis, til å dempe tallene i panelet. */
-  readonly loading = this.loadingSignal.asReadonly();
+  /** True når det siste kallet feilet. Neste kall prøver på nytt. */
+  readonly updateFailed = this.updateFailedSignal.asReadonly();
 
   /** Hva som skal hentes nå: filteret pluss de gruppene som står åpne. */
-  private readonly request = computed(() => ({
+  private readonly request = computed<FacetCountRequest>(() => ({
     filter: this.searchFilter.observationFilter(),
     dimensions: [...this.openDimensions()].sort(),
     boolFilters: [...this.openBoolGroups()].sort(),
     includeAreas: this.areasOpen(),
   }));
 
-  private readonly counts = toSignal(
+  private readonly loaded = toSignal(
     toObservable(this.request).pipe(
       distinctUntilChanged((a, b) => JSON.stringify(a) === JSON.stringify(b)),
       debounceTime(200),
       switchMap((request) => {
         // Ingen åpne grupper er ikke en forespørsel verdt å sende.
         if (request.dimensions.length === 0 && request.boolFilters.length === 0 && !request.includeAreas) {
-          this.loadingSignal.set(false);
+          this.updateFailedSignal.set(false);
           return of(null);
         }
 
-        this.loadingSignal.set(true);
+        this.updateFailedSignal.set(false);
 
-        return this.fetch(request.filter, request.dimensions, request.boolFilters, request.includeAreas).pipe(
-          tap(() => this.loadingSignal.set(false)),
+        return this.fetch(request).pipe(
+          map((response): LoadedFacetCounts => ({ request, response })),
           catchError(() => {
-            this.loadingSignal.set(false);
+            this.updateFailedSignal.set(true);
             // Ingen utsending: toSignal beholder forrige svar.
             return EMPTY;
           }),
         );
       }),
     ),
-    { initialValue: null as FacetCountsResponse | null },
+    { initialValue: null as LoadedFacetCounts | null },
   );
+
+  private readonly counts = computed(() => this.loaded()?.response ?? null);
+
+  /**
+   * True når tallene som vises, gjelder et annet filter enn det som er valgt. Sammenligner
+   * filtrene og ikke om et kall er underveis, så det dekker også debouncen og kall som feiler.
+   */
+  readonly isStale = computed(() => {
+    const loaded = this.loaded();
+    return loaded !== null && JSON.stringify(loaded.request.filter) !== JSON.stringify(this.searchFilter.observationFilter());
+  });
 
   private readonly dimensionCounts = computed(() => {
     const kart = new Map<string, FacetCountMap>();
@@ -149,8 +174,11 @@ export class FacetCountService {
     () => new Map((this.counts()?.areas ?? []).map((a) => [a.fid, a.count])),
   );
 
-  /** True når områdelistene faktisk er hentet, altså når et manglende område er 0. */
-  private readonly hasAreaCounts = computed(() => this.counts()?.areas !== undefined);
+  /**
+   * True når områdelistene faktisk er hentet, altså når et manglende område er 0. Serveren
+   * sender en tom liste også når områdene ikke ble etterspurt, så svaret alene sier det ikke.
+   */
+  private readonly hasAreaCounts = computed(() => this.loaded()?.request.includeAreas === true);
 
   private readonly boolCounts = computed(() => {
     const kart = new Map<string, FacetBoolCounts>();
@@ -207,12 +235,7 @@ export class FacetCountService {
     this.areasOpen.set(open);
   }
 
-  private fetch(
-    filter: ObservationSearchFilter,
-    dimensions: readonly string[],
-    boolFilters: readonly string[],
-    includeAreas: boolean,
-  ): Observable<FacetCountsResponse> {
+  private fetch({ filter, dimensions, boolFilters, includeAreas }: FacetCountRequest): Observable<FacetCountsResponse> {
     const params: Record<string, string> = {};
     if (dimensions.length) params['dimensions'] = dimensions.join(',');
     if (boolFilters.length) params['boolFilters'] = boolFilters.join(',');

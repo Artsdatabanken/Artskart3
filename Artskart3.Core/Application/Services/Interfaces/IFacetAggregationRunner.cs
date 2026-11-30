@@ -29,10 +29,9 @@ public interface IFacetAggregationRunner
     /// rekkefølge som <paramref name="facets"/>.
     /// </summary>
     Task<IReadOnlyList<Dictionary<int, int>>> AggregateDimensionsAsync(
-        IObservationFilter filter,
+        ResolvedFacetFilter filter,
         IReadOnlyList<FacetDimension> facets,
         FilterMask.Selection mask,
-        int[]? cadastralLocationIds,
         CancellationToken cancellationToken = default);
 
     /// <summary>
@@ -40,8 +39,7 @@ public interface IFacetAggregationRunner
     /// kommer i samme rekkefølge som <paramref name="masks"/>.
     /// </summary>
     Task<IReadOnlyList<int>> AggregateTotalsAsync(
-        IObservationFilter filter,
+        ResolvedFacetFilter filter,
         IReadOnlyList<FilterMask.Selection> masks,
-        int[]? cadastralLocationIds,
         CancellationToken cancellationToken = default);
 }

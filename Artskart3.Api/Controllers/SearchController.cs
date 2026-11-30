@@ -432,6 +432,11 @@ public class SearchController : ControllerBase
 
         try
         {
+            if (await CustomAreaSizeErrorAsync(filter, cancellationToken) is { } customAreaError)
+            {
+                return customAreaError;
+            }
+
             var result = await _facetCountService.GetFacetCountsAsync(
                 filter, dimensionKeys, boolKeys, includeAreas, cancellationToken);
 

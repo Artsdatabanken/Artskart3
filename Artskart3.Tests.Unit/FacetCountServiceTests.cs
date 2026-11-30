@@ -68,9 +68,9 @@ public class FacetCountServiceTests
 
         _runner.VerifyNoOtherCalls();
 
-        // Matrikkeloppslaget er et kall mot Kartverket. Det skal ikke skje når
-        // ingenting skal aggregeres.
-        _repository.Verify(r => r.ResolveCadastralLocationIdsAsync(
+        // Lokasjonsoppslagene kan gå mot Kartverket. De skal ikke skje når ingenting
+        // skal aggregeres.
+        _repository.Verify(r => r.ResolveFacetFilterAsync(
             It.IsAny<IObservationFilter>(), It.IsAny<CancellationToken>()), Times.Never);
     }
 
@@ -80,8 +80,8 @@ public class FacetCountServiceTests
         CacheMisses();
 
         _runner.Setup(r => r.AggregateDimensionsAsync(
-                It.IsAny<IObservationFilter>(), It.IsAny<IReadOnlyList<FacetDimension>>(),
-                It.IsAny<FilterMask.Selection>(), It.IsAny<int[]?>(), It.IsAny<CancellationToken>()))
+                It.IsAny<ResolvedFacetFilter>(), It.IsAny<IReadOnlyList<FacetDimension>>(),
+                It.IsAny<FilterMask.Selection>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync([new Dictionary<int, int> { [5] = 7 }]);
 
         var svar = await Sut().GetFacetCountsAsync(Filter(), ["category"], [], cancellationToken: CancellationToken.None);
@@ -123,17 +123,17 @@ public class FacetCountServiceTests
 
         IReadOnlyList<FacetDimension>? sendte = null;
         _runner.Setup(r => r.AggregateDimensionsAsync(
-                It.IsAny<IObservationFilter>(), It.IsAny<IReadOnlyList<FacetDimension>>(),
-                It.IsAny<FilterMask.Selection>(), It.IsAny<int[]?>(), It.IsAny<CancellationToken>()))
-            .Callback<IObservationFilter, IReadOnlyList<FacetDimension>, FilterMask.Selection, int[]?, CancellationToken>(
-                (_, f, _, _, _) => sendte = f)
+                It.IsAny<ResolvedFacetFilter>(), It.IsAny<IReadOnlyList<FacetDimension>>(),
+                It.IsAny<FilterMask.Selection>(), It.IsAny<CancellationToken>()))
+            .Callback<ResolvedFacetFilter, IReadOnlyList<FacetDimension>, FilterMask.Selection, CancellationToken>(
+                (_, f, _, _) => sendte = f)
             .ReturnsAsync([new Dictionary<int, int> { [1] = 1 }, new Dictionary<int, int> { [2] = 2 }]);
 
         await Sut().GetFacetCountsAsync(Filter(), ["taxonGroup", "category"], [], cancellationToken: CancellationToken.None);
 
         _runner.Verify(r => r.AggregateDimensionsAsync(
-            It.IsAny<IObservationFilter>(), It.IsAny<IReadOnlyList<FacetDimension>>(),
-            It.IsAny<FilterMask.Selection>(), It.IsAny<int[]?>(), It.IsAny<CancellationToken>()), Times.Once);
+            It.IsAny<ResolvedFacetFilter>(), It.IsAny<IReadOnlyList<FacetDimension>>(),
+            It.IsAny<FilterMask.Selection>(), It.IsAny<CancellationToken>()), Times.Once);
 
         sendte!.Select(f => f.Key).Should().Equal("taxonGroup", "category");
     }
@@ -157,8 +157,8 @@ public class FacetCountServiceTests
             .ReturnsAsync((Dictionary<int, int>?)null);
 
         _runner.Setup(r => r.AggregateDimensionsAsync(
-                It.IsAny<IObservationFilter>(), It.IsAny<IReadOnlyList<FacetDimension>>(),
-                It.IsAny<FilterMask.Selection>(), It.IsAny<int[]?>(), It.IsAny<CancellationToken>()))
+                It.IsAny<ResolvedFacetFilter>(), It.IsAny<IReadOnlyList<FacetDimension>>(),
+                It.IsAny<FilterMask.Selection>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync([new Dictionary<int, int> { [9] = 7 }]);
 
         var svar = await Sut().GetFacetCountsAsync(
@@ -171,37 +171,40 @@ public class FacetCountServiceTests
     }
 
     /// <summary>
-    /// Matrikkeloppslaget går mot Kartverket. Det skal gjøres ÉN gang og deles, ikke
-    /// én gang per aggregering.
+    /// Lokasjonsoppslagene deler forespørselens DbContext. De skal gjøres ÉN gang, og
+    /// begge rundene med aggregeringer skal få det samme svaret.
     /// </summary>
     [Fact]
-    public async Task Matrikkeloppslaget_gjoeres_en_gang_og_deles()
+    public async Task Lokasjonsoppslagene_gjoeres_en_gang_og_deles()
     {
         CacheMisses();
 
-        _repository.Setup(r => r.ResolveCadastralLocationIdsAsync(
+        var resolved = new ResolvedFacetFilter(Filter(), ListedLocationIds: [101, 102]);
+        _repository.Setup(r => r.ResolveFacetFilterAsync(
                 It.IsAny<IObservationFilter>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync([101, 102]);
+            .ReturnsAsync(resolved);
 
         _runner.Setup(r => r.AggregateDimensionsAsync(
-                It.IsAny<IObservationFilter>(), It.IsAny<IReadOnlyList<FacetDimension>>(),
-                It.IsAny<FilterMask.Selection>(), It.IsAny<int[]?>(), It.IsAny<CancellationToken>()))
+                It.IsAny<ResolvedFacetFilter>(), It.IsAny<IReadOnlyList<FacetDimension>>(),
+                It.IsAny<FilterMask.Selection>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync([new Dictionary<int, int>(), new Dictionary<int, int>()]);
 
         _runner.Setup(r => r.AggregateTotalsAsync(
-                It.IsAny<IObservationFilter>(), It.IsAny<IReadOnlyList<FilterMask.Selection>>(),
-                It.IsAny<int[]?>(), It.IsAny<CancellationToken>()))
+                It.IsAny<ResolvedFacetFilter>(), It.IsAny<IReadOnlyList<FilterMask.Selection>>(),
+                It.IsAny<CancellationToken>()))
             .ReturnsAsync([1, 2]);
 
         await Sut().GetFacetCountsAsync(
             Filter(), ["taxonGroup", "category"], ["withImages"], cancellationToken: CancellationToken.None);
 
-        _repository.Verify(r => r.ResolveCadastralLocationIdsAsync(
+        _repository.Verify(r => r.ResolveFacetFilterAsync(
             It.IsAny<IObservationFilter>(), It.IsAny<CancellationToken>()), Times.Once);
 
         _runner.Verify(r => r.AggregateDimensionsAsync(
-            It.IsAny<IObservationFilter>(), It.IsAny<IReadOnlyList<FacetDimension>>(),
-            It.IsAny<FilterMask.Selection>(), It.Is<int[]?>(ids => ids!.SequenceEqual(new[] { 101, 102 })),
+            resolved, It.IsAny<IReadOnlyList<FacetDimension>>(),
+            It.IsAny<FilterMask.Selection>(), It.IsAny<CancellationToken>()), Times.Once);
+        _runner.Verify(r => r.AggregateTotalsAsync(
+            resolved, It.IsAny<IReadOnlyList<FilterMask.Selection>>(),
             It.IsAny<CancellationToken>()), Times.Once);
     }
 
@@ -279,10 +282,10 @@ public class FacetCountServiceTests
 
         IReadOnlyList<FilterMask.Selection>? sendteMasker = null;
         _runner.Setup(r => r.AggregateTotalsAsync(
-                It.IsAny<IObservationFilter>(), It.IsAny<IReadOnlyList<FilterMask.Selection>>(),
-                It.IsAny<int[]?>(), It.IsAny<CancellationToken>()))
-            .Callback<IObservationFilter, IReadOnlyList<FilterMask.Selection>, int[]?, CancellationToken>(
-                (_, m, _, _) => sendteMasker = m)
+                It.IsAny<ResolvedFacetFilter>(), It.IsAny<IReadOnlyList<FilterMask.Selection>>(),
+                It.IsAny<CancellationToken>()))
+            .Callback<ResolvedFacetFilter, IReadOnlyList<FilterMask.Selection>, CancellationToken>(
+                (_, m, _) => sendteMasker = m)
             .ReturnsAsync([11, 22]);
 
         // Brukeren har valgt «med bilde».
@@ -322,8 +325,8 @@ public class FacetCountServiceTests
             .ReturnsAsync((int?)null);
 
         _runner.Setup(r => r.AggregateTotalsAsync(
-                It.IsAny<IObservationFilter>(), It.IsAny<IReadOnlyList<FilterMask.Selection>>(),
-                It.IsAny<int[]?>(), It.IsAny<CancellationToken>()))
+                It.IsAny<ResolvedFacetFilter>(), It.IsAny<IReadOnlyList<FilterMask.Selection>>(),
+                It.IsAny<CancellationToken>()))
             .ReturnsAsync([70]);
 
         var svar = await Sut().GetFacetCountsAsync(Filter(), [], ["withImages"], cancellationToken: CancellationToken.None);

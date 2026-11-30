@@ -1249,17 +1249,52 @@ public partial class ArtskartDbContext : DbContext, IArtsKartDbContext
             //
             // Artsgruppe og kategori er med, fordi et sjeldent filter ellers leser hele området med
             // et oppslag per rad: målt 0,8-1,0 s for 14 kommuner med sommerfugler eller kritisk
-            // truede. HiddenByAnnotation er med fordi standardfilteret alltid sjekker den. Andre
-            // filterkolonner slås opp i klyngeindeksen for radene som leses.
+            // truede. HiddenByAnnotation er med fordi standardfilteret alltid sjekker den.
             //
-            // LocationId og koordinatpresisjon er ikke med, med vilje. Med dem dekket indeksen
-            // kartets tellinger, og da valgte optimizeren den framfor columnstore: målt 0,12 til
-            // 1,7 s for LocationCount med bare fylke, og 0,28 til 1,5 s for fylke og fugler med
-            // alle filterkolonnene inkludert.
+            // NÅ DEKKENDE FOR listview-search, OG HVORFOR DET MÅTTE TIL
+            // Listevisningen kjører én gren per områdevalg. Spørringen filtrerer på sju kolonner;
+            // med bare tre av dem i indeksen måtte de fire andre slås opp, og no-row-goal sendte
+            // hver gren til columnstore i stedet. Det er riktig for ETT område, men skalerer ikke
+            // med antall: målt 26.11.2026 over tre runder hver vei, reise:alt-paa-en-gang gikk fra
+            // 60 columnstore-skanninger og 1 984-2 207 ms til 30 seeks og 98-101 ms. Tjue ganger.
+            // reise:kartlegging 1 209-1 302 → 89-93 ms. Femten kontrollcase i samme lag flate.
+            //
+            // KOORDINATPRESISJON ER DEN AVGJØRENDE, OG DEN KOSTER NOE
+            // En variant med de tre andre, uten koordinatpresisjon, ble målt til 2 049-2 258 ms —
+            // altså identisk med å ikke ha indeksen. Uten den er indeksen ikke dekkende, og hele
+            // gevinsten faller bort. Det er alt eller ingenting.
+            //
+            // PRISEN, OG AT DEN ER AKSEPTERT
+            // Kommentaren her advarte før mot nettopp dette: med koordinatpresisjon dekker
+            // indeksen også kartets tellinger, og optimizeren kan velge den framfor columnstore.
+            // Det er reelt — reise:marin AreaCounts 5 → 104 ms — og over hele matrisen blir
+            // LocationCount 1,10× og AreaCounts 1,07×.
+            //
+            // Det ble forsøkt løst ved å tvinge tellingene til columnstore uansett filter. Full
+            // suite 26.11.2026: 1 702 regresjoner mot 85 forbedringer, LocationCount 2,54×,
+            // ObservationImages 1,83× med null forbedringer. Forkastet — se
+            // ComputeFilteredAreaCounts i SearchRepository for tallene.
+            //
+            // Avveiningen er altså tatt med åpne øyne: 117 case ble over 200 ms tregere og 109
+            // ble over 200 ms raskere, netto -5,9 s over 11 656 målinger. Gevinsten er
+            // konsentrert i få, svært tunge søk; kostnaden spredt over flere kartoppslag,
+            // tyngst på Locations/oslo og -trondheim.
+            //
+            // LocationId er fortsatt ikke med. Den ble målt separat (349 MB, ingen gevinst for
+            // listevisningen) og hører i IX_OEI_Columnstore, der den er.
             entity.HasIndex(e => new { e.EntityTypeId, e.EntityId, e.DateTimeCollected, e.ObservationId })
                 .HasDatabaseName("IX_OEI_AreaListView")
                 .IsDescending(false, false, true, true)
-                .IncludeProperties(e => new { e.TaxonGroupId, e.CategoryId, e.HiddenByAnnotation })
+                .IncludeProperties(e => new
+                {
+                    e.TaxonGroupId,
+                    e.CategoryId,
+                    e.HiddenByAnnotation,
+                    e.OrderTaxonId,
+                    e.InstitutionOrgId,
+                    e.BasisOfRecordId,
+                    e.CoordinatePrecisionInMeters,
+                })
                 .UseDataCompression(DataCompressionType.Page)
                 .IsCreatedOnline();
 

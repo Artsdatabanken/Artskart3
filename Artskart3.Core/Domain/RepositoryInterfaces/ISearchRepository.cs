@@ -21,34 +21,27 @@ public interface ISearchRepository
     /// anvendt minus dimensjonens egen gruppe. Fall-through når fasett-bufferen ikke
     /// dekker filteret.
     /// </summary>
-    /// <param name="filter">Filteret slik det kom inn.</param>
+    /// <param name="filter">Filteret fra <see cref="ResolveFacetFilterAsync"/>.</param>
     /// <param name="facet">Dimensjonen det skal telles per bøtte for.</param>
     /// <param name="mask">Bool-filtrene som skal gjelde, se <see cref="FilterMask"/>.</param>
-    /// <param name="cadastralLocationIds">
-    /// Matrikkelenhetene allerede løst opp til lokasjons-id-er, eller null når filteret
-    /// ikke har noen. Løses opp av kalleren, ikke her: oppslaget går mot Kartverket, og
-    /// fasett-tallene kjører flere aggregeringer på samme filter — de skal dele ett
-    /// oppslag, ikke gjøre ett hver.
-    /// </param>
     /// <param name="cancellationToken">Avbrytelse.</param>
     Task<Dictionary<int, int>> AggregateFacetCountsAsync(
-        IObservationFilter filter, FacetDimension facet, FilterMask.Selection mask,
-        int[]? cadastralLocationIds, CancellationToken cancellationToken = default);
+        ResolvedFacetFilter filter, FacetDimension facet, FilterMask.Selection mask,
+        CancellationToken cancellationToken = default);
 
     /// <summary>
     /// Antall observasjoner for filteret med ett bool-alternativ satt. Fall-through for
     /// maskefasettene.
     /// </summary>
     Task<int> AggregateFacetTotalAsync(
-        IObservationFilter filter, FilterMask.Selection mask,
-        int[]? cadastralLocationIds, CancellationToken cancellationToken = default);
+        ResolvedFacetFilter filter, FilterMask.Selection mask,
+        CancellationToken cancellationToken = default);
 
     /// <summary>
-    /// Matrikkelenhetene i filteret løst opp til lokasjons-id-er, eller null når det
-    /// ikke er noen. Offentlig fordi fasett-tellingene må gjøre oppslaget ÉN gang og
-    /// gjenbruke svaret på tvers av aggregeringene.
+    /// Deler opp det egendefinerte området og slår opp lokasjonene i filteret. Gjøres én
+    /// gang, før aggregeringene som deler svaret.
     /// </summary>
-    Task<int[]?> ResolveCadastralLocationIdsAsync(
+    Task<ResolvedFacetFilter> ResolveFacetFilterAsync(
         IObservationFilter filter, CancellationToken cancellationToken = default);
 
     /// <summary>

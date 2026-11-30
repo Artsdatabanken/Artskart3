@@ -1,7 +1,7 @@
 using Microsoft.EntityFrameworkCore.Migrations;
 using Microsoft.EntityFrameworkCore.Migrations.Operations;
 using FluentAssertions;
-using Byggemigrasjonen = Artskart3.Infrastructure.Migrations.BuildFacetCountCache;
+using Byggemigrasjonen = Artskart3.Infrastructure.Migrations.BuildFacetCountCacheAfterListViewIndex;
 
 namespace Artskart3.Tests.Unit;
 
@@ -17,12 +17,20 @@ namespace Artskart3.Tests.Unit;
 /// skjemaet på annen måte enn med indekser.
 ///
 /// <c>Byggemigrasjonen</c> er et alias, så testen følger med når byggingen flyttes.
-/// Den har flyttet fire ganger: 20261007134334_BuildCountCaches →
+/// Den har flyttet fem ganger: 20261007134334_BuildCountCaches →
 /// 20261111112446_RebuildCountCaches → 20261116143428_RebuildCountCachesWithFacets
 /// (da fasett-tabellene kom bak den) → 20261117151539_RebuildCountCachesAfterTaxonRanks
-/// (da de 19 taksonrangkolonnene kom bak den) → 20261125185806_BuildFacetCountCache.
+/// (da de 19 taksonrangkolonnene kom bak den) → 20261125185806_BuildFacetCountCache
+/// (sammenslåingen med develop) → 20261126114358_BuildFacetCountCacheAfterListViewIndex
+/// (da 20261126101554_CoverListViewSearchFilters la seg bak den).
 ///
-/// DEN SISTE FLYTTINGEN HAR EN ANNEN ÅRSAK ENN DE TRE FØRSTE
+/// DEN SISTE ER ET REINT VAKT-UTSLAG, IKKE EN REELL SKJEMAENDRING
+/// CoverListViewSearchFilters gjør i praksis bare én CREATE INDEX, men er skrevet som rå
+/// SQL for å velge ONLINE etter edition — og da kan ikke vakten se hva den gjør. Det er
+/// riktig oppførsel av vakten: alternativet var å gjøre den i stand til å tolke SQL.
+/// Flyttingen kostet ingenting, siden 20261125185806 aldri ble deployert.
+///
+/// DEN FJERDE FLYTTINGEN HADDE EN ANNEN ÅRSAK ENN DE TRE FØRSTE
 /// Den kom av en sammenslåing med develop, som hadde flyttet SIN byggemigrasjon bak
 /// 20261118095554_UpdateMdirWmsAdresses. To byggemigrasjoner havnet i samme kjede.
 ///
@@ -109,6 +117,7 @@ public class CountCacheBuildMigrationTests
     [InlineData("BuildCountCaches")]
     [InlineData("RebuildCountCachesWithFacets")]
     [InlineData("RebuildCountCachesAfterTaxonRanks")]
+    [InlineData("BuildFacetCountCache")]
     public void De_gamle_byggemigrasjonene_bygger_ingenting(string navn)
     {
         var gammel = typeof(Byggemigrasjonen).Assembly

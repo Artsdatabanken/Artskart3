@@ -874,7 +874,7 @@ BEGIN
          -- AreaCounts med fire tunge filtre, mot 901 ms i baselinen. Hvert case
          -- som regredierte inneholdt minst ett av disse filtrene.
          ChangedByAnnotation, Introduced, Sensitive, UncertainIdentification,
-         MonthCollected,
+         MonthCollected, HiddenByAnnotation,
          -- Alle 23 taksonrangene. Målt tillegg for de 19 nye: +65 MB, fordi de er
          -- enten svært repetitive (272 klasser over 61M rader) eller nesten tomme
          -- (varietet 0,1 %). En rangkolonne UTENFOR denne listen filtreres fra

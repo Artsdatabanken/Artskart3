@@ -1,5 +1,8 @@
+using System.Data.Common;
 using Artskart3.Core.Application.Configuration;
 using Artskart3.Core.Application.DTOs;
+using Artskart3.Core.Application.Services;
+using Artskart3.Core.Application.Services.Interfaces;
 using Artskart3.Core.Domain.Entities;
 using Artskart3.Infrastructure.Data;
 using Artskart3.Infrastructure.Data.Interceptors;
@@ -1855,6 +1858,406 @@ public class SearchRepositoryIntegrationTests : IAsyncLifetime
             await RemoveAreaAsync(otherAreaFid);
         }
     }
+
+    /// <summary>
+    /// Fasett-tallene skal bare telle funn i det egendefinerte området, både når polygonets
+    /// lokasjoner sendes som liste og når det er delt i en kommune og en kant.
+    /// </summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task AggregateFacetCountsAsync_WithCustomArea_CountsOnlyObservationsInsideIt(bool isSplit)
+    {
+        const int insideMunicipality = 961990;
+        const int outsideMunicipality = 961991;
+        await RemoveIndexRowsAsync(insideMunicipality, outsideMunicipality);
+        await SeedMunicipalityRowsAsync(insideMunicipality, _locationOne);
+        await SeedMunicipalityRowsAsync(outsideMunicipality, _locationTwo);
+        await SeedMunicipalityRowsAsync(outsideMunicipality, _locationThree);
+
+        try
+        {
+            // Lokasjon 3 ligger utenfor polygonet.
+            int[] locationIds = [_locationOne.Id, _locationTwo.Id];
+            var split = new CustomAreaSplit(
+                [((int)Artskart3.Core.Domain.Enums.AreaType.Municipality, insideMunicipality.ToString())], [_locationTwo.Id]);
+            var repository = CreateRepositoryWithSplit(locationIds, isSplit ? split : null);
+            var filter = new ObservationSearchFilterDto { CustomAreaWkt = CustomAreaWkt };
+            var expected = await CountByTaxonGroupAsync(o => locationIds.Contains(o.LocationId!.Value));
+
+            var resolved = await repository.ResolveFacetFilterAsync(filter);
+            var mask = FilterMask.Select(filter);
+            var counts = await repository.AggregateFacetCountsAsync(
+                resolved, FacetCountCacheDimensions.FindDimension("taxonGroup")!, mask);
+            var total = await repository.AggregateFacetTotalAsync(resolved, mask);
+
+            expected.Should().NotBeEmpty();
+            (resolved.CustomAreaLocationIds == null).Should().Be(isSplit);
+            counts.Should().Equal(expected);
+            total.Should().Be(expected.Values.Sum());
+        }
+        finally
+        {
+            await RemoveIndexRowsAsync(insideMunicipality, outsideMunicipality);
+        }
+    }
+
+    [Fact]
+    public async Task AggregateFacetCountsAsync_WithHistoricalArea_CountsOnlyObservationsAtItsLocations()
+    {
+        const int historicalAreaId = 961992;
+        const int municipality = 961993;
+        await RemoveIndexRowsAsync(municipality);
+        await SeedMunicipalityRowsAsync(municipality, _locationOne);
+        await SeedMunicipalityRowsAsync(municipality, _locationTwo);
+        await SeedHistoricalAreaLocationsAsync(historicalAreaId, _locationTwo.Id);
+
+        try
+        {
+            var filter = new ObservationSearchFilterDto { HistoricalAreaIds = [historicalAreaId] };
+            var expected = await CountByTaxonGroupAsync(o => o.LocationId == _locationTwo.Id);
+
+            var counts = await _repository.AggregateFacetCountsAsync(
+                await _repository.ResolveFacetFilterAsync(filter),
+                FacetCountCacheDimensions.FindDimension("taxonGroup")!,
+                FilterMask.Select(filter));
+
+            expected.Should().NotBeEmpty();
+            counts.Should().Equal(expected);
+        }
+        finally
+        {
+            await RemoveHistoricalAreaLocationsAsync(historicalAreaId);
+            await RemoveIndexRowsAsync(municipality);
+        }
+    }
+
+    [Fact]
+    public async Task GetAreaFacetCountsAsync_WithCustomArea_IgnoresSelectedAreasButNotThePolygon()
+    {
+        const string areaFid = "961994";
+        await SeedAreaWithObservationsAtLocationsOneAndTwoAsync(areaFid);
+
+        try
+        {
+            var atLocationTwo = await _context.Set<Observation>().CountAsync(o => o.LocationId == _locationTwo.Id);
+
+            var counts = await CreateRepositoryWithCustomArea(_locationTwo.Id).GetAreaFacetCountsAsync(
+                new ObservationSearchFilterDto { CustomAreaWkt = CustomAreaWkt, MunicipalityIds = ["961995"] });
+
+            counts.GetValueOrDefault(areaFid).Should().Be(atLocationTwo);
+        }
+        finally
+        {
+            await RemoveAreaAsync(areaFid);
+        }
+    }
+
+    [Theory]
+    [InlineData(HiddenObservationFilter.Exclude, 1)]
+    [InlineData(HiddenObservationFilter.Only, 2)]
+    [InlineData(HiddenObservationFilter.Include, 3)]
+    public async Task GetAreaFacetCountsAsync_FollowsTheHiddenObservationFilter(
+        HiddenObservationFilter hiddenObservations, int expected)
+    {
+        const string areaFid = "962010";
+        const int areaEntityId = 962010;
+        await RemoveAreaAsync(areaFid);
+
+        try
+        {
+            SeedArea(areaFid, "Fasett skjulte funn");
+            SeedIndexRow(962000, areaEntityId);
+            SeedIndexRow(962001, areaEntityId, hiddenByAnnotation: true);
+            SeedIndexRow(962002, areaEntityId, hiddenByAnnotation: true);
+            await _context.SaveChangesAsync();
+
+            var counts = await _repository.GetAreaFacetCountsAsync(new ObservationSearchFilterDto
+            {
+                TaxonGroupIds = [TestObservationTaxonGroupOneId],
+                HiddenObservations = hiddenObservations,
+            });
+
+            counts.GetValueOrDefault(areaFid).Should().Be(expected);
+        }
+        finally
+        {
+            await RemoveAreaAsync(areaFid);
+        }
+    }
+
+    /// <summary>
+    /// Polygonet dekker én hel kommune og kanten av en annen i samme fylke. Fylket skal få
+    /// kommunen pluss kanten, ikke totalen for hele fylket. Det gjelder også når totalene
+    /// kommer fra områdebufferen.
+    /// </summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task GetAreaFacetCountsAsync_WithSplitCustomArea_DoesNotCountTheWholeCounty(bool withAreaCache)
+    {
+        const string countyFid = "96";
+        const string insideFid = "961996";
+        const string straddlingFid = "961997";
+        const string unrelatedFid = "951998";
+        string[] fids = [countyFid, insideFid, straddlingFid, unrelatedFid];
+
+        async Task CleanUpAsync()
+        {
+            _context.ChangeTracker.Clear();
+            await RemoveIndexRowsAsync([.. fids.Select(int.Parse)]);
+            await _context.Set<Area>().Where(a => fids.Contains(a.Fid)).ExecuteDeleteAsync();
+        }
+
+        await CleanUpAsync();
+
+        try
+        {
+            SeedArea(insideFid, "Fasett kommune innenfor", observationCount: 7);
+            SeedArea(straddlingFid, "Fasett kommune på kanten", observationCount: 500);
+            SeedArea(unrelatedFid, "Fasett kommune utenfor", observationCount: 300);
+            foreach (var municipality in _context.Set<Area>().Local.Where(a => a.Fid is insideFid or straddlingFid))
+                municipality.ParentFid = countyFid;
+
+            var county = CreateArea("Fasett fylke", TestAreaTypeCountyId, observationCount: 1000, zoomLevel: 1);
+            county.Fid = countyFid;
+            _context.Set<Area>().Add(county);
+
+            var edgeObservations = await _context.Set<Observation>()
+                .Where(o => o.LocationId == _locationTwo.Id).ToListAsync();
+            foreach (var (areaType, fid) in new[] { (TestAreaTypeCountyId, countyFid), (TestAreaTypeMunicipalityId, straddlingFid) })
+            {
+                _context.Set<ObservationEntityIndex>().AddRange(edgeObservations.Select(o => new ObservationEntityIndex
+                {
+                    ObservationId = o.Id,
+                    EntityTypeId = areaType,
+                    EntityId = int.Parse(fid),
+                    TaxonGroupId = o.TaxonGroupId,
+                    BasisOfRecordId = o.BasisOfRecordId,
+                    RegistrationStatusId = o.RegistrationStatusId,
+                    LocationId = o.LocationId,
+                }));
+            }
+            await _context.SaveChangesAsync();
+
+            var split = new CustomAreaSplit(
+                [((int)Artskart3.Core.Domain.Enums.AreaType.Municipality, insideFid)], [_locationTwo.Id]);
+
+            // Andre tall enn på områdene, så testen viser at de kommer fra bufferen.
+            var areaCache = withAreaCache
+                ? new FixedAreaCountCache(new()
+                {
+                    [(TestAreaTypeCountyId, int.Parse(countyFid))] = 900,
+                    [(TestAreaTypeMunicipalityId, int.Parse(insideFid))] = 5,
+                })
+                : null;
+            var insideCount = withAreaCache ? 5 : 7;
+
+            var counts = await CreateRepositoryWithSplit([_locationTwo.Id], split, areaCache)
+                .GetAreaFacetCountsAsync(new ObservationSearchFilterDto { CustomAreaWkt = CustomAreaWkt });
+
+            edgeObservations.Should().NotBeEmpty();
+            counts.GetValueOrDefault(countyFid).Should().Be(insideCount + edgeObservations.Count);
+            counts.GetValueOrDefault(insideFid).Should().Be(insideCount);
+            counts.GetValueOrDefault(straddlingFid).Should().Be(edgeObservations.Count);
+            counts.Should().NotContainKey(unrelatedFid);
+        }
+        finally
+        {
+            await CleanUpAsync();
+        }
+    }
+
+    /// <summary>
+    /// Polygonet dekker et helt fylke, et havområde og én kommune i et annet fylke, pluss en
+    /// kant. Med et attributtfilter telles funnene. Uten brukes totalene på områdene.
+    /// Havområdet er med på begge zoomnivåene og skal bare telles én gang.
+    /// </summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task GetAreaFacetCountsAsync_WithSplitCustomArea_CountsCountiesAndOceanAreasOnce(bool withAttributeFilter)
+    {
+        const int municipalityType = (int)ObservationIndexEntityType.Municipality;
+        const int countyType = (int)ObservationIndexEntityType.County;
+        const int oceanType = (int)ObservationIndexEntityType.OceanArea;
+        const string partCounty = "94";
+        const string insideMunicipality = "941001";
+        const string edgeMunicipality = "941002";
+        const string wholeCounty = "93";
+        const string wholeCountyMunicipality = "931001";
+        const string oceanArea = "940011";
+        const int taxonGroup = 964100;
+        const int otherTaxonGroup = 964101;
+        const int edgeLocation = 964501;
+        const int otherLocation = 964502;
+        string[] fids = [partCounty, insideMunicipality, edgeMunicipality, wholeCounty, wholeCountyMunicipality, oceanArea];
+
+        async Task CleanUpAsync()
+        {
+            _context.ChangeTracker.Clear();
+            await _context.Set<ObservationEntityIndex>()
+                .Where(i => i.TaxonGroupId == taxonGroup || i.TaxonGroupId == otherTaxonGroup).ExecuteDeleteAsync();
+            await _context.Set<Area>().Where(a => fids.Contains(a.Fid)).ExecuteDeleteAsync();
+        }
+
+        void AddArea(int areaType, string fid, int observationCount, string parentFid = "repo-parent")
+        {
+            var area = CreateArea($"Fasett oppdelt {fid}", areaType, observationCount, zoomLevel: areaType == municipalityType ? 2 : 1);
+            area.Fid = fid;
+            area.ParentFid = parentFid;
+            _context.Set<Area>().Add(area);
+        }
+
+        void AddObservation(int id, int group, int locationId, params (int AreaType, string Fid)[] areas) =>
+            _context.Set<ObservationEntityIndex>().AddRange(areas.Select(a => new ObservationEntityIndex
+            {
+                ObservationId = id,
+                EntityTypeId = a.AreaType,
+                EntityId = int.Parse(a.Fid),
+                TaxonGroupId = group,
+                BasisOfRecordId = TestBasisOfRecordOneId,
+                RegistrationStatusId = (byte)RegistrationStatus.Found,
+                LocationId = locationId,
+            }));
+
+        await CleanUpAsync();
+
+        try
+        {
+            AddArea(countyType, partCounty, 1000);
+            AddArea(municipalityType, insideMunicipality, 7, partCounty);
+            AddArea(municipalityType, edgeMunicipality, 500, partCounty);
+            AddArea(countyType, wholeCounty, 30);
+            AddArea(municipalityType, wholeCountyMunicipality, 25, wholeCounty);
+            AddArea(oceanType, oceanArea, 20);
+
+            AddObservation(964401, taxonGroup, otherLocation, (countyType, partCounty), (municipalityType, insideMunicipality));
+            AddObservation(964402, taxonGroup, edgeLocation, (countyType, partCounty), (municipalityType, edgeMunicipality));
+            // Samme kommune som kanten, men utenfor polygonet.
+            AddObservation(964403, taxonGroup, otherLocation, (countyType, partCounty), (municipalityType, edgeMunicipality));
+            AddObservation(964404, taxonGroup, otherLocation, (oceanType, oceanArea));
+            AddObservation(964405, taxonGroup, otherLocation, (countyType, wholeCounty), (municipalityType, wholeCountyMunicipality));
+            // Innenfor polygonet, men fjernes av attributtfilteret.
+            AddObservation(964406, otherTaxonGroup, otherLocation, (countyType, partCounty), (municipalityType, insideMunicipality));
+            await _context.SaveChangesAsync();
+
+            var split = new CustomAreaSplit(
+                [(municipalityType, insideMunicipality), (countyType, wholeCounty), (oceanType, oceanArea)], [edgeLocation]);
+
+            var counts = await CreateRepositoryWithSplit([edgeLocation], split).GetAreaFacetCountsAsync(new ObservationSearchFilterDto
+            {
+                CustomAreaWkt = CustomAreaWkt,
+                TaxonGroupIds = withAttributeFilter ? [taxonGroup] : null,
+            });
+
+            var expected = withAttributeFilter
+                ? new Dictionary<string, int>
+                {
+                    [partCounty] = 2,
+                    [insideMunicipality] = 1,
+                    [edgeMunicipality] = 1,
+                    [wholeCounty] = 1,
+                    [wholeCountyMunicipality] = 1,
+                    [oceanArea] = 1,
+                }
+                : new Dictionary<string, int>
+                {
+                    [partCounty] = 7 + 1,
+                    [insideMunicipality] = 7,
+                    [edgeMunicipality] = 1,
+                    [wholeCounty] = 30,
+                    [wholeCountyMunicipality] = 25,
+                    [oceanArea] = 20,
+                };
+            counts.Where(c => fids.Contains(c.Key)).Should().BeEquivalentTo(expected);
+        }
+        finally
+        {
+            await CleanUpAsync();
+        }
+    }
+
+    /// <summary>
+    /// Hintet legges på av QueryHintInterceptor, som testkonteksten ellers ikke har. Testen
+    /// viser at SQL Server godtar spørringene med RECOMPILE.
+    /// </summary>
+    [Fact]
+    public async Task AggregateFacetCountsAsync_WithCustomAreaAndAttributeFilter_RunsWithRecompile()
+    {
+        var recorder = new CommandRecorder();
+        await using var withHints = new ArtskartDbContext(new DbContextOptionsBuilder<ArtskartDbContext>()
+            .UseSqlServer(_db.ConnectionString, x => x.UseNetTopologySuite())
+            .ConfigureWarnings(w => w.Ignore(RelationalEventId.PendingModelChangesWarning))
+            .AddInterceptors(new QueryHintInterceptor(), recorder)
+            .Options);
+        var repository = new SearchRepository(withHints, NullLogger<SearchRepository>.Instance, Options.Create(new PaginationOptions()),
+            new StubAreaHierarchyService(), new StubTaxonHierarchyService(), new StubCadastralUnitService(),
+            new StubCustomAreaService(new() { [CustomAreaWkt] = [_locationOne.Id] }));
+        var filter = new ObservationSearchFilterDto
+        {
+            CustomAreaWkt = CustomAreaWkt,
+            TaxonGroupIds = [TestObservationTaxonGroupOneId],
+        };
+        var resolved = await repository.ResolveFacetFilterAsync(filter);
+        var mask = FilterMask.Select(filter);
+        recorder.Commands.Clear();
+
+        await repository.AggregateFacetCountsAsync(resolved, FacetCountCacheDimensions.FindDimension("category")!, mask);
+        await repository.AggregateFacetTotalAsync(resolved, mask);
+
+        recorder.Commands.Should().HaveCount(2).And.OnlyContain(sql => sql.Contains("OPTION (RECOMPILE)"));
+    }
+
+    private SearchRepository CreateRepositoryWithSplit(
+        int[] locationIds, CustomAreaSplit? split, IAreaCountCacheService? areaCache = null) =>
+        new(_context, NullLogger<SearchRepository>.Instance, Options.Create(new PaginationOptions()),
+            new StubAreaHierarchyService(), new StubTaxonHierarchyService(), new StubCadastralUnitService(),
+            new StubCustomAreaService(
+                new() { [CustomAreaWkt] = locationIds },
+                splitsByWkt: split == null ? null : new() { [CustomAreaWkt] = split }),
+            areaCache);
+
+    /// <summary>
+    /// Tar vare på SQL-en som sendes. Registreres etter QueryHintInterceptor, så hintene er med.
+    /// </summary>
+    private sealed class CommandRecorder : DbCommandInterceptor
+    {
+        public List<string> Commands { get; } = [];
+
+        public override ValueTask<InterceptionResult<DbDataReader>> ReaderExecutingAsync(
+            DbCommand command, CommandEventData eventData, InterceptionResult<DbDataReader> result,
+            CancellationToken cancellationToken = default)
+        {
+            Commands.Add(command.CommandText);
+            return base.ReaderExecutingAsync(command, eventData, result, cancellationToken);
+        }
+    }
+
+    /// <summary>Områdebuffer som alltid svarer med de samme totalene.</summary>
+    private sealed class FixedAreaCountCache(Dictionary<(int EntityTypeId, int EntityId), int> counts) : IAreaCountCacheService
+    {
+        public Task<Dictionary<(int EntityTypeId, int EntityId), int>?> TryGetCountsAsync(
+            LocationSearchFilterDto filter, List<Area> areas, bool areasAreNarrowed, CancellationToken cancellationToken = default) =>
+            Task.FromResult<Dictionary<(int EntityTypeId, int EntityId), int>?>(counts);
+    }
+
+    private Task<Dictionary<int, int>> CountByTaxonGroupAsync(
+        System.Linq.Expressions.Expression<Func<Observation, bool>> predicate) =>
+        _context.Set<Observation>()
+            .Where(predicate)
+            .Where(o => !o.HiddenByAnnotation)
+            .GroupBy(o => o.TaxonGroupId)
+            .Select(g => new { g.Key, Count = g.Count() })
+            .ToDictionaryAsync(x => x.Key, x => x.Count);
+
+    private async Task RemoveIndexRowsAsync(params int[] entityIds) =>
+        await _context.Set<ObservationEntityIndex>()
+            .Where(i => entityIds.Contains(i.EntityId)
+                        && (i.EntityTypeId == (int)ObservationIndexEntityType.Municipality
+                            || i.EntityTypeId == TestAreaTypeMunicipalityId
+                            || i.EntityTypeId == TestAreaTypeCountyId))
+            .ExecuteDeleteAsync();
 
     /// <summary>
     /// En kommunerad for hver observasjon på lokasjonen, med kolonnene listevisningen sorterer og filtrerer på.

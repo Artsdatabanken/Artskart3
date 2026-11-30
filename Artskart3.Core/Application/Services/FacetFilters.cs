@@ -22,6 +22,9 @@ public static class FacetFilters
     /// MATRIKKELENHETER BEHOLDES. De er ikke en områdedimensjon i bufferen, men et
     /// filter på hvilke observasjoner som teller med — og brukeren har valgt dem.
     ///
+    /// DET EGENDEFINERTE OMRÅDET BEHOLDES. Det AND-es med resten av filteret, og er
+    /// derfor ikke en del av områdevalget fasetten skal se bort fra.
+    ///
     /// NYE FILTERFELT MÅ LEGGES TIL HER. <c>FacetFiltersTests</c> speiler
     /// <see cref="IObservationFilter"/> og feiler hvis et felt mangler, nettopp fordi
     /// et glemt felt gir for høye tall uten at noe annet merker det.
@@ -43,8 +46,10 @@ public static class FacetFilters
             ProjectOrgIds = filter.ProjectOrgIds,
             ObservationIds = filter.ObservationIds,
             CadastralUnitIds = filter.CadastralUnitIds,
+            CustomAreaWkt = filter.CustomAreaWkt,
             WithImages = filter.WithImages,
             ChangedByAnnotation = filter.ChangedByAnnotation,
+            HiddenObservations = filter.HiddenObservations,
             Sensitive = filter.Sensitive,
             UncertainIdentification = filter.UncertainIdentification,
             Introduced = filter.Introduced,
@@ -54,6 +59,7 @@ public static class FacetFilters
             CountyIds = null,
             RestrictedAreaIds = null,
             OceanAreaIds = null,
+            HistoricalAreaIds = null,
             Envelope = null,
         };
 
@@ -68,5 +74,6 @@ public static class FacetFilters
             nameof(IObservationFilter.CountyIds),
             nameof(IObservationFilter.RestrictedAreaIds),
             nameof(IObservationFilter.OceanAreaIds),
+            nameof(IObservationFilter.HistoricalAreaIds),
         };
 }

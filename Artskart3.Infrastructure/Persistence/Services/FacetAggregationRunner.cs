@@ -22,8 +22,10 @@ namespace Artskart3.Infrastructure.Persistence.Services;
 ///
 /// HVORFOR ET EGET REPOSITORY PER JOBB
 /// <see cref="SearchRepository"/> holder sin context som felt. En context tåler bare
-/// én operasjon om gangen, så parallelle jobber må ha hvert sitt par. Alt annet
-/// repositoriet trenger — hierarkitjenestene, matrikkeltjenesten — er trygt å dele.
+/// én operasjon om gangen, så parallelle jobber må ha hvert sitt par.
+/// Hierarkitjenestene er trygge å dele. Jobbene skal ikke gjøre oppslag i matrikkel- og
+/// områdetjenesten, som kan bruke forespørselens context: de oppslagene er gjort på
+/// forhånd, se <see cref="ResolvedFacetFilter"/>.
 ///
 /// Bufferne sendes bevisst ikke med: denne stien ER fall-through-en. Hadde de vært
 /// med, ville hver jobb slått opp i en buffer som nettopp har svart nei.
@@ -61,27 +63,25 @@ public class FacetAggregationRunner : IFacetAggregationRunner
 
     /// <inheritdoc />
     public Task<IReadOnlyList<Dictionary<int, int>>> AggregateDimensionsAsync(
-        IObservationFilter filter,
+        ResolvedFacetFilter filter,
         IReadOnlyList<FacetDimension> facets,
         FilterMask.Selection mask,
-        int[]? cadastralLocationIds,
         CancellationToken cancellationToken = default) =>
         RunAsync(
             facets,
             (repository, facet, token) =>
-                repository.AggregateFacetCountsAsync(filter, facet, mask, cadastralLocationIds, token),
+                repository.AggregateFacetCountsAsync(filter, facet, mask, token),
             cancellationToken);
 
     /// <inheritdoc />
     public Task<IReadOnlyList<int>> AggregateTotalsAsync(
-        IObservationFilter filter,
+        ResolvedFacetFilter filter,
         IReadOnlyList<FilterMask.Selection> masks,
-        int[]? cadastralLocationIds,
         CancellationToken cancellationToken = default) =>
         RunAsync(
             masks,
             (repository, maskeutvalg, token) =>
-                repository.AggregateFacetTotalAsync(filter, maskeutvalg, cadastralLocationIds, token),
+                repository.AggregateFacetTotalAsync(filter, maskeutvalg, token),
             cancellationToken);
 
     /// <summary>

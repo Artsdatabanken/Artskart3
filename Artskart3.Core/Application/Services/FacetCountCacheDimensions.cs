@@ -281,8 +281,11 @@ public static class FacetCountCacheDimensions
         if (context.Filter.ObservationIds?.Length > 0)
             return false;
 
-        // Matrikkelenheter er lokasjoner fra Kartverket, ikke bøtter i bufferen.
-        if (context.Filter.CadastralUnitIds?.Length > 0)
+        // Matrikkelenheter, historiske områder og egendefinerte områder er lokasjoner,
+        // ikke bøtter i bufferen.
+        if (context.Filter.CadastralUnitIds?.Length > 0
+            || context.Filter.HistoricalAreaIds?.Length > 0
+            || context.Filter.CustomAreaWkt != null)
             return false;
 
         foreach (var dimension in AreaCountCacheDimensions.All)

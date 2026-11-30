@@ -1023,6 +1023,19 @@ public class SearchRepository : ISearchRepository
     }
 
     /// <summary>
+    /// Samme regel for fasett-tellingene. Masken sjekkes også, for en bool-fasett legger til
+    /// et filter som ikke står i <paramref name="filter"/>.
+    /// </summary>
+    public static bool FacetNeedsRecompile(IObservationFilter filter, FilterMask.Selection mask)
+    {
+        if (filter.HistoricalAreaIds?.Length > 0) return true;
+
+        var withoutAreas = FacetFilters.ForAreaFacet(filter);
+        return NeedsRecompileWithLocationBasedAreas(withoutAreas)
+               || (withoutAreas.HasLocationLists && mask != FilterMask.Select(new LocationSearchFilterDto()));
+    }
+
+    /// <summary>
     /// Bare radene i det egendefinerte området. AND-es med resten av filteret, også
     /// områdene. Null betyr at filteret ikke har noe egendefinert område.
     /// </summary>
@@ -1084,13 +1097,26 @@ public class SearchRepository : ISearchRepository
     /// Matrikkelenhetene og de historiske områdene i filteret, eller null når filteret ikke
     /// har noen. Slås opp før spørringen bygges, fordi matrikkelgeometrien kommer fra Kartverket.
     /// </summary>
-    /// <inheritdoc />
-    public async Task<int[]?> ResolveCadastralLocationIdsAsync(IObservationFilter filter, CancellationToken cancellationToken = default) =>
-        filter.CadastralUnitIds?.Length > 0
-            ? await _cadastralUnits.GetLocationIdsAsync(filter.CadastralUnitIds, cancellationToken)
-            : null;
     private Task<LocationSelection?> ResolveLocationsAsync(IObservationFilter filter, CancellationToken cancellationToken) =>
         LocationSelection.ResolveAsync(filter, _cadastralUnits, _customAreas, cancellationToken);
+
+    /// <inheritdoc />
+    public async Task<ResolvedFacetFilter> ResolveFacetFilterAsync(
+        IObservationFilter filter, CancellationToken cancellationToken = default)
+    {
+        IObservationFilter split = filter switch
+        {
+            ObservationSearchFilterDto observationFilter => await SplitCustomAreaAsync(observationFilter, cancellationToken),
+            LocationSearchFilterDto locationFilter => await SplitCustomAreaAsync(locationFilter, cancellationToken),
+            _ => filter,
+        };
+
+        var locations = await ResolveLocationsAsync(split, cancellationToken);
+        var customAreaLocationIds = await ResolveCustomAreaLocationIdsAsync(split, cancellationToken);
+
+        return new ResolvedFacetFilter(
+            split, locations?.CadastralLocationIds, locations?.HistoricalAreaIds, customAreaLocationIds);
+    }
 
     private Task<LocationSearchFilterDto> SplitCustomAreaAsync(LocationSearchFilterDto filter, CancellationToken cancellationToken) =>
         CustomAreaFilters.SplitAsync(filter, _customAreas, cancellationToken);
@@ -2552,7 +2578,21 @@ public class SearchRepository : ISearchRepository
         // den kolonnen er målt identisk med en telling fra indekstabellen for alle
         // fylker, i motsetning til ObservationCount på Taxon og Category, som teller fra
         // Observation og ligger opptil 5 % høyere.
-        var areaFilter = FacetFilters.ForAreaFacet(filter);
+        var unsplitFilter = FacetFilters.ForAreaFacet(filter);
+        var areaFilter = await SplitCustomAreaAsync(unsplitFilter, cancellationToken);
+
+        // Et oppdelt område blir et områdevalg, og da må nivåene telles hver for seg: med
+        // kommunene i samme liste får et delvis dekket fylke totalen for hele fylket.
+        if (!ReferenceEquals(areaFilter, unsplitFilter))
+        {
+            var counts = await CountZoomLevelAsync(1);
+
+            // Havområder og Svalbard er med på begge nivåene og skal bare telles én gang.
+            foreach (var (fid, count) in await CountZoomLevelAsync(2))
+                counts.TryAdd(fid, count);
+
+            return counts;
+        }
 
         // Begge zoomnivåene i én liste: fylker (1), kommuner (2), og havområder og
         // Svalbard, som ligger på nivå 1 men vises på begge. Ett kall gir hele
@@ -2567,16 +2607,25 @@ public class SearchRepository : ISearchRepository
                 includeGeometry: false)
             .ToListAsync(cancellationToken);
 
-        var (filteredAreas, countFor) = await FilterAndComputeCounts(areas, areaFilter, cancellationToken);
+        return await CountByFidAsync(areas);
 
-        // Gruppert på Fid: samme Fid kan forekomme i flere rader når et område finnes
-        // på begge zoomnivåene, og da er tallet det samme — summen er over cellene
-        // CountResolver slo opp, ikke over duplikater.
-        return filteredAreas
-            .GroupBy(a => a.Fid)
-            .Select(g => new { Fid = g.Key, Count = g.Sum(countFor) })
-            .Where(x => x.Count > 0)
-            .ToDictionary(x => x.Fid, x => x.Count);
+        async Task<Dictionary<string, int>> CountZoomLevelAsync(int zoomLevel) =>
+            await CountByFidAsync(
+                await LoadAreasForZoomLevel(zoomLevel, areaFilter, cancellationToken, includeGeometry: false));
+
+        async Task<Dictionary<string, int>> CountByFidAsync(List<Area> outputAreas)
+        {
+            var (filteredAreas, countFor) = await FilterAndComputeCounts(outputAreas, areaFilter, cancellationToken);
+
+            // Gruppert på Fid: samme Fid kan forekomme i flere rader når et område finnes
+            // på begge zoomnivåene, og da er tallet det samme — summen er over cellene
+            // CountResolver slo opp, ikke over duplikater.
+            return filteredAreas
+                .GroupBy(a => a.Fid)
+                .Select(g => new { Fid = g.Key, Count = g.Sum(countFor) })
+                .Where(x => x.Count > 0)
+                .ToDictionary(x => x.Fid, x => x.Count);
+        }
     }
 
     /// <summary>
@@ -2731,6 +2780,20 @@ public class SearchRepository : ISearchRepository
             query = query.TagWith(QueryHintInterceptor.RecompileTag);
         }
 
+        // BETINGELSEN ER SMAL MED VILJE — Å TVINGE ALLTID ER PRØVD OG FORKASTET
+        //
+        // IX_OEI_AreaListView ble dekkende for listevisningen (se ArtskartDbContext), og dekker
+        // dermed også denne tellingen. Da kan optimizeren velge den framfor columnstore: målt
+        // 26.11.2026, reise:marin AreaCounts 5 → 104 ms. Den har avgrenset område men ingen
+        // periode, så betingelsen under fyrer ikke for den.
+        //
+        // Det ble forsøkt løst ved å tvinge columnstore uansett filter. Full suite 26.11.2026:
+        // 1 702 regresjoner mot 85 forbedringer. LocationCount 2,54×, AreaCounts 1,99×,
+        // ObservationImages 1,83× med NULL forbedringer, Observation 1,70×. Verste enkeltcase
+        // historisk:tung+kategori:tung Locations/oslo 2 581 → 14 239 ms.
+        //
+        // Med betingelsen som den står: LocationCount 1,10× og AreaCounts 1,07×. Altså er den
+        // smale betingelsen klart best, og reise:marin-tilfellet er prisen vi tar.
         var counts = await WithColumnstoreHintAsync(query, areasAreNarrowed && HasPeriodRange(filter), q => q
             .GroupBy(idx => new { idx.EntityTypeId, idx.EntityId })
             .Select(g => new { g.Key.EntityTypeId, g.Key.EntityId, Count = g.Count() })
@@ -2739,16 +2802,6 @@ public class SearchRepository : ISearchRepository
         return counts.ToDictionary(x => (x.EntityTypeId, x.EntityId), x => x.Count);
     }
 
-    /// <summary>
-    /// Attributtfiltrene på indekstabellen — alt som ikke er geografi, pluss det
-    /// egendefinerte området, som AND-es på samme måte.
-    ///
-    /// Trukket ut fordi to stier trenger dem: <c>ComputeFilteredAreaCounts</c>,
-    /// som ankrer på utdatacellen, og <c>ComputeRolledUpAreaCounts</c>, som
-    /// ankrer på kommuneraden og ruller opp. Hadde de hatt hver sin kopi, ville
-    /// et nytt filter lagt til ett sted gitt stille forskjellige tall mellom
-    /// zoomnivåene.
-    /// </summary>
     /// <summary>
     /// Fasett-tall for én dimensjon, aggregert live: antall observasjoner per bøtte,
     /// med filteret anvendt MINUS dimensjonens egen gruppe.
@@ -2768,10 +2821,10 @@ public class SearchRepository : ISearchRepository
     /// så «uten kategori» kan ikke velges — og tallene må stemme mellom de to stiene.
     /// </summary>
     public async Task<Dictionary<int, int>> AggregateFacetCountsAsync(
-        IObservationFilter filter, FacetDimension facet, FilterMask.Selection mask,
-        int[]? cadastralLocationIds, CancellationToken cancellationToken = default)
+        ResolvedFacetFilter filter, FacetDimension facet, FilterMask.Selection mask,
+        CancellationToken cancellationToken = default)
     {
-        var query = FacetBaseQuery(filter, facet.DimensionId, mask, cadastralLocationIds);
+        var query = FacetBaseQuery(filter, facet.DimensionId, mask);
 
         List<FacetBucketCount> rows = facet.DimensionId switch
         {
@@ -2823,10 +2876,10 @@ public class SearchRepository : ISearchRepository
     /// maskefasettene, og samme grunnlag som <see cref="AggregateFacetCountsAsync"/>.
     /// </summary>
     public async Task<int> AggregateFacetTotalAsync(
-        IObservationFilter filter, FilterMask.Selection mask,
-        int[]? cadastralLocationIds, CancellationToken cancellationToken = default)
+        ResolvedFacetFilter filter, FilterMask.Selection mask,
+        CancellationToken cancellationToken = default)
     {
-        var query = FacetBaseQuery(filter, excludeDimensionId: null, mask, cadastralLocationIds);
+        var query = FacetBaseQuery(filter, excludeDimensionId: null, mask);
 
         return await query
             .Select(idx => idx.ObservationId)
@@ -2846,28 +2899,26 @@ public class SearchRepository : ISearchRepository
     /// som er synlig på skjermen. Se semantikken i FacetCountCacheDimensions.
     /// </summary>
     private IQueryable<ObservationEntityIndex> FacetBaseQuery(
-        IObservationFilter filter, byte? excludeDimensionId, FilterMask.Selection mask,
-        int[]? cadastralLocationIds)
+        ResolvedFacetFilter resolved, byte? excludeDimensionId, FilterMask.Selection mask)
     {
+        var filter = resolved.Filter;
         var areaIds = ResolveAreaFilterIds(filter, envelope: null);
 
         var query = _context.Set<ObservationEntityIndex>().AsNoTracking();
 
-        // Matrikkelenhetene er slått opp én gang av FacetCountService, og de historiske
-        // områdene ligger i filteret. Null når ingen av delene finnes, slik
-        // LocationSelection.ResolveAsync gjør det.
-        //
-        // Kanten til et oppdelt egendefinert område er IKKE med: den krever et asynkront
-        // oppslag mot ICustomAreaService, og fasett-tallene har ikke den veien ennå.
-        var historicalAreaIds = filter.HistoricalAreaIds?.Length > 0 ? filter.HistoricalAreaIds : null;
-        var locationSelection = cadastralLocationIds == null && historicalAreaIds == null
+        if (FacetNeedsRecompile(filter, mask))
+        {
+            query = query.TagWith(QueryHintInterceptor.RecompileTag);
+        }
+
+        var locationSelection = resolved.ListedLocationIds == null && resolved.HistoricalAreaIds == null
             ? null
-            : new LocationSelection(cadastralLocationIds, historicalAreaIds);
+            : new LocationSelection(resolved.ListedLocationIds, resolved.HistoricalAreaIds);
 
         query = ApplyAreaFilterToEntityIndex(query, areaIds, locationSelection);
-        query = ApplyAttributeFiltersToEntityIndex(query, filter, excludeDimensionId: excludeDimensionId, maskOverride: mask);
 
-        return query;
+        return ApplyAttributeFiltersToEntityIndex(
+            query, filter, resolved.CustomAreaLocationIds, excludeDimensionId, mask);
     }
 
     /// <summary>Én bøtte med sitt antall. Navngitt fordi EF ikke projiserer til tupler.</summary>
@@ -2918,12 +2969,19 @@ public class SearchRepository : ISearchRepository
         return query;
     }
 
-    /// <summary>Attributtfiltrene anvendt på indekstabellen.</summary>
+    /// <summary>
+    /// Attributtfiltrene på indekstabellen — alt som ikke er geografi, pluss det
+    /// egendefinerte området, som AND-es på samme måte.
+    ///
+    /// Trukket ut fordi flere stier trenger dem: <c>ComputeFilteredAreaCounts</c>,
+    /// som ankrer på utdatacellen, <c>ComputeRolledUpAreaCounts</c>, som
+    /// ankrer på kommuneraden og ruller opp, og fasett-tellingene. Hadde de hatt hver
+    /// sin kopi, ville et nytt filter lagt til ett sted gitt stille forskjellige tall.
+    /// </summary>
     /// <param name="query">Radene som skal filtreres.</param>
     /// <param name="filter">Filteret slik det kom inn.</param>
     /// <param name="customAreaLocationIds">
-    /// Lokasjonene i et egendefinert område, slått opp på forhånd. Fasett-tellingene
-    /// sender ingenting her ennå; se <c>FacetBaseQuery</c>.
+    /// Lokasjonene i et egendefinert område som ikke er delt opp, slått opp på forhånd.
     /// </param>
     /// <param name="excludeDimensionId">
     /// Dimensjonen som IKKE skal filtreres på, oppgitt som id fra
@@ -3106,6 +3164,9 @@ public class SearchRepository : ISearchRepository
     /// Om filteret har en periode med år. Avgrenset til bestemte områder blir den et
     /// intervall i IX_OEI_AreaListView (EntityTypeId, EntityId, DateTimeCollected), og da
     /// leses områdetellingene fra columnstore i stedet. Se QueryHintInterceptor.CountColumnstoreTag.
+    ///
+    /// MERK at betingelsen er smal med vilje. Å tvinge columnstore uansett filter er målt og
+    /// forkastet — se kommentaren i ComputeFilteredAreaCounts.
     /// </summary>
     private static bool HasPeriodRange(IObservationFilter filter) =>
         filter.Period?.From.HasValue == true || filter.Period?.To.HasValue == true;

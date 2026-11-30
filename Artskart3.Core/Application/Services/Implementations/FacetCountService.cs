@@ -132,17 +132,16 @@ public class FacetCountService : IFacetCountService
         // --- Fase 2: aggregeringene, samtidig ---------------------------------
         if (ventendeDimensjoner.Count > 0 || ventendeBool.Count > 0)
         {
-            // Matrikkelenhetene slås opp ÉN gang og deles. Oppslaget går mot Kartverket,
-            // og hver aggregering ville ellers gjort sitt eget.
-            var cadastralLocationIds = await _repository.ResolveCadastralLocationIdsAsync(filter, cancellationToken);
+            // Lokasjonene slås opp ÉN gang, før aggregeringene starter. Oppslagene deler
+            // forespørselens DbContext og kan ikke gjøres inne i de parallelle jobbene.
+            var resolved = await _repository.ResolveFacetFilterAsync(filter, cancellationToken);
 
             if (ventendeDimensjoner.Count > 0)
             {
                 var resultater = await _aggregationRunner.AggregateDimensionsAsync(
-                    filter,
+                    resolved,
                     ventendeDimensjoner.Select(v => v.Facet).ToList(),
                     mask,
-                    cadastralLocationIds,
                     cancellationToken);
 
                 for (var i = 0; i < ventendeDimensjoner.Count; i++)
@@ -155,9 +154,8 @@ public class FacetCountService : IFacetCountService
             if (ventendeBool.Count > 0)
             {
                 var totaler = await _aggregationRunner.AggregateTotalsAsync(
-                    filter,
+                    resolved,
                     ventendeBool.Select(v => v.Mask).ToList(),
-                    cadastralLocationIds,
                     cancellationToken);
 
                 for (var i = 0; i < ventendeBool.Count; i++)

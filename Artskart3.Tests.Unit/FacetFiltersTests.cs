@@ -1,6 +1,7 @@
 using System.Reflection;
 using Artskart3.Core.Application.DTOs;
 using Artskart3.Core.Application.Services;
+using Artskart3.Core.Domain.Enums;
 using FluentAssertions;
 
 namespace Artskart3.Tests.Unit;
@@ -30,6 +31,8 @@ public class FacetFiltersTests
         RestrictedAreaIds = ["Naturbase VV123"],
         OceanAreaIds = ["22"],
         CadastralUnitIds = ["1101-1/2"],
+        HistoricalAreaIds = [669],
+        CustomAreaWkt = "POLYGON ((0 0, 10 0, 10 10, 0 0))",
         BehaviorIds = [3],
         BasisOfRecordIds = [1],
         RegistrationStatusId = 2,
@@ -40,6 +43,7 @@ public class FacetFiltersTests
         ObservationIds = [999],
         WithImages = true,
         ChangedByAnnotation = true,
+        HiddenObservations = HiddenObservationFilter.Only,
         Sensitive = false,
         UncertainIdentification = true,
         Introduced = false,
@@ -56,6 +60,7 @@ public class FacetFiltersTests
         resultat.CountyIds.Should().BeNull();
         resultat.RestrictedAreaIds.Should().BeNull();
         resultat.OceanAreaIds.Should().BeNull();
+        resultat.HistoricalAreaIds.Should().BeNull();
     }
 
     [Fact]
@@ -71,6 +76,22 @@ public class FacetFiltersTests
     {
         // Ikke en områdedimensjon i bufferen, men et filter brukeren faktisk har satt.
         FacetFilters.ForAreaFacet(Fullt()).CadastralUnitIds.Should().Equal("1101-1/2");
+    }
+
+    /// <summary>
+    /// Et felt som står på standardverdien i <see cref="Fullt"/>, er likt i kilden og kopien
+    /// også når det ikke kopieres. Da kan ikke testen under oppdage at det mangler.
+    /// </summary>
+    [Fact]
+    public void Fullt_har_ingen_felt_med_standardverdi()
+    {
+        var fullt = Fullt();
+        var tomt = new ObservationSearchFilterDto();
+
+        typeof(IObservationFilter).GetProperties(BindingFlags.Public | BindingFlags.Instance)
+            .Where(property => Equals(property.GetValue(fullt), property.GetValue(tomt)))
+            .Select(property => property.Name)
+            .Should().BeEmpty("hvert felt på IObservationFilter må ha en egen verdi i Fullt()");
     }
 
     [Fact]
@@ -103,6 +124,6 @@ public class FacetFiltersTests
     {
         // Vokter listen selv: utvides den uten videre, slutter testen over å bety noe.
         FacetFilters.DeliberatelyOmitted.Should().BeEquivalentTo(
-            ["MunicipalityIds", "CountyIds", "RestrictedAreaIds", "OceanAreaIds"]);
+            ["MunicipalityIds", "CountyIds", "RestrictedAreaIds", "OceanAreaIds", "HistoricalAreaIds"]);
     }
 }

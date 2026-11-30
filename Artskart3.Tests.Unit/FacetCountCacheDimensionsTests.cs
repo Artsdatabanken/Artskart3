@@ -116,6 +116,27 @@ public class FacetCountCacheDimensionsTests
         AreaCountCacheDimensions.SchemaVersion.Should().Be(945914384);
     }
 
+    public static TheoryData<ObservationSearchFilterDto> FiltreMedLokasjoner => new()
+    {
+        new ObservationSearchFilterDto { CustomAreaWkt = "POLYGON ((0 0, 10 0, 10 10, 0 0))" },
+        new ObservationSearchFilterDto { HistoricalAreaIds = [669] },
+        new ObservationSearchFilterDto { CadastralUnitIds = ["1101-1/2"] },
+    };
+
+    /// <summary>
+    /// Bufferen har ingen bøtter for disse filtrene. Svarer den likevel, er filteret ignorert.
+    /// </summary>
+    [Theory]
+    [MemberData(nameof(FiltreMedLokasjoner))]
+    public void Filtre_som_blir_til_lokasjoner_dekkes_ikke(ObservationSearchFilterDto filter)
+    {
+        Resolve("taxonGroup", filter).Level.Should().Be(FacetLookupLevel.NotCovered);
+
+        FacetCountCacheDimensions.ResolveMaskFacet(
+                FacetCountCacheDimensions.FindMaskFacet("withImages")!, true, Ctx(filter))
+            .Level.Should().Be(FacetLookupLevel.NotCovered);
+    }
+
     [Fact]
     public void Ukjent_noekkel_gir_null()
     {

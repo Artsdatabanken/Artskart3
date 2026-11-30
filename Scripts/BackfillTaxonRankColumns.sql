@@ -322,19 +322,25 @@ SET @Msg = CONCAT('PK_ObservationEntityIndex bygget om paa ',
 RAISERROR(@Msg, 0, 1) WITH NOWAIT;
 
 -- ---------------------------------------------------------------------------
--- Columnstore med full kolonneliste — 42 kolonner.
+-- Columnstore med full kolonneliste — 43 kolonner.
 --
 -- MÅ STEMME med listen i BackfillAll.sql. Går de fra hverandre, får et miljø som
 -- kjørte det ene skriptet en annen indeks enn et som kjørte det andre, og en
 -- kolonne utenfor listen filtreres fra rowstore og er treg.
 --
--- Målt 17.11.2026 over 134 705 341 rader: 645 s aa bygge, 1 083 MB ferdig.
+-- HiddenByAnnotation er den viktigste av filterkolonnene her: standardfilteret
+-- ekskluderer skjulte observasjoner, så ApplyHiddenFilter legger
+-- WHERE NOT idx.HiddenByAnnotation på HVER spørring. Utenfor listen ville den alene
+-- tvunget alle aggregeringene til rowstore, uansett hva resten av listen inneholder.
+--
+-- Målt 17.11.2026 over 134 705 341 rader: 645 s å bygge, 1 083 MB ferdig — den gang
+-- med 36 kolonner, før de seks filterkolonnene kom inn.
 -- ---------------------------------------------------------------------------
 IF NOT EXISTS (SELECT 1 FROM sys.indexes
                WHERE name = 'IX_OEI_Columnstore'
                  AND object_id = OBJECT_ID('dbo.ObservationEntityIndex'))
 BEGIN
-    RAISERROR('Oppretter IX_OEI_Columnstore med 42 kolonner (~11 min)...', 0, 1) WITH NOWAIT;
+    RAISERROR('Oppretter IX_OEI_Columnstore med 43 kolonner (~11 min)...', 0, 1) WITH NOWAIT;
     SET @T = SYSUTCDATETIME();
 
     CREATE NONCLUSTERED COLUMNSTORE INDEX IX_OEI_Columnstore
@@ -355,7 +361,7 @@ BEGIN
          -- AreaCounts med fire tunge filtre, mot 901 ms i baselinen. Hvert case
          -- som regredierte inneholdt minst ett av disse filtrene.
          ChangedByAnnotation, Introduced, Sensitive, UncertainIdentification,
-         MonthCollected,
+         MonthCollected, HiddenByAnnotation,
          KingdomTaxonId, SubkingdomTaxonId, PhylumTaxonId, SubphylumTaxonId,
          SuperclassTaxonId, ClassTaxonId, SubclassTaxonId, InfraclassTaxonId,
          SuperorderTaxonId, OrderTaxonId, SuborderTaxonId, InfraorderTaxonId,

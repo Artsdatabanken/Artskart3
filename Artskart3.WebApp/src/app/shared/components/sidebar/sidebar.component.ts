@@ -60,11 +60,6 @@ const ALL_REGISTRATION_STATUSES = 'all';
  */
 const BOOL_FACET_KEYS: readonly FacetBoolKey[] = ['withImages', 'sensitive', 'changedByAnnotation'];
 
-/** `adb-accordion-item` holder åpen/lukket i `open` på elementet. */
-function isOpen(event: Event): boolean {
-  return (event.target as { open?: boolean } | null)?.open === true;
-}
-
 function toRegistrationStatusValue(id: number | null): string {
   return id === null ? ALL_REGISTRATION_STATUSES : String(id);
 }
@@ -152,7 +147,7 @@ export class SidebarComponent {
   private readonly searchFilter = inject(SearchFilterService);
   private readonly savedFilterService = inject(SavedFilterService);
   private readonly mapView = inject(MapViewService);
-  private readonly facetCounts = inject(FacetCountService);
+  protected readonly facetCounts = inject(FacetCountService);
   protected readonly authService = inject(AuthService);
   private readonly logger = inject(LoggingService);
   private readonly host = inject<ElementRef<HTMLElement>>(ElementRef);
@@ -384,50 +379,52 @@ export class SidebarComponent {
   // -----------------------------------------------------------------------
 
   /**
-   * Melder en filtergruppe på eller av fasett-tallene.
+   * Melder en seksjon på eller av fasett-tallene når brukeren åpner eller lukker den.
    *
+   * `toggle` fra `adb-accordion-item` bobler, så fylkene inni «Områder» utløser også
+   * denne. Bare seksjonens egen hendelse teller.
+   */
+  onFacetSectionToggle(section: FilterSection, event: Event): void {
+    if (event.target !== event.currentTarget) return;
+    this.setFacetSectionOpen(section, (event.target as AccordionItemElement).open);
+  }
+
+  /**
    * Bare åpne grupper hentes. Artskart 2 oppdaterte alle gruppene ved hver
    * filterendring og skrudde det av igjen — `refreshOthers` står kommentert ut i
    * treeview.js — antakelig fordi N aggregeringer per klikk ble for dyrt.
-   *
-   * `adb-accordion-item` sender et vanlig `toggle`-event og holder tilstanden i
-   * `open` på elementet, så den leses av eventets target.
    */
-  onFacetGroupToggle(key: FacetDimensionKey, event: Event): void {
-    this.facetCounts.setDimensionOpen(key, isOpen(event));
-  }
-
-  /**
-   * Funntype-gruppen inneholder også radioknappene for registreringsstatus, så begge
-   * dimensjonene melder seg på når den åpnes.
-   */
-  onBasisOfRecordGroupToggle(event: Event): void {
-    const open = isOpen(event);
-    this.facetCounts.setDimensionOpen('basisOfRecord', open);
-    this.facetCounts.setDimensionOpen('registrationStatus', open);
-  }
-
-  /**
-   * Områdelistene — fylke, kommune, havområde og Svalbard.
-   *
-   * Egen handler fordi områdetallene nøkles på Fid, ikke på en bøtte-id: geografi er
-   * flerverdi i bufferen, der én bøtte er hele settet av områder en observasjon
-   * tilhører.
-   */
-  onAreaGroupToggle(event: Event): void {
-    this.facetCounts.setAreasOpen(isOpen(event));
+  private setFacetSectionOpen(section: FilterSection, open: boolean): void {
+    switch (section) {
+      case 'taxonGroups':
+        this.facetCounts.setDimensionOpen('taxonGroup', open);
+        break;
+      case 'categories':
+        this.facetCounts.setDimensionOpen('category', open);
+        break;
+      case 'areas':
+        this.facetCounts.setAreasOpen(open);
+        break;
+      case 'behaviors':
+        this.facetCounts.setDimensionOpen('behavior', open);
+        break;
+      case 'basisOfRecords':
+        // Seksjonen inneholder også radioknappene for registreringsstatus.
+        this.facetCounts.setDimensionOpen('basisOfRecord', open);
+        this.facetCounts.setDimensionOpen('registrationStatus', open);
+        break;
+      case 'institutions':
+        this.facetCounts.setDimensionOpen('institution', open);
+        break;
+      case 'otherProperties':
+        for (const key of BOOL_FACET_KEYS) this.facetCounts.setBoolGroupOpen(key, open);
+        break;
+    }
   }
 
   /** Antallet for ett område, eller null før listene er hentet. */
   areaFacetCount(fid: string | null | undefined): number | null {
     return this.facetCounts.areaCountFor(fid);
-  }
-
-  onBoolFacetGroupToggle(event: Event): void {
-    const open = isOpen(event);
-    for (const key of BOOL_FACET_KEYS) {
-      this.facetCounts.setBoolGroupOpen(key, open);
-    }
   }
 
   /**
@@ -453,6 +450,7 @@ export class SidebarComponent {
     item.querySelectorAll<AccordionItemElement>('adb-accordion-item[data-partly-selected]').forEach((county) => (county.open = true));
     // Opening an item from code fires no toggle event.
     if (section === 'taxonTree') this.taxonTreeOpened.set(true);
+    this.setFacetSectionOpen(section, true);
 
     // Until the section has rendered open, there may not be room below it to scroll it to the top.
     await item.updateComplete;

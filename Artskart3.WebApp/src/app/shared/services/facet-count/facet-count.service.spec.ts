@@ -3,6 +3,7 @@ import { provideHttpClient } from '@angular/common/http';
 import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
 import { signal } from '@angular/core';
 import { SearchFilterService } from '../search-filter/search-filter.service';
+import { ObservationSearchFilter } from '../../types/api.types';
 import { FacetCountService, FacetCountsResponse } from './facet-count.service';
 
 /**
@@ -14,6 +15,7 @@ import { FacetCountService, FacetCountsResponse } from './facet-count.service';
 describe('FacetCountService', () => {
   let service: FacetCountService;
   let httpMock: HttpTestingController;
+  const filter = signal<ObservationSearchFilter>({});
 
   const svar: FacetCountsResponse = {
     dimensions: [{ key: 'taxonGroup', source: 'cache', buckets: [{ id: 8, count: 42 }] }],
@@ -27,13 +29,14 @@ describe('FacetCountService', () => {
   const facetRequests = () => httpMock.match((r) => r.url === '/api/Search/FacetCounts');
 
   beforeEach(() => {
+    filter.set({});
     TestBed.configureTestingModule({
       providers: [
         provideHttpClient(),
         provideHttpClientTesting(),
         // Den ekte SearchFilterService drar inn AreaService, som laster områdelista
         // over HTTP ved oppstart. Her er filteret inndata, ikke noe som testes.
-        { provide: SearchFilterService, useValue: { observationFilter: signal({}) } },
+        { provide: SearchFilterService, useValue: { observationFilter: filter } },
       ],
     });
     service = TestBed.inject(FacetCountService);
@@ -138,5 +141,116 @@ describe('FacetCountService', () => {
       .flush('feil', { status: 500, statusText: 'Server Error' });
 
     expect(service.countsFor('taxonGroup').get(8)).toBe(42);
+    expect(service.updateFailed()).toBe(true);
+    // Filteret er det samme, så tallene som alt er hentet, gjelder fortsatt.
+    expect(service.isStale()).toBe(false);
+  });
+
+  it('har ingen områdetall når områdene ikke ble etterspurt', async () => {
+    service.setDimensionOpen('taxonGroup', true);
+    await settle();
+    httpMock.expectOne((r) => r.url === '/api/Search/FacetCounts').flush({ ...svar, areas: [] });
+
+    expect(service.areaCountFor('50')).toBeNull();
+
+    service.setAreasOpen(true);
+    expect(service.areaCountFor('50')).toBeNull();
+    await settle();
+    httpMock
+      .expectOne((r) => r.url === '/api/Search/FacetCounts')
+      .flush('feil', { status: 500, statusText: 'Server Error' });
+
+    expect(service.areaCountFor('50')).toBeNull();
+  });
+
+  describe('når filteret endres', () => {
+    const nyttSvar: FacetCountsResponse = {
+      ...svar,
+      dimensions: [{ key: 'taxonGroup', source: 'cache', buckets: [{ id: 8, count: 7 }] }],
+    };
+
+    beforeEach(async () => {
+      service.setDimensionOpen('taxonGroup', true);
+      await settle();
+      httpMock.expectOne((r) => r.url === '/api/Search/FacetCounts').flush(svar);
+    });
+
+    it('henter på nytt og bytter ut tallene', async () => {
+      expect(service.isStale()).toBe(false);
+
+      filter.set({ categoryIds: [9] });
+
+      // Også under debouncen, før kallet er sendt.
+      expect(service.isStale()).toBe(true);
+      await settle();
+      const req = httpMock.expectOne((r) => r.url === '/api/Search/FacetCounts');
+      expect(req.request.body).toEqual({ categoryIds: [9] });
+      expect(service.countsFor('taxonGroup').get(8)).toBe(42);
+      req.flush(nyttSvar);
+
+      expect(service.countsFor('taxonGroup').get(8)).toBe(7);
+      expect(service.isStale()).toBe(false);
+    });
+
+    it('henter på nytt når filteret tømmes', async () => {
+      filter.set({ categoryIds: [9] });
+      await settle();
+      httpMock.expectOne((r) => r.url === '/api/Search/FacetCounts').flush(nyttSvar);
+
+      filter.set({});
+      await settle();
+      httpMock.expectOne((r) => r.url === '/api/Search/FacetCounts').flush(svar);
+
+      expect(service.countsFor('taxonGroup').get(8)).toBe(42);
+      expect(service.isStale()).toBe(false);
+    });
+
+    it('avbryter kallet som er underveis', async () => {
+      filter.set({ categoryIds: [9] });
+      await settle();
+      const first = httpMock.expectOne((r) => r.url === '/api/Search/FacetCounts');
+
+      filter.set({ categoryIds: [10] });
+      await settle();
+
+      expect(first.cancelled).toBe(true);
+      httpMock.expectOne((r) => r.url === '/api/Search/FacetCounts').flush(nyttSvar);
+      expect(service.isStale()).toBe(false);
+    });
+
+    it('regner et svar som kommer under debouncen, som utdatert', async () => {
+      filter.set({ categoryIds: [9] });
+      await settle();
+      const first = httpMock.expectOne((r) => r.url === '/api/Search/FacetCounts');
+
+      filter.set({ categoryIds: [10] });
+      first.flush(nyttSvar);
+
+      expect(service.countsFor('taxonGroup').get(8)).toBe(7);
+      expect(service.isStale()).toBe(true);
+
+      await settle();
+      httpMock.expectOne((r) => r.url === '/api/Search/FacetCounts').flush(svar);
+      expect(service.isStale()).toBe(false);
+    });
+
+    it('holder tallene merket som utdaterte etter en feil, til et nytt kall lykkes', async () => {
+      filter.set({ categoryIds: [9] });
+      await settle();
+      httpMock
+        .expectOne((r) => r.url === '/api/Search/FacetCounts')
+        .flush('feil', { status: 500, statusText: 'Server Error' });
+
+      expect(service.countsFor('taxonGroup').get(8)).toBe(42);
+      expect(service.isStale()).toBe(true);
+      expect(service.updateFailed()).toBe(true);
+
+      service.setDimensionOpen('category', true);
+      await settle();
+      httpMock.expectOne((r) => r.url === '/api/Search/FacetCounts').flush(nyttSvar);
+
+      expect(service.isStale()).toBe(false);
+      expect(service.updateFailed()).toBe(false);
+    });
   });
 });

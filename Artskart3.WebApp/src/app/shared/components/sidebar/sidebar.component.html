@@ -1,5 +1,5 @@
 @let indicatorLabel = 'sidebar.activeSelections' | translate;
-<div class="sidebar-content">
+<div class="sidebar-content" [class.facet-counts-stale]="facetCounts.isStale()">
   @if (authService.isAuthenticated()) {
     <div class="sidebar-actions">
       <adb-button variant="secondary" size="sm" (click)="saveFilterRequested.emit()">{{ 'savedFilters.saveButton' | translate }}</adb-button>
@@ -16,13 +16,22 @@
     }
   </div>
 
+  <!-- Elementet må finnes i DOM-en før meldingen kommer, ellers leses den ikke opp. -->
+  <p class="facet-count-status" role="status" [class.sr-only]="!facetCounts.updateFailed()">
+    @if (facetCounts.updateFailed()) {
+      {{ 'sidebar.facetCounts.updateFailed' | translate }}
+    } @else if (facetCounts.isStale()) {
+      {{ 'sidebar.facetCounts.updating' | translate }}
+    }
+  </p>
+
   <adb-accordion>
     <adb-accordion-item
       data-filter-section="taxonGroups"
       [attr.heading]="'sidebar.taxonGroups' | translate"
       [attr.indicator]="sectionsWithSelection().has('taxonGroups') ? '' : null"
       [attr.indicator-label]="indicatorLabel"
-      (toggle)="onFacetGroupToggle('taxonGroup', $event)"
+      (toggle)="onFacetSectionToggle('taxonGroups', $event)"
     >
       @if (taxonGroups(); as taxonGroupList) {
         @if (taxonGroupList.length > 0) {
@@ -87,7 +96,7 @@
       [attr.heading]="'sidebar.categories' | translate"
       [attr.indicator]="sectionsWithSelection().has('categories') ? '' : null"
       [attr.indicator-label]="indicatorLabel"
-      (toggle)="onFacetGroupToggle('category', $event)"
+      (toggle)="onFacetSectionToggle('categories', $event)"
     >
       @if (categoryTypes(); as types) {
         @for (type of types; track type.id ?? $index) {
@@ -132,7 +141,7 @@
       [attr.heading]="'sidebar.areas' | translate"
       [attr.indicator]="sectionsWithSelection().has('areas') ? '' : null"
       [attr.indicator-label]="indicatorLabel"
-      (toggle)="onAreaGroupToggle($event)"
+      (toggle)="onFacetSectionToggle('areas', $event)"
     >
       <h6 class="area-section-heading custom-area-heading">{{ 'sidebar.customArea.heading' | translate }}</h6>
       <app-custom-area-control class="custom-area-control" />
@@ -373,7 +382,7 @@
       [attr.heading]="'sidebar.behaviors' | translate"
       [attr.indicator]="sectionsWithSelection().has('behaviors') ? '' : null"
       [attr.indicator-label]="indicatorLabel"
-      (toggle)="onFacetGroupToggle('behavior', $event)"
+      (toggle)="onFacetSectionToggle('behaviors', $event)"
     >
       @if (behaviors(); as behaviorList) {
         @if (behaviorList.length > 0) {
@@ -412,7 +421,7 @@
       [attr.heading]="'sidebar.basisOfRecords' | translate"
       [attr.indicator]="sectionsWithSelection().has('basisOfRecords') ? '' : null"
       [attr.indicator-label]="indicatorLabel"
-      (toggle)="onBasisOfRecordGroupToggle($event)"
+      (toggle)="onFacetSectionToggle('basisOfRecords', $event)"
     >
       @if (basisOfRecords(); as basisOfRecordList) {
         @if (basisOfRecordList.length > 0) {
@@ -477,7 +486,7 @@
       [attr.heading]="'sidebar.institutions' | translate"
       [attr.indicator]="sectionsWithSelection().has('institutions') ? '' : null"
       [attr.indicator-label]="indicatorLabel"
-      (toggle)="onFacetGroupToggle('institution', $event)"
+      (toggle)="onFacetSectionToggle('institutions', $event)"
     >
       @if (institutions(); as institutionList) {
         @if (institutionList.length > 0) {
@@ -510,7 +519,7 @@
       [attr.heading]="'sidebar.otherProperties' | translate"
       [attr.indicator]="sectionsWithSelection().has('otherProperties') ? '' : null"
       [attr.indicator-label]="indicatorLabel"
-      (toggle)="onBoolFacetGroupToggle($event)"
+      (toggle)="onFacetSectionToggle('otherProperties', $event)"
     >
       <div class="other-properties-filter">
         <div class="other-properties-label">

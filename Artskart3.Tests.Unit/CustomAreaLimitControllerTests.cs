@@ -25,8 +25,9 @@ public class CustomAreaLimitControllerTests
     public async Task Search_WithTooManyLocations_ReturnsBadRequestWithoutSearching()
     {
         var searchService = new Mock<ISearchService>(MockBehavior.Strict);
+        var facetCountService = new Mock<IFacetCountService>(MockBehavior.Strict);
         var controller = new SearchController(
-            searchService.Object, new Mock<ISpeciesService>().Object, new Mock<IFacetCountService>().Object,
+            searchService.Object, new Mock<ISpeciesService>().Object, facetCountService.Object,
             new Mock<ILogger<SearchController>>().Object,
             Options.Create(new PaginationOptions()), _customAreas);
 
@@ -34,12 +35,16 @@ public class CustomAreaLimitControllerTests
         var observations = await controller.GetObservations(new ObservationSearchFilterDto { CustomAreaWkt = LargeArea });
         var polygons = await controller.GetLocationPolygons(new LocationSearchFilterDto { CustomAreaWkt = LargeArea });
         var areaCounts = await controller.GetAreaCounts(1, new LocationSearchFilterDto { CustomAreaWkt = LargeArea });
+        var facetCounts = await controller.GetFacetCounts(
+            "taxonGroup", filter: new ObservationSearchFilterDto { CustomAreaWkt = LargeArea });
 
         count.Result.Should().BeOfType<BadRequestObjectResult>();
         observations.Result.Should().BeOfType<BadRequestObjectResult>();
         polygons.Result.Should().BeOfType<BadRequestObjectResult>();
         areaCounts.Should().BeOfType<BadRequestObjectResult>();
+        facetCounts.Result.Should().BeOfType<BadRequestObjectResult>();
         searchService.VerifyNoOtherCalls();
+        facetCountService.VerifyNoOtherCalls();
     }
 
     [Fact]
