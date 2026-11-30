@@ -212,6 +212,15 @@ try
                     QueueProcessingOrder = System.Threading.RateLimiting.QueueProcessingOrder.OldestFirst,
                 }));
 
+        // Tallene i filterpanelet kan vente lenge på FacetQueryLimiter. Egen kø, så de ikke
+        // tar plassene til kart- og listesøkene. Antallene er ikke målt.
+        options.AddConcurrencyLimiter(SearchConstants.FacetCountRateLimitPolicy, limiter =>
+        {
+            limiter.PermitLimit = 16;
+            limiter.QueueLimit = 32;
+            limiter.QueueProcessingOrder = System.Threading.RateLimiting.QueueProcessingOrder.OldestFirst;
+        });
+
         // Token kan roteres, og klient-IP er ikke betrodd her. Grensen deles
         // derfor mellom anonyme kall på hver API-instans.
         options.AddPolicy(ExportConstants.AnonymousExportStartRateLimitPolicy, context =>

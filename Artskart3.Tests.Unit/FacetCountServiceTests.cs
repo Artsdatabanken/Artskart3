@@ -1,3 +1,4 @@
+using Artskart3.Core.Application.Configuration;
 using Artskart3.Core.Application.DTOs;
 using Artskart3.Core.Application.Services;
 using Artskart3.Core.Application.Services.Implementations;
@@ -5,6 +6,7 @@ using Artskart3.Core.Application.Services.Interfaces;
 using Artskart3.Core.Domain.RepositoryInterfaces;
 using FluentAssertions;
 using Microsoft.Extensions.Logging.Abstractions;
+using Microsoft.Extensions.Options;
 using Moq;
 
 namespace Artskart3.Tests.Unit;
@@ -24,8 +26,11 @@ public class FacetCountServiceTests
     private readonly Mock<ISearchRepository> _repository = new();
     private readonly Mock<IFacetAggregationRunner> _runner = new();
 
+    private readonly FacetQueryLimiter _limiter =
+        new(Options.Create(new FacetCountOptions { MaxTotalConcurrency = 1 }));
+
     private FacetCountService Sut() =>
-        new(_cache.Object, _repository.Object, _runner.Object, NullLogger<FacetCountService>.Instance);
+        new(_cache.Object, _repository.Object, _runner.Object, _limiter, NullLogger<FacetCountService>.Instance);
 
     private static ObservationSearchFilterDto Filter() => new();
 
@@ -206,6 +211,25 @@ public class FacetCountServiceTests
         _runner.Verify(r => r.AggregateTotalsAsync(
             resolved, It.IsAny<IReadOnlyList<FilterMask.Selection>>(),
             It.IsAny<CancellationToken>()), Times.Once);
+    }
+
+    [Fact]
+    public async Task Omraadetallene_venter_paa_det_felles_taket()
+    {
+        _repository.Setup(r => r.GetAreaFacetCountsAsync(It.IsAny<IObservationFilter>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new Dictionary<string, int> { ["50"] = 3 });
+        var release = new TaskCompletionSource<int>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var other = _limiter.RunAsync(_ => release.Task, CancellationToken.None);
+
+        var counting = Sut().GetFacetCountsAsync(Filter(), [], [], includeAreas: true);
+
+        counting.IsCompleted.Should().BeFalse();
+        _repository.Verify(r => r.GetAreaFacetCountsAsync(
+            It.IsAny<IObservationFilter>(), It.IsAny<CancellationToken>()), Times.Never);
+
+        release.SetResult(1);
+        await other;
+        (await counting).Areas.Should().ContainSingle(a => a.Fid == "50" && a.Count == 3);
     }
 
     // -----------------------------------------------------------------------

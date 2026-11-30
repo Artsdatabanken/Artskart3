@@ -1,6 +1,7 @@
 using Artskart3.Core.Application.Configuration;
 using Artskart3.Core.Application.DTOs;
 using Artskart3.Core.Application.Services;
+using Artskart3.Core.Application.Services.Implementations;
 using Artskart3.Core.Application.Services.Interfaces;
 using Artskart3.Infrastructure.Data;
 using Artskart3.Infrastructure.Persistence.Repositories;
@@ -39,6 +40,7 @@ public class FacetAggregationRunner : IFacetAggregationRunner
     private readonly ITaxonHierarchyService _taxonHierarchy;
     private readonly ICadastralUnitService _cadastralUnits;
     private readonly ICustomAreaService _customAreas;
+    private readonly FacetQueryLimiter _limiter;
     private readonly FacetCountOptions _options;
 
     public FacetAggregationRunner(
@@ -49,6 +51,7 @@ public class FacetAggregationRunner : IFacetAggregationRunner
         ITaxonHierarchyService taxonHierarchy,
         ICadastralUnitService cadastralUnits,
         ICustomAreaService customAreas,
+        FacetQueryLimiter limiter,
         IOptions<FacetCountOptions> options)
     {
         _contextOptions = contextOptions;
@@ -58,6 +61,7 @@ public class FacetAggregationRunner : IFacetAggregationRunner
         _taxonHierarchy = taxonHierarchy;
         _cadastralUnits = cadastralUnits;
         _customAreas = customAreas;
+        _limiter = limiter;
         _options = options.Value;
     }
 
@@ -86,10 +90,8 @@ public class FacetAggregationRunner : IFacetAggregationRunner
 
     /// <summary>
     /// Kjører én jobb per element, maks <see cref="FacetCountOptions.MaxConcurrency"/>
-    /// om gangen, og beholder rekkefølgen.
-    ///
-    /// Ett element kjøres uten semafor og uten egen context — det vanligste tilfellet
-    /// er at bare én gruppe mangler tall, og da er det ingenting å overlappe.
+    /// om gangen, og beholder rekkefølgen. Hver jobb må også ha en plass i det felles
+    /// taket, se <see cref="FacetQueryLimiter"/>.
     /// </summary>
     private async Task<IReadOnlyList<TResult>> RunAsync<TInput, TResult>(
         IReadOnlyList<TInput> inputs,
@@ -108,21 +110,23 @@ public class FacetAggregationRunner : IFacetAggregationRunner
             await gate.WaitAsync(cancellationToken);
             try
             {
-                // Egen context per jobb, og den lukkes med én gang jobben er ferdig.
-                // Semaforen slipper neste jobb inn først etterpå, så antall åpne
-                // tilkoblinger er aldri høyere enn taket.
-                await using var context = new ArtskartDbContext(_contextOptions);
+                return await _limiter.RunAsync(async token =>
+                {
+                    // Egen context per jobb, og den lukkes før plassene frigis. Antall åpne
+                    // tilkoblinger er derfor aldri høyere enn taket.
+                    await using var context = new ArtskartDbContext(_contextOptions);
 
-                var repository = new SearchRepository(
-                    context,
-                    _repositoryLogger,
-                    _paginationOptions,
-                    _areaHierarchy,
-                    _taxonHierarchy,
-                    _cadastralUnits,
-                    _customAreas);
+                    var repository = new SearchRepository(
+                        context,
+                        _repositoryLogger,
+                        _paginationOptions,
+                        _areaHierarchy,
+                        _taxonHierarchy,
+                        _cadastralUnits,
+                        _customAreas);
 
-                return await job(repository, input, cancellationToken);
+                    return await job(repository, input, token);
+                }, cancellationToken);
             }
             finally
             {

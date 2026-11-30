@@ -406,6 +406,7 @@ public class SearchController : ControllerBase
     /// <param name="filter">Filteret slik det står i panelet.</param>
     /// <param name="cancellationToken">Avbrytelse.</param>
     [HttpPost("FacetCounts")]
+    [EnableRateLimiting(SearchConstants.FacetCountRateLimitPolicy)]
     [Produces("application/json")]
     [ServiceFilter(typeof(SlowQueryLoggingFilter))]
     public async Task<ActionResult<FacetCountsResponseDto>> GetFacetCounts(

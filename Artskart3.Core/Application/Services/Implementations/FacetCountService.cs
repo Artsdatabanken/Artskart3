@@ -31,7 +31,7 @@ namespace Artskart3.Core.Application.Services.Implementations;
 /// ÉN FORESPØRSEL, UANSETT HVOR MANGE GRUPPER
 /// Klienten får alt i ett HTTP-kall. Alternativet — ett kall per accordion — ville gitt
 /// samme parallellitet, men multiplisert auth, DI-oppsett og matrikkeloppslaget med
-/// antall grupper, og brukt like mange plasser i den globale rate limiteren.
+/// antall grupper, og brukt like mange plasser i rate limiteren.
 /// </summary>
 public class FacetCountService : IFacetCountService
 {
@@ -41,17 +41,20 @@ public class FacetCountService : IFacetCountService
     private readonly IFacetCountCacheService _cache;
     private readonly ISearchRepository _repository;
     private readonly IFacetAggregationRunner _aggregationRunner;
+    private readonly FacetQueryLimiter _limiter;
     private readonly ILogger<FacetCountService> _logger;
 
     public FacetCountService(
         IFacetCountCacheService cache,
         ISearchRepository repository,
         IFacetAggregationRunner aggregationRunner,
+        FacetQueryLimiter limiter,
         ILogger<FacetCountService> logger)
     {
         _cache = cache;
         _repository = repository;
         _aggregationRunner = aggregationRunner;
+        _limiter = limiter;
         _logger = logger;
     }
 
@@ -180,7 +183,10 @@ public class FacetCountService : IFacetCountService
 
         if (includeAreas)
         {
-            var counts = await _repository.GetAreaFacetCountsAsync(filter, cancellationToken);
+            // Repositoriet velger selv mellom buffer og telling, så også raske svar fra
+            // bufferen går gjennom taket.
+            var counts = await _limiter.RunAsync(
+                token => _repository.GetAreaFacetCountsAsync(filter, token), cancellationToken);
 
             areas = counts
                 .OrderBy(c => c.Key, StringComparer.Ordinal)

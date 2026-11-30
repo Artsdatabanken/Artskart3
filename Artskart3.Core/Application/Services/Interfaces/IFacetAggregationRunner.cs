@@ -20,7 +20,7 @@ namespace Artskart3.Core.Application.Services.Interfaces;
 /// COUNT(DISTINCT)-skanninger over titalls millioner rader, på en delt database. Taket
 /// er grunnen til å gjøre dette serverside framfor å sende ett HTTP-kall per gruppe
 /// fra klienten: samtidigheten blir noe vi styrer, ikke noe nettleseren bestemmer.
-/// Søke-endepunktene deler dessuten én global concurrency limiter på 32 plasser.
+/// I tillegg deler alle forespørslene ett tak, se <c>FacetQueryLimiter</c>.
 /// </summary>
 public interface IFacetAggregationRunner
 {

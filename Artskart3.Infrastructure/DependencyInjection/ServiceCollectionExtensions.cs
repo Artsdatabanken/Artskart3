@@ -52,6 +52,8 @@ public static class ServiceCollectionExtensions
         services.AddScoped<IFacetCountCacheService, FacetCountCacheService>();
         services.AddScoped<IFacetCountService, FacetCountService>();
         services.AddScoped<IFacetAggregationRunner, FacetAggregationRunner>();
+        // Singleton: taket skal deles av alle forespørslene.
+        services.AddSingleton<FacetQueryLimiter>();
 
         // Polygondatasettet i minnet. Singleton fordi det er ~360 MB som skal
         // bygges én gang, og en egen bakgrunnstjeneste bygger det uten å holde
