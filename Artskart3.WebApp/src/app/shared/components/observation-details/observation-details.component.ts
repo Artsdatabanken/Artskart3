@@ -9,7 +9,6 @@ import {
   linkedSignal,
   model,
   output,
-  signal,
   viewChild,
 } from '@angular/core';
 import { rxResource, toSignal } from '@angular/core/rxjs-interop';
@@ -19,6 +18,7 @@ import { ObservationAnnotationChangeDto, ObservationDetailDto } from '@shared/ty
 import { ObservationService } from '@shared/services/observation/observation.service';
 import { LocaleDatePipe } from '@shared/pipes/locale-date.pipe';
 import { LoggingService } from '@shared/logging.service';
+import { ViewPreferencesService } from '@shared/services/view-preferences/view-preferences.service';
 import { RegistrationStatus, registrationStatusFromTags } from '@shared/helpers/registration-status/registration-status';
 import { formatCollectors } from '@shared/helpers/collector/format-collectors';
 import { originalLinkKey } from '@shared/helpers/original-site/original-site';
@@ -82,7 +82,8 @@ export class ObservationDetailsComponent {
   readonly dismiss = output<void>();
   readonly retry = output<void>();
   readonly expanded = model(false);
-  readonly sectionsOpen = signal<Record<string, boolean>>({ observation: true, place: false, dataset: false, annotations: false });
+  private readonly preferences = inject(ViewPreferencesService);
+  readonly openSections = this.preferences.openDetailSections;
   readonly dialog = viewChild.required<ElementRef<HTMLDialogElement>>('dialog');
   readonly body = viewChild.required<ElementRef<HTMLElement>>('body');
   private readonly backButton = viewChild.required<ElementRef<HTMLElement>>('backButton');
@@ -234,8 +235,7 @@ export class ObservationDetailsComponent {
       this.logger.error('Invalid accordion toggle event', 'ObservationDetails', id);
       return;
     }
-    const open = item.open;
-    this.sectionsOpen.update((sections) => ({ ...sections, [id]: open }));
+    this.preferences.setDetailSectionOpen(id, item.open);
   }
 
   cancel(event: Event): void {

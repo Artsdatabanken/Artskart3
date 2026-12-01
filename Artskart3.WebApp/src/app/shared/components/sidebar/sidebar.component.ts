@@ -44,6 +44,7 @@ import { HighlightTextComponent } from '../highlight-text/highlight-text.compone
 import { CadastralUnitSearchComponent } from '../cadastral-unit-search/cadastral-unit-search.component';
 import { CustomAreaControlComponent } from '../custom-area-control/custom-area-control.component';
 import { MapViewService } from '../../services/map-view/map-view.service';
+import { ViewPreferencesService } from '../../services/view-preferences/view-preferences.service';
 import { LoggingService } from '../../logging.service';
 
 // adb-radio-group can't select an empty value, so "Alle" (id null) needs a value of its own.
@@ -140,6 +141,7 @@ export class SidebarComponent {
   private readonly logger = inject(LoggingService);
   private readonly host = inject<ElementRef<HTMLElement>>(ElementRef);
   private readonly taxonSelection = inject(TaxonSelectionService);
+  private readonly preferences = inject(ViewPreferencesService);
 
   readonly saveFilterRequested = output<void>();
 
@@ -354,12 +356,17 @@ export class SidebarComponent {
     this.filterState.toggleTaxonGroup(id);
   }
 
-  // Taxon tree lazy load
-  readonly taxonTreeOpened = signal(false);
+  readonly openFilterSections = this.preferences.openFilterSections;
+
+  readonly taxonTreeOpened = linkedSignal<boolean, boolean>({
+    source: () => this.openFilterSections().has('taxonTree'),
+    computation: (open, previous) => open || (previous?.value ?? false),
+  });
   readonly taxonTreeReveal = signal(0);
 
-  onTaxonTreeToggle(): void {
-    this.taxonTreeOpened.set(true);
+  onFilterSectionToggle(section: FilterSection, event: Event): void {
+    // Toggles from nested accordions bubble up here too.
+    this.preferences.setFilterSectionOpen(section, (event.currentTarget as AccordionItemElement).open);
   }
 
   /** Opens the section where a chip's filter is set, with the selections in it unfolded. */
@@ -367,9 +374,9 @@ export class SidebarComponent {
     const item = this.host.nativeElement.querySelector<AccordionItemElement>(`adb-accordion-item[data-filter-section="${section}"]`);
     if (!item) return;
     item.open = true;
-    item.querySelectorAll<AccordionItemElement>('adb-accordion-item[data-partly-selected]').forEach((county) => (county.open = true));
     // Opening an item from code fires no toggle event.
-    if (section === 'taxonTree') this.taxonTreeOpened.set(true);
+    this.preferences.setFilterSectionOpen(section, true);
+    item.querySelectorAll<AccordionItemElement>('adb-accordion-item[data-partly-selected]').forEach((county) => (county.open = true));
 
     // Until the section has rendered open, there may not be room below it to scroll it to the top.
     await item.updateComplete;

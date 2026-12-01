@@ -19,6 +19,8 @@
   <adb-accordion>
     <adb-accordion-item
       data-filter-section="taxonGroups"
+      [open]="openFilterSections().has('taxonGroups')"
+      (toggle)="onFilterSectionToggle('taxonGroups', $event)"
       [attr.indicator]="sectionsWithSelection().has('taxonGroups') ? '' : null"
       [attr.indicator-label]="indicatorLabel"
     >
@@ -54,9 +56,10 @@
   <adb-accordion>
     <adb-accordion-item
       data-filter-section="taxonTree"
+      [open]="openFilterSections().has('taxonTree')"
+      (toggle)="onFilterSectionToggle('taxonTree', $event)"
       [attr.indicator]="sectionsWithSelection().has('taxonTree') ? '' : null"
       [attr.indicator-label]="indicatorLabel"
-      (toggle)="onTaxonTreeToggle()"
     >
       <span slot="heading" class="section-title">{{ 'sidebar.taxonTree' | translate }}</span>
       @if (taxonTreeOpened()) {
@@ -80,6 +83,8 @@
   <adb-accordion>
     <adb-accordion-item
       data-filter-section="categories"
+      [open]="openFilterSections().has('categories')"
+      (toggle)="onFilterSectionToggle('categories', $event)"
       [attr.indicator]="sectionsWithSelection().has('categories') ? '' : null"
       [attr.indicator-label]="indicatorLabel"
     >
@@ -121,6 +126,8 @@
   <adb-accordion>
     <adb-accordion-item
       data-filter-section="areas"
+      [open]="openFilterSections().has('areas')"
+      (toggle)="onFilterSectionToggle('areas', $event)"
       [attr.indicator]="sectionsWithSelection().has('areas') ? '' : null"
       [attr.indicator-label]="indicatorLabel"
     >
@@ -262,6 +269,8 @@
   <adb-accordion>
     <adb-accordion-item
       data-filter-section="coordinatePrecision"
+      [open]="openFilterSections().has('coordinatePrecision')"
+      (toggle)="onFilterSectionToggle('coordinatePrecision', $event)"
       [attr.indicator]="sectionsWithSelection().has('coordinatePrecision') ? '' : null"
       [attr.indicator-label]="indicatorLabel"
     >
@@ -300,6 +309,8 @@
   <adb-accordion>
     <adb-accordion-item
       data-filter-section="period"
+      [open]="openFilterSections().has('period')"
+      (toggle)="onFilterSectionToggle('period', $event)"
       [attr.indicator]="sectionsWithSelection().has('period') ? '' : null"
       [attr.indicator-label]="indicatorLabel"
     >
@@ -349,6 +360,8 @@
   <adb-accordion>
     <adb-accordion-item
       data-filter-section="behaviors"
+      [open]="openFilterSections().has('behaviors')"
+      (toggle)="onFilterSectionToggle('behaviors', $event)"
       [attr.indicator]="sectionsWithSelection().has('behaviors') ? '' : null"
       [attr.indicator-label]="indicatorLabel"
     >
@@ -384,6 +397,8 @@
   <adb-accordion>
     <adb-accordion-item
       data-filter-section="basisOfRecords"
+      [open]="openFilterSections().has('basisOfRecords')"
+      (toggle)="onFilterSectionToggle('basisOfRecords', $event)"
       [attr.indicator]="sectionsWithSelection().has('basisOfRecords') ? '' : null"
       [attr.indicator-label]="indicatorLabel"
     >
@@ -439,6 +454,8 @@
   <adb-accordion>
     <adb-accordion-item
       data-filter-section="institutions"
+      [open]="openFilterSections().has('institutions')"
+      (toggle)="onFilterSectionToggle('institutions', $event)"
       [attr.indicator]="sectionsWithSelection().has('institutions') ? '' : null"
       [attr.indicator-label]="indicatorLabel"
     >
@@ -468,6 +485,8 @@
   <adb-accordion>
     <adb-accordion-item
       data-filter-section="otherProperties"
+      [open]="openFilterSections().has('otherProperties')"
+      (toggle)="onFilterSectionToggle('otherProperties', $event)"
       [attr.indicator]="sectionsWithSelection().has('otherProperties') ? '' : null"
       [attr.indicator-label]="indicatorLabel"
     >

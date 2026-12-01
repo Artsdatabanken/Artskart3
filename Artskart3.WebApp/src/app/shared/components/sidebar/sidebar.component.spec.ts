@@ -11,6 +11,7 @@ import { AuthService } from '../../services/auth/auth.service';
 import { SavedFilterService } from '../../services/saved-filter/saved-filter.service';
 import { SavedFilterDto } from '../../types/api.types';
 import { AutocompleteComponent } from '../autocomplete/autocomplete.component';
+import { ViewPreferencesService } from '../../services/view-preferences/view-preferences.service';
 
 function sectionTitle(item: Element): string | undefined {
   return item.querySelector(':scope > [slot="heading"]')?.textContent?.trim();
@@ -74,6 +75,20 @@ describe('SidebarComponent', () => {
     httpTesting = TestBed.inject(HttpTestingController);
     fixture.detectChanges();
   });
+
+  afterEach(() => localStorage.clear());
+
+  function filterSection(name: string): HTMLElement & { open: boolean } {
+    return fixture.nativeElement.querySelector(`adb-accordion-item[data-filter-section="${name}"]`);
+  }
+
+  // The design system's accordion isn't defined in these tests, so the toggle it fires is played here.
+  function toggleSection(name: string, open: boolean): void {
+    const item = filterSection(name);
+    item.open = open;
+    item.dispatchEvent(new Event('toggle', { bubbles: true }));
+    fixture.detectChanges();
+  }
 
   async function flushAll(categoryTypes: unknown[] = mockCategoryTypes, areaResponse: object = mockAreaResponse) {
     httpTesting.expectOne('/api/Lookup/Categories').flush(categoryTypes);
@@ -624,8 +639,7 @@ describe('SidebarComponent', () => {
   });
 
   it('bryteren for underliggende taksa oppdaterer filteret', () => {
-    component.onTaxonTreeToggle();
-    fixture.detectChanges();
+    toggleSection('taxonTree', true);
 
     const toggle = fixture.nativeElement.querySelectorAll('.taxon-tree-options adb-switch')[0];
     toggle.checked = false;
@@ -734,8 +748,7 @@ describe('SidebarComponent', () => {
     });
 
     it('oppdaterer og lagrer valget når bryteren endres', () => {
-      component.onTaxonTreeToggle();
-      fixture.detectChanges();
+      toggleSection('taxonTree', true);
 
       const toggle = fixture.nativeElement.querySelectorAll('.taxon-tree-options adb-switch')[1];
       toggle.checked = true;
@@ -743,6 +756,51 @@ describe('SidebarComponent', () => {
 
       expect(component.showScientificNames()).toBe(true);
       expect(localStorage.getItem(storageKey)).toBe('true');
+    });
+  });
+
+  describe('remembering open sections', () => {
+    it('opens the sections the user left open', () => {
+      toggleSection('taxonGroups', true);
+      toggleSection('period', true);
+      toggleSection('taxonGroups', false);
+
+      fixture = TestBed.createComponent(SidebarComponent);
+      fixture.detectChanges();
+
+      expect(filterSection('taxonGroups').open).toBe(false);
+      expect(filterSection('period').open).toBe(true);
+    });
+
+    it('starts the taxon tree when its section was left open', () => {
+      TestBed.inject(ViewPreferencesService).setFilterSectionOpen('taxonTree', true);
+
+      fixture = TestBed.createComponent(SidebarComponent);
+      fixture.detectChanges();
+
+      expect(fixture.componentInstance.taxonTreeOpened()).toBe(true);
+      expect(fixture.nativeElement.querySelector('.taxon-tree-options')).toBeTruthy();
+    });
+
+    it('starts the taxon tree whenever its section opens, and keeps it once closed', () => {
+      TestBed.inject(ViewPreferencesService).setFilterSectionOpen('taxonTree', true);
+      fixture.detectChanges();
+      expect(fixture.nativeElement.querySelector('.taxon-tree-options')).toBeTruthy();
+
+      toggleSection('taxonTree', false);
+
+      expect(component.taxonTreeOpened()).toBe(true);
+      expect(fixture.nativeElement.querySelector('.taxon-tree-options')).toBeTruthy();
+    });
+
+    it('keeps a section open when an accordion nested in it is closed', async () => {
+      await flushAll();
+      toggleSection('areas', true);
+      const county = filterSection('areas').querySelector('adb-accordion adb-accordion-item') as HTMLElement & { open: boolean };
+      county.open = false;
+      county.dispatchEvent(new Event('toggle', { bubbles: true }));
+
+      expect(TestBed.inject(ViewPreferencesService).openFilterSections().has('areas')).toBe(true);
     });
   });
 
@@ -771,6 +829,7 @@ describe('SidebarComponent', () => {
 
       expect(section('institutions').open).toBe(true);
       expect(scrollIntoView.mock.contexts).toEqual([section('institutions')]);
+      expect(TestBed.inject(ViewPreferencesService).openFilterSections().has('institutions')).toBe(true);
     });
 
     it('unfolds the counties where only some municipalities are selected', async () => {

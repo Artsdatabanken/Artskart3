@@ -136,7 +136,7 @@
                 @for (section of sections(); track section.id) {
                   <adb-accordion-item
                     [attr.heading]="'observationDetails.sections.' + section.id | translate"
-                    [open]="sectionsOpen()[section.id]"
+                    [open]="openSections().has(section.id)"
                     (toggle)="setSection(section.id, $event)"
                   >
                     <dl>
@@ -185,7 +185,7 @@
                 @if (annotations().length || annotationsFailed()) {
                   <adb-accordion-item
                     [attr.heading]="'observationDetails.sections.annotations' | translate"
-                    [open]="sectionsOpen()['annotations']"
+                    [open]="openSections().has('annotations')"
                     (toggle)="setSection('annotations', $event)"
                   >
                     <div class="annotations">
