@@ -6,7 +6,8 @@ public class FacetCountOptions
 
     /// <summary>
     /// Hvor mange fasett-aggregeringer ÉN forespørsel får kjøre samtidig, hver på sin
-    /// egen databasetilkobling. <see cref="MaxTotalConcurrency"/> gjelder på tvers.
+    /// egen databasetilkobling. Områdetallene kommer i tillegg og telles samtidig.
+    /// <see cref="MaxTotalConcurrency"/> gjelder på tvers.
     ///
     /// Gjelder bare fall-through-stien. Bufferoppslagene er 4-7 ms og kjøres
     /// sekvensielt på forespørselens egen context.

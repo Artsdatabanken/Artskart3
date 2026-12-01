@@ -56,6 +56,23 @@ public class FacetCountServiceTests
             .ReturnsAsync((int?)null);
     }
 
+    private sealed record Sent(
+        ResolvedFacetFilter Filter, IReadOnlyList<FacetDimension> Facets, IReadOnlyList<FilterMask.Selection> Totals);
+
+    /// <summary>Kjøreren svarer med de oppgitte tallene. Kallene havner i lista.</summary>
+    private List<Sent> RunnerAnswers(Dictionary<int, int>[] dimensions, params int[] totals)
+    {
+        var sent = new List<Sent>();
+        _runner.Setup(r => r.AggregateAsync(
+                It.IsAny<ResolvedFacetFilter>(), It.IsAny<IReadOnlyList<FacetDimension>>(),
+                It.IsAny<IReadOnlyList<FilterMask.Selection>>(), It.IsAny<FilterMask.Selection>(),
+                It.IsAny<CancellationToken>()))
+            .Callback<ResolvedFacetFilter, IReadOnlyList<FacetDimension>, IReadOnlyList<FilterMask.Selection>,
+                FilterMask.Selection, CancellationToken>((filter, facets, masks, _, _) => sent.Add(new(filter, facets, masks)))
+            .ReturnsAsync(new FacetAggregationResult(dimensions, totals));
+        return sent;
+    }
+
     // -----------------------------------------------------------------------
     // Kildevalget
     // -----------------------------------------------------------------------
@@ -85,10 +102,7 @@ public class FacetCountServiceTests
     {
         CacheMisses();
 
-        _runner.Setup(r => r.AggregateDimensionsAsync(
-                It.IsAny<ResolvedFacetFilter>(), It.IsAny<IReadOnlyList<FacetDimension>>(),
-                It.IsAny<FilterMask.Selection>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync([new Dictionary<int, int> { [5] = 7 }]);
+        RunnerAnswers([new Dictionary<int, int> { [5] = 7 }]);
 
         var svar = await Sut().GetFacetCountsAsync(Filter(), ["category"], [], cancellationToken: CancellationToken.None);
 
@@ -119,29 +133,25 @@ public class FacetCountServiceTests
     // -----------------------------------------------------------------------
 
     /// <summary>
-    /// Alle bommene skal sendes i ÉN runde, ikke én av gangen. Det er hele grunnen til
-    /// at kjøreren finnes: sekvensielt ble kallet 9,4 s med seks åpne grupper.
+    /// Alle bommene skal sendes i ÉN runde, både gruppene og bool-tallene. Ellers kan ikke
+    /// kjøreren slå dem sammen.
     /// </summary>
     [Fact]
     public async Task Alle_bommene_sendes_i_en_runde()
     {
         CacheMisses();
 
-        IReadOnlyList<FacetDimension>? sendte = null;
-        _runner.Setup(r => r.AggregateDimensionsAsync(
-                It.IsAny<ResolvedFacetFilter>(), It.IsAny<IReadOnlyList<FacetDimension>>(),
-                It.IsAny<FilterMask.Selection>(), It.IsAny<CancellationToken>()))
-            .Callback<ResolvedFacetFilter, IReadOnlyList<FacetDimension>, FilterMask.Selection, CancellationToken>(
-                (_, f, _, _) => sendte = f)
-            .ReturnsAsync([new Dictionary<int, int> { [1] = 1 }, new Dictionary<int, int> { [2] = 2 }]);
+        var sent = RunnerAnswers([new Dictionary<int, int> { [1] = 1 }, new Dictionary<int, int> { [2] = 2 }], 3, 4);
 
-        await Sut().GetFacetCountsAsync(Filter(), ["taxonGroup", "category"], [], cancellationToken: CancellationToken.None);
+        var svar = await Sut().GetFacetCountsAsync(
+            Filter(), ["taxonGroup", "category"], ["withImages"], cancellationToken: CancellationToken.None);
 
-        _runner.Verify(r => r.AggregateDimensionsAsync(
-            It.IsAny<ResolvedFacetFilter>(), It.IsAny<IReadOnlyList<FacetDimension>>(),
-            It.IsAny<FilterMask.Selection>(), It.IsAny<CancellationToken>()), Times.Once);
-
-        sendte!.Select(f => f.Key).Should().Equal("taxonGroup", "category");
+        sent.Should().ContainSingle();
+        sent[0].Facets.Select(f => f.Key).Should().Equal("taxonGroup", "category");
+        sent[0].Totals.Should().HaveCount(2);
+        svar.Dimensions[1].Buckets.Should().ContainSingle(b => b.Id == 2 && b.Count == 2);
+        svar.BoolFilters[0].WhenTrue.Should().Be(3);
+        svar.BoolFilters[0].WhenFalse.Should().Be(4);
     }
 
     /// <summary>
@@ -162,10 +172,7 @@ public class FacetCountServiceTests
                 It.IsAny<CancellationToken>()))
             .ReturnsAsync((Dictionary<int, int>?)null);
 
-        _runner.Setup(r => r.AggregateDimensionsAsync(
-                It.IsAny<ResolvedFacetFilter>(), It.IsAny<IReadOnlyList<FacetDimension>>(),
-                It.IsAny<FilterMask.Selection>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync([new Dictionary<int, int> { [9] = 7 }]);
+        RunnerAnswers([new Dictionary<int, int> { [9] = 7 }]);
 
         var svar = await Sut().GetFacetCountsAsync(
             Filter(), ["taxonGroup", "category"], [], cancellationToken: CancellationToken.None);
@@ -178,7 +185,7 @@ public class FacetCountServiceTests
 
     /// <summary>
     /// Lokasjonsoppslagene deler forespørselens DbContext. De skal gjøres ÉN gang, og
-    /// begge rundene med aggregeringer skal få det samme svaret.
+    /// aggregeringene skal få svaret.
     /// </summary>
     [Fact]
     public async Task Lokasjonsoppslagene_gjoeres_en_gang_og_deles()
@@ -190,15 +197,7 @@ public class FacetCountServiceTests
                 It.IsAny<IObservationFilter>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(resolved);
 
-        _runner.Setup(r => r.AggregateDimensionsAsync(
-                It.IsAny<ResolvedFacetFilter>(), It.IsAny<IReadOnlyList<FacetDimension>>(),
-                It.IsAny<FilterMask.Selection>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync([new Dictionary<int, int>(), new Dictionary<int, int>()]);
-
-        _runner.Setup(r => r.AggregateTotalsAsync(
-                It.IsAny<ResolvedFacetFilter>(), It.IsAny<IReadOnlyList<FilterMask.Selection>>(),
-                It.IsAny<CancellationToken>()))
-            .ReturnsAsync([1, 2]);
+        var sent = RunnerAnswers([[], []], 1, 2);
 
         await Sut().GetFacetCountsAsync(
             Filter(), ["taxonGroup", "category"], ["withImages"], cancellationToken: CancellationToken.None);
@@ -206,12 +205,62 @@ public class FacetCountServiceTests
         _repository.Verify(r => r.ResolveFacetFilterAsync(
             It.IsAny<IObservationFilter>(), It.IsAny<CancellationToken>()), Times.Once);
 
-        _runner.Verify(r => r.AggregateDimensionsAsync(
-            resolved, It.IsAny<IReadOnlyList<FacetDimension>>(),
-            It.IsAny<FilterMask.Selection>(), It.IsAny<CancellationToken>()), Times.Once);
-        _runner.Verify(r => r.AggregateTotalsAsync(
-            resolved, It.IsAny<IReadOnlyList<FilterMask.Selection>>(),
-            It.IsAny<CancellationToken>()), Times.Once);
+        sent.Should().ContainSingle().Which.Filter.Should().BeSameAs(resolved);
+    }
+
+    /// <summary>
+    /// Områdetallene skal ikke vente på aggregeringene. De bruker forespørselens DbContext,
+    /// så de kan først starte når lokasjonsoppslagene er ferdige.
+    /// </summary>
+    [Fact]
+    public async Task Omraadetallene_telles_samtidig_med_aggregeringene()
+    {
+        CacheMisses();
+        var resolving = new TaskCompletionSource<ResolvedFacetFilter>();
+        var aggregating = new TaskCompletionSource<FacetAggregationResult>();
+        _repository.Setup(r => r.ResolveFacetFilterAsync(It.IsAny<IObservationFilter>(), It.IsAny<CancellationToken>()))
+            .Returns(resolving.Task);
+        _repository.Setup(r => r.GetAreaFacetCountsAsync(It.IsAny<IObservationFilter>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new Dictionary<string, int> { ["50"] = 3 });
+        _runner.Setup(r => r.AggregateAsync(
+                It.IsAny<ResolvedFacetFilter>(), It.IsAny<IReadOnlyList<FacetDimension>>(),
+                It.IsAny<IReadOnlyList<FilterMask.Selection>>(), It.IsAny<FilterMask.Selection>(),
+                It.IsAny<CancellationToken>()))
+            .Returns(aggregating.Task);
+
+        var counting = Sut().GetFacetCountsAsync(Filter(), ["category"], [], includeAreas: true);
+        _repository.Verify(r => r.GetAreaFacetCountsAsync(
+            It.IsAny<IObservationFilter>(), It.IsAny<CancellationToken>()), Times.Never);
+
+        resolving.SetResult(new ResolvedFacetFilter(Filter()));
+        _repository.Verify(r => r.GetAreaFacetCountsAsync(
+            It.IsAny<IObservationFilter>(), It.IsAny<CancellationToken>()), Times.Once);
+        counting.IsCompleted.Should().BeFalse();
+
+        aggregating.SetResult(new FacetAggregationResult([new Dictionary<int, int> { [5] = 7 }], []));
+        var svar = await counting;
+        svar.Areas.Should().ContainSingle(a => a.Fid == "50" && a.Count == 3);
+        svar.Dimensions[0].Buckets.Should().ContainSingle(b => b.Id == 5 && b.Count == 7);
+    }
+
+    [Fact]
+    public async Task Feiler_aggregeringen_ventes_det_likevel_paa_omraadetallene()
+    {
+        CacheMisses();
+        var areas = new TaskCompletionSource<Dictionary<string, int>>();
+        _repository.Setup(r => r.GetAreaFacetCountsAsync(It.IsAny<IObservationFilter>(), It.IsAny<CancellationToken>()))
+            .Returns(areas.Task);
+        _runner.Setup(r => r.AggregateAsync(
+                It.IsAny<ResolvedFacetFilter>(), It.IsAny<IReadOnlyList<FacetDimension>>(),
+                It.IsAny<IReadOnlyList<FilterMask.Selection>>(), It.IsAny<FilterMask.Selection>(),
+                It.IsAny<CancellationToken>()))
+            .ThrowsAsync(new TimeoutException());
+
+        var counting = Sut().GetFacetCountsAsync(Filter(), ["category"], [], includeAreas: true);
+        counting.IsCompleted.Should().BeFalse();
+
+        areas.SetResult([]);
+        await counting.Invoking(c => c).Should().ThrowAsync<TimeoutException>();
     }
 
     [Fact]
@@ -305,13 +354,7 @@ public class FacetCountServiceTests
     {
         CacheMisses();
 
-        IReadOnlyList<FilterMask.Selection>? sendteMasker = null;
-        _runner.Setup(r => r.AggregateTotalsAsync(
-                It.IsAny<ResolvedFacetFilter>(), It.IsAny<IReadOnlyList<FilterMask.Selection>>(),
-                It.IsAny<CancellationToken>()))
-            .Callback<ResolvedFacetFilter, IReadOnlyList<FilterMask.Selection>, CancellationToken>(
-                (_, m, _) => sendteMasker = m)
-            .ReturnsAsync([11, 22]);
+        var sent = RunnerAnswers([], 11, 22);
 
         // Brukeren har valgt «med bilde».
         var filter = new ObservationSearchFilterDto { WithImages = true };
@@ -322,8 +365,9 @@ public class FacetCountServiceTests
         // observasjoner, så den biten har en påkrevd verdi selv uten at testen setter den.
         const byte medSkjult = FilterMask.HasMediaFiles | FilterMask.HiddenByAnnotation;
 
+        var sendteMasker = sent.Single().Totals;
         sendteMasker.Should().HaveCount(2);
-        sendteMasker![0].Care.Should().Be(medSkjult);
+        sendteMasker[0].Care.Should().Be(medSkjult);
         sendteMasker[0].Want.Should().Be(FilterMask.HasMediaFiles);   // alternativet «med bilde»
         sendteMasker[1].Care.Should().Be(medSkjult);
         sendteMasker[1].Want.Should().Be(0);                          // alternativet «uten bilde»
@@ -342,18 +386,12 @@ public class FacetCountServiceTests
     {
         CacheMisses();
 
-        IReadOnlyList<FilterMask.Selection>? sendteMasker = null;
-        _runner.Setup(r => r.AggregateTotalsAsync(
-                It.IsAny<ResolvedFacetFilter>(), It.IsAny<IReadOnlyList<FilterMask.Selection>>(),
-                It.IsAny<CancellationToken>()))
-            .Callback<ResolvedFacetFilter, IReadOnlyList<FilterMask.Selection>, CancellationToken>(
-                (_, m, _) => sendteMasker = m)
-            .ReturnsAsync([11]);
+        var sent = RunnerAnswers([], 11);
 
         var filter = new ObservationSearchFilterDto { HiddenObservations = HiddenObservationFilter.Only };
         var svar = await Sut().GetFacetCountsAsync(filter, [], ["changedByAnnotation"]);
 
-        sendteMasker.Should().ContainSingle().Which.Should().Be(
+        sent.Single().Totals.Should().ContainSingle().Which.Should().Be(
             FilterMask.Select(new ObservationSearchFilterDto { ChangedByAnnotation = true }));
         svar.BoolFilters[0].WhenTrue.Should().Be(11);
         svar.BoolFilters[0].WhenFalse.Should().BeNull();
@@ -377,10 +415,7 @@ public class FacetCountServiceTests
                 It.IsAny<FacetMaskOption>(), false, It.IsAny<IObservationFilter>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync((int?)null);
 
-        _runner.Setup(r => r.AggregateTotalsAsync(
-                It.IsAny<ResolvedFacetFilter>(), It.IsAny<IReadOnlyList<FilterMask.Selection>>(),
-                It.IsAny<CancellationToken>()))
-            .ReturnsAsync([70]);
+        RunnerAnswers([], 70);
 
         var svar = await Sut().GetFacetCountsAsync(Filter(), [], ["withImages"], cancellationToken: CancellationToken.None);
 

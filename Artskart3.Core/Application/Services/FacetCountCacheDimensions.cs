@@ -202,6 +202,23 @@ public static class FacetCountCacheDimensions
         MaskFacets.SingleOrDefault(f => f.Key == key);
 
     /// <summary>
+    /// Om brukeren har valgt noe i fasettens egen gruppe. Følger de samme betingelsene som
+    /// <c>SearchRepository.ApplyAttributeFiltersToEntityIndex</c>.
+    /// </summary>
+    public static bool HasOwnSelection(FacetDimension facet, IObservationFilter filter) =>
+        facet.DimensionId switch
+        {
+            FacetDimensionIds.TaxonGroup => filter.TaxonGroupIds?.Length > 0,
+            FacetDimensionIds.Category => filter.CategoryIds?.Length > 0,
+            FacetDimensionIds.Behavior => filter.BehaviorIds?.Length > 0,
+            FacetDimensionIds.BasisOfRecord => filter.BasisOfRecordIds?.Length > 0,
+            FacetDimensionIds.Institution => filter.OrganizationIds?.Length > 0,
+            FacetDimensionIds.RegistrationStatus => filter.RegistrationStatusId.HasValue,
+            _ => throw new NotSupportedException(
+                $"Fasetten «{facet.Key}» peker på dimensjon {facet.DimensionId}, som mangler i HasOwnSelection."),
+        };
+
+    /// <summary>
     /// Formen på oppslaget for én dimensjonsfasett: grupper på fasettens bøtte, begrenset
     /// av de andre aktive dimensjonene.
     /// </summary>

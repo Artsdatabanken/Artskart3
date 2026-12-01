@@ -14,19 +14,15 @@ namespace Artskart3.Core.Application.Services.Implementations;
 ///
 /// TO FASER, OG DET ER POENGET
 /// Bufferoppslagene er 4-7 ms og kjøres sekvensielt på forespørselens egen context.
-/// Aggregeringene er en helt annen størrelsesorden — målt 2,4-2,6 s hver med et bredt
-/// filter — så de samles opp og kjøres SAMTIDIG av
+/// Aggregeringene er en helt annen størrelsesorden, så de samles opp og kjøres av
 /// <see cref="IFacetAggregationRunner"/>, hver på sin egen tilkobling og med et tak på
-/// hvor mange som går om gangen.
+/// hvor mange som går om gangen. Områdetallene telles samtidig.
 ///
-/// Sekvensielt ble kallet 9,4 s med alle seks gruppene åpne og filteret taksongruppe 8
-/// + kategori 9. Planen antok at to eller flere aktive filtre innebar selektivitet;
-/// det gjør de ikke når begge er brede.
-///
-/// ÉN SPØRRING PER FASETT, IKKE ÉN SAMLET
-/// Målt: seks fasetter i én GROUPING SETS-setning tok 7631 ms, mot 841 ms for de samme
-/// seks som enkeltspørringer — <c>COUNT(DISTINCT)</c> faller ut av batch mode i den
-/// samlede formen.
+/// TELLINGER MED SAMME FILTER DELER ÉN SPØRRING
+/// Med alle gruppene åpne leste opptil elleve spørringer de samme radene. De som bruker
+/// samme filter, slås sammen, se <see cref="FacetAggregationPlan"/>. Det er ikke GROUPING
+/// SETS, som er målt og forkastet: seks fasetter tok da 7631 ms, mot 841 ms hver for seg,
+/// fordi <c>COUNT(DISTINCT)</c> faller ut av batch mode.
 ///
 /// ÉN FORESPØRSEL, UANSETT HVOR MANGE GRUPPER
 /// Klienten får alt i ett HTTP-kall. Alternativet — ett kall per accordion — ville gitt
@@ -135,67 +131,61 @@ public class FacetCountService : IFacetCountService
                     index, false, FacetCountCacheDimensions.SelectMask(facet, false, filter)));
         }
 
-        // --- Fase 2: aggregeringene, samtidig ---------------------------------
-        if (ventendeDimensjoner.Count > 0 || ventendeBool.Count > 0)
-        {
-            // Lokasjonene slås opp ÉN gang, før aggregeringene starter. Oppslagene deler
-            // forespørselens DbContext og kan ikke gjøres inne i de parallelle jobbene.
-            var resolved = await _repository.ResolveFacetFilterAsync(filter, cancellationToken);
+        // --- Fase 2: aggregeringene og områdetallene, samtidig -----------------
+        var hasPending = ventendeDimensjoner.Count > 0 || ventendeBool.Count > 0;
 
-            if (ventendeDimensjoner.Count > 0)
-            {
-                var resultater = await _aggregationRunner.AggregateDimensionsAsync(
-                    resolved,
-                    ventendeDimensjoner.Select(v => v.Facet).ToList(),
-                    mask,
-                    cancellationToken);
+        // Lokasjonene slås opp ÉN gang, før tellingene starter. Oppslagene deler
+        // forespørselens DbContext og kan ikke gjøres mens områdetallene bruker den.
+        var resolved = hasPending ? await _repository.ResolveFacetFilterAsync(filter, cancellationToken) : null;
 
-                for (var i = 0; i < ventendeDimensjoner.Count; i++)
-                {
-                    var ventende = ventendeDimensjoner[i];
-                    dimensions[ventende.Index] = ToDto(ventende.Facet.Key, resultater[i], FromAggregation);
-                }
-            }
-
-            if (ventendeBool.Count > 0)
-            {
-                var totaler = await _aggregationRunner.AggregateTotalsAsync(
-                    resolved,
-                    ventendeBool.Select(v => v.Mask).ToList(),
-                    cancellationToken);
-
-                for (var i = 0; i < ventendeBool.Count; i++)
-                {
-                    var ventende = ventendeBool[i];
-                    var gjeldende = boolFilters[ventende.Index];
-
-                    boolFilters[ventende.Index] = ventende.Value
-                        ? new FacetBoolCountsDto { Key = gjeldende.Key, WhenTrue = totaler[i], WhenFalse = gjeldende.WhenFalse }
-                        : new FacetBoolCountsDto { Key = gjeldende.Key, WhenTrue = gjeldende.WhenTrue, WhenFalse = totaler[i] };
-                }
-            }
-        }
-
-        // --- Områdelistene ----------------------------------------------------
-        //
         // Egen vei, ikke en dimensjonsfasett. Geografi er flerverdi i bufferen — én
         // bøtte er HELE settet av områder en observasjon tilhører — så et tall per
         // område kan ikke leses rett ut av en bøtteliste. Repositoriet gjenbruker i
         // stedet tellestien til GetAreaCounts, som alt kan fordele på områder.
-        var areas = new List<FacetAreaCountDto>();
+        //
+        // Repositoriet velger selv mellom buffer og telling, så også raske svar fra
+        // bufferen går gjennom taket. Det er alene om forespørselens DbContext her:
+        // aggregeringene har hver sin.
+        var areaCounting = includeAreas
+            ? _limiter.RunAsync(token => _repository.GetAreaFacetCountsAsync(filter, token), cancellationToken)
+            : Task.FromResult(new Dictionary<string, int>());
 
-        if (includeAreas)
+        var aggregating = hasPending
+            ? _aggregationRunner.AggregateAsync(
+                resolved!,
+                ventendeDimensjoner.Select(v => v.Facet).ToList(),
+                ventendeBool.Select(v => v.Mask).ToList(),
+                mask,
+                cancellationToken)
+            : Task.FromResult(new FacetAggregationResult([], []));
+
+        // Venter på begge, også når den ene feiler. Ellers kunne DbContext-en blitt ryddet
+        // mens områdetallene fortsatt brukte den.
+        await Task.WhenAll(areaCounting, aggregating);
+
+        var aggregated = await aggregating;
+
+        for (var i = 0; i < ventendeDimensjoner.Count; i++)
         {
-            // Repositoriet velger selv mellom buffer og telling, så også raske svar fra
-            // bufferen går gjennom taket.
-            var counts = await _limiter.RunAsync(
-                token => _repository.GetAreaFacetCountsAsync(filter, token), cancellationToken);
-
-            areas = counts
-                .OrderBy(c => c.Key, StringComparer.Ordinal)
-                .Select(c => new FacetAreaCountDto { Fid = c.Key, Count = c.Value })
-                .ToList();
+            var ventende = ventendeDimensjoner[i];
+            dimensions[ventende.Index] = ToDto(ventende.Facet.Key, aggregated.Dimensions[i], FromAggregation);
         }
+
+        for (var i = 0; i < ventendeBool.Count; i++)
+        {
+            var ventende = ventendeBool[i];
+            var gjeldende = boolFilters[ventende.Index];
+            var total = aggregated.Totals[i];
+
+            boolFilters[ventende.Index] = ventende.Value
+                ? new FacetBoolCountsDto { Key = gjeldende.Key, WhenTrue = total, WhenFalse = gjeldende.WhenFalse }
+                : new FacetBoolCountsDto { Key = gjeldende.Key, WhenTrue = gjeldende.WhenTrue, WhenFalse = total };
+        }
+
+        var areas = (await areaCounting)
+            .OrderBy(c => c.Key, StringComparer.Ordinal)
+            .Select(c => new FacetAreaCountDto { Fid = c.Key, Count = c.Value })
+            .ToList();
 
         return new FacetCountsResponseDto
         {

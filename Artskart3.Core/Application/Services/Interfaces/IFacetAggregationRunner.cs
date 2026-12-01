@@ -7,9 +7,8 @@ namespace Artskart3.Core.Application.Services.Interfaces;
 ///
 /// HVORFOR DEN FINNES
 /// Aggregeringene er fall-through-stien når bufferen ikke dekker filteret, og
-/// sekvensielt blir de summen av seg selv. Målt på produksjonslik data med filteret
-/// taksongruppe 8 + kategori 9 — begge brede — er hver aggregering 2,4-2,6 s, og med
-/// alle seks gruppene åpne i filterpanelet ble kallet 9,4 s.
+/// sekvensielt blir de summen av seg selv. De som bruker samme filter, slås sammen til én
+/// spørring, se <see cref="FacetAggregationPlan"/>.
 ///
 /// En DbContext tåler bare én operasjon om gangen, så de kan ikke parallelliseres på
 /// den som følger forespørselen. Her får hver jobb sin egen, laget fra de samme
@@ -25,21 +24,17 @@ namespace Artskart3.Core.Application.Services.Interfaces;
 public interface IFacetAggregationRunner
 {
     /// <summary>
-    /// Aggregerer fasett-tallene for flere dimensjoner. Svaret kommer i samme
-    /// rekkefølge som <paramref name="facets"/>.
+    /// Aggregerer tallene for dimensjonene i <paramref name="facets"/> og én total for
+    /// hvert maskeutvalg i <paramref name="totals"/>. Svarene kommer i samme rekkefølge.
     /// </summary>
-    Task<IReadOnlyList<Dictionary<int, int>>> AggregateDimensionsAsync(
+    Task<FacetAggregationResult> AggregateAsync(
         ResolvedFacetFilter filter,
         IReadOnlyList<FacetDimension> facets,
+        IReadOnlyList<FilterMask.Selection> totals,
         FilterMask.Selection mask,
         CancellationToken cancellationToken = default);
-
-    /// <summary>
-    /// Aggregerer totalen for flere maskeutvalg — ett per bool-alternativ. Svaret
-    /// kommer i samme rekkefølge som <paramref name="masks"/>.
-    /// </summary>
-    Task<IReadOnlyList<int>> AggregateTotalsAsync(
-        ResolvedFacetFilter filter,
-        IReadOnlyList<FilterMask.Selection> masks,
-        CancellationToken cancellationToken = default);
 }
+
+/// <summary>Svaret fra <see cref="IFacetAggregationRunner.AggregateAsync"/>.</summary>
+public sealed record FacetAggregationResult(
+    IReadOnlyList<Dictionary<int, int>> Dimensions, IReadOnlyList<int> Totals);

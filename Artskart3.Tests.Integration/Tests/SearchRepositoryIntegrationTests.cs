@@ -1,3 +1,5 @@
+using Artskart3.Infrastructure.Persistence.Services;
+using Artskart3.Core.Application.Services.Implementations;
 using System.Data.Common;
 using Artskart3.Core.Application.Configuration;
 using Artskart3.Core.Application.DTOs;
@@ -2242,6 +2244,117 @@ public class SearchRepositoryIntegrationTests : IAsyncLifetime
         await repository.AggregateFacetTotalAsync(resolved, mask);
 
         recorder.Commands.Should().HaveCount(2).And.OnlyContain(sql => sql.Contains("OPTION (RECOMPILE)"));
+    }
+
+    /// <summary>
+    /// Den samlede tellingen skal gi nøyaktig de samme tallene som én spørring per tall,
+    /// med den ekte kjøreren og hintene på.
+    /// </summary>
+    [Fact]
+    public async Task FacetAggregationRunner_GivesTheSameCountsAsSeparateQueries()
+    {
+        const int firstMunicipality = 961994;
+        const int secondMunicipality = 961995;
+        await RemoveIndexRowsAsync(firstMunicipality, secondMunicipality);
+
+        // Lokasjon 1 har to områderader, så funnene der må ikke telles to ganger.
+        await SeedMunicipalityRowsAsync(firstMunicipality, _locationOne);
+        await SeedMunicipalityRowsAsync(secondMunicipality, _locationOne);
+        await SeedMunicipalityRowsAsync(secondMunicipality, _locationTwo);
+
+        try
+        {
+            // Hver observasjon får sine egne verdier, men de samme i alle radene sine. Filteret
+            // under velger bare disse radene: de andre deles med resten av testene.
+            int[] municipalities = [firstMunicipality, secondMunicipality];
+            string[] municipalityIds = [firstMunicipality.ToString(), secondMunicipality.ToString()];
+            var rows = _context.Set<ObservationEntityIndex>().Where(x =>
+                x.EntityTypeId == (int)ObservationIndexEntityType.Municipality && municipalities.Contains(x.EntityId));
+            await rows.ExecuteUpdateAsync(s => s
+                .SetProperty(x => x.CategoryId, x => x.ObservationId % 5 == 0 ? null : (int?)(x.ObservationId % 2 + 1))
+                .SetProperty(x => x.BehaviorId, x => x.ObservationId % 3 == 0 ? null : (byte?)(x.ObservationId % 2 + 1))
+                .SetProperty(x => x.InstitutionOrgId, x => x.ObservationId % 4 == 0 ? null : (int?)(x.ObservationId % 2 + 1))
+                .SetProperty(x => x.HasMediaFiles, x => x.ObservationId % 2 == 0)
+                .SetProperty(x => x.Sensitive, x => x.ObservationId % 3 == 0)
+                .SetProperty(x => x.ChangedByAnnotation, x => x.ObservationId % 4 == 1));
+
+            var observations = await rows.Select(x => x.ObservationId).Distinct().CountAsync();
+            var variants = await rows
+                .Select(x => new
+                {
+                    x.ObservationId, x.TaxonGroupId, x.CategoryId, x.BehaviorId, x.BasisOfRecordId, x.InstitutionOrgId,
+                    x.RegistrationStatusId, x.HasMediaFiles, x.Sensitive, x.ChangedByAnnotation,
+                    x.UncertainIdentification, x.Introduced, x.HiddenByAnnotation,
+                })
+                .Distinct()
+                .CountAsync();
+            (await rows.CountAsync()).Should().BeGreaterThan(observations, "noen funn må ha flere rader");
+            variants.Should().Be(observations, "den samlede tellingen forutsetter like verdier i alle radene til et funn");
+
+            var recorder = new CommandRecorder();
+            var options = new DbContextOptionsBuilder<ArtskartDbContext>()
+                .UseSqlServer(_db.ConnectionString, x => x.UseNetTopologySuite())
+                .ConfigureWarnings(w => w.Ignore(RelationalEventId.PendingModelChangesWarning))
+                .AddInterceptors(new QueryHintInterceptor(), recorder)
+                .Options;
+            var facetOptions = Options.Create(new FacetCountOptions());
+            var runner = new FacetAggregationRunner(
+                options, NullLogger<SearchRepository>.Instance, Options.Create(new PaginationOptions()),
+                new StubAreaHierarchyService(), new StubTaxonHierarchyService(), new StubCadastralUnitService(),
+                new StubCustomAreaService([]), new FacetQueryLimiter(facetOptions), facetOptions);
+
+            // Antall spørringer: den samlede, pluss én for hver telling med et annet filter.
+            (ObservationSearchFilterDto Filter, int Queries)[] cases =
+            [
+                (new() { MunicipalityIds = municipalityIds }, 1),
+                (new() { MunicipalityIds = municipalityIds, TaxonGroupIds = [TestObservationTaxonGroupOneId] }, 2),
+                (new() { MunicipalityIds = municipalityIds, BehaviorIds = [1], WithImages = true }, 3),
+                (new() { MunicipalityIds = municipalityIds, HiddenObservations = HiddenObservationFilter.Include }, 2),
+            ];
+
+            foreach (var (filter, queries) in cases)
+            {
+                var mask = FilterMask.Select(filter);
+                var resolved = await _repository.ResolveFacetFilterAsync(filter);
+                var totals = FacetCountCacheDimensions.MaskFacets
+                    .SelectMany(f => f.CountsFalse ? new[] { (f, true), (f, false) } : [(f, true)])
+                    .Select(x => FacetCountCacheDimensions.SelectMask(x.f, x.Item2, filter))
+                    .ToList();
+                recorder.Commands.Clear();
+
+                var actual = await runner.AggregateAsync(resolved, FacetCountCacheDimensions.All, totals, mask);
+
+                recorder.Commands.Should().HaveCount(queries);
+                recorder.Commands.Should().ContainSingle(sql => sql.Contains("OPTION (RECOMPILE, MAX_GRANT_PERCENT = 50)"));
+
+                for (var n = 0; n < FacetCountCacheDimensions.All.Count; n++)
+                {
+                    var facet = FacetCountCacheDimensions.All[n];
+                    actual.Dimensions[n].Should().BeEquivalentTo(
+                        await _repository.AggregateFacetCountsAsync(resolved, facet, mask), facet.Key);
+                }
+
+                for (var n = 0; n < totals.Count; n++)
+                    actual.Totals[n].Should().Be(await _repository.AggregateFacetTotalAsync(resolved, totals[n]));
+
+                actual.Dimensions[0].Should().NotBeEmpty();
+            }
+
+            // Bare feltene som trengs, skal være med i spørringen.
+            var simple = new ObservationSearchFilterDto { MunicipalityIds = municipalityIds };
+            recorder.Commands.Clear();
+            await runner.AggregateAsync(
+                await _repository.ResolveFacetFilterAsync(simple),
+                [FacetCountCacheDimensions.FindDimension("behavior")!, FacetCountCacheDimensions.FindDimension("institution")!],
+                [], FilterMask.Select(simple));
+            recorder.Commands.Should().ContainSingle()
+                .Which.Should().Contain("BehaviorId").And.Contain("InstitutionOrgId")
+                .And.NotContain("CategoryId").And.NotContain("HasMediaFiles");
+        }
+        finally
+        {
+            await RemoveIndexRowsAsync(firstMunicipality, secondMunicipality);
+        }
     }
 
     private SearchRepository CreateRepositoryWithSplit(

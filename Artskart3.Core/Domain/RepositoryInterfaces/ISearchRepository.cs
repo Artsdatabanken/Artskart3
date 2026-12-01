@@ -38,6 +38,20 @@ public interface ISearchRepository
         CancellationToken cancellationToken = default);
 
     /// <summary>
+    /// Flere fasett-tellinger i én spørring: antall per kombinasjon av dimensjonene og
+    /// bool-feltene. Hele filteret gjelder, så ingen av dimensjonene kan ha et eget valg.
+    /// Se <see cref="FacetAggregationPlan"/>.
+    /// </summary>
+    /// <param name="filter">Filteret fra <see cref="ResolveFacetFilterAsync"/>.</param>
+    /// <param name="facets">Dimensjonene, i rekkefølgen verdiene skal ha i svaret.</param>
+    /// <param name="bits">Bool-feltene det grupperes på, se <see cref="FilterMask"/>.</param>
+    /// <param name="mask">Bool-filtrene som skal gjelde.</param>
+    /// <param name="cancellationToken">Avbrytelse.</param>
+    Task<IReadOnlyList<FacetCombination>> AggregateFacetCombinationsAsync(
+        ResolvedFacetFilter filter, IReadOnlyList<FacetDimension> facets, byte bits, FilterMask.Selection mask,
+        CancellationToken cancellationToken = default);
+
+    /// <summary>
     /// Deler opp det egendefinerte området og slår opp lokasjonene i filteret. Gjøres én
     /// gang, før aggregeringene som deler svaret.
     /// </summary>

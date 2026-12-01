@@ -16,6 +16,7 @@ using Microsoft.Data.SqlClient;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
+using System.Linq.Expressions;
 using System.Runtime.CompilerServices;
 using AreaType = Artskart3.Core.Domain.Enums.AreaType;
 
@@ -2957,6 +2958,111 @@ public class SearchRepository : ISearchRepository
             .Select(idx => idx.ObservationId)
             .Distinct()
             .CountAsync(cancellationToken);
+    }
+
+    /// <inheritdoc />
+    public async Task<IReadOnlyList<FacetCombination>> AggregateFacetCombinationsAsync(
+        ResolvedFacetFilter filter, IReadOnlyList<FacetDimension> facets, byte bits, FilterMask.Selection mask,
+        CancellationToken cancellationToken = default)
+    {
+        var columns = facets.Select(FacetColumn)
+            .Concat(FacetBitColumns.Where(c => (bits & c.Bit) != 0).Select(c => c.Column));
+
+        // RECOMPILE gir en plan for akkurat dette filteret. Kompileringen er billig mot
+        // tellingen, og en gjenbrukt plan kunne fått feil minnemengde.
+        var rows = await FacetBaseQuery(filter, excludeDimensionId: null, mask)
+            .TagWith(QueryHintInterceptor.RecompileTag)
+            .TagWith(QueryHintInterceptor.FacetCombinationsTag)
+            .GroupBy(FacetKeySelector(columns))
+            .Select(g => new { g.Key, Count = g.Select(x => x.ObservationId).Distinct().Count() })
+            .ToListAsync(cancellationToken);
+
+        return rows
+            .Select(r => new FacetCombination(
+                facets.Select(f => FacetValue(r.Key, f)).ToArray(), FacetMask(r.Key), r.Count))
+            .ToList();
+    }
+
+    /// <summary>
+    /// Feltene den samlede tellingen kan gruppere på, med samme navn som i
+    /// <see cref="ObservationEntityIndex"/>. Felt som ikke er med i spørringen, er null.
+    /// </summary>
+    private sealed class FacetKey
+    {
+        public int? TaxonGroupId { get; set; }
+        public int? CategoryId { get; set; }
+        public byte? BehaviorId { get; set; }
+        public int? BasisOfRecordId { get; set; }
+        public int? InstitutionOrgId { get; set; }
+        public byte? RegistrationStatusId { get; set; }
+        public bool? ChangedByAnnotation { get; set; }
+        public bool? Sensitive { get; set; }
+        public bool? UncertainIdentification { get; set; }
+        public bool? Introduced { get; set; }
+        public bool? HasMediaFiles { get; set; }
+    }
+
+    private static readonly (byte Bit, string Column)[] FacetBitColumns =
+    [
+        (FilterMask.ChangedByAnnotation, nameof(FacetKey.ChangedByAnnotation)),
+        (FilterMask.Sensitive, nameof(FacetKey.Sensitive)),
+        (FilterMask.UncertainIdentification, nameof(FacetKey.UncertainIdentification)),
+        (FilterMask.Introduced, nameof(FacetKey.Introduced)),
+        (FilterMask.HasMediaFiles, nameof(FacetKey.HasMediaFiles)),
+    ];
+
+    private static string FacetColumn(FacetDimension facet) => facet.DimensionId switch
+    {
+        FacetDimensionIds.TaxonGroup => nameof(FacetKey.TaxonGroupId),
+        FacetDimensionIds.Category => nameof(FacetKey.CategoryId),
+        FacetDimensionIds.Behavior => nameof(FacetKey.BehaviorId),
+        FacetDimensionIds.BasisOfRecord => nameof(FacetKey.BasisOfRecordId),
+        FacetDimensionIds.Institution => nameof(FacetKey.InstitutionOrgId),
+        FacetDimensionIds.RegistrationStatus => nameof(FacetKey.RegistrationStatusId),
+        _ => throw new NotSupportedException(
+            $"Fasetten «{facet.Key}» peker på dimensjon {facet.DimensionId}, som mangler i FacetColumn."),
+    };
+
+    private static int? FacetValue(FacetKey key, FacetDimension facet) => facet.DimensionId switch
+    {
+        FacetDimensionIds.TaxonGroup => key.TaxonGroupId,
+        FacetDimensionIds.Category => key.CategoryId,
+        FacetDimensionIds.Behavior => key.BehaviorId,
+        FacetDimensionIds.BasisOfRecord => key.BasisOfRecordId,
+        FacetDimensionIds.Institution => key.InstitutionOrgId,
+        FacetDimensionIds.RegistrationStatus => key.RegistrationStatusId,
+        _ => throw new NotSupportedException(
+            $"Fasetten «{facet.Key}» peker på dimensjon {facet.DimensionId}, som mangler i FacetValue."),
+    };
+
+    private static byte FacetMask(FacetKey key)
+    {
+        byte mask = 0;
+        if (key.ChangedByAnnotation == true) mask |= FilterMask.ChangedByAnnotation;
+        if (key.Sensitive == true) mask |= FilterMask.Sensitive;
+        if (key.UncertainIdentification == true) mask |= FilterMask.UncertainIdentification;
+        if (key.Introduced == true) mask |= FilterMask.Introduced;
+        if (key.HasMediaFiles == true) mask |= FilterMask.HasMediaFiles;
+        return mask;
+    }
+
+    /// <summary>
+    /// Nøkkelen med bare de oppgitte feltene. Den bygges som uttrykk, så feltene vi ikke
+    /// trenger, hverken leses eller tar plass når duplikatene fjernes.
+    /// </summary>
+    private static Expression<Func<ObservationEntityIndex, FacetKey>> FacetKeySelector(IEnumerable<string> columns)
+    {
+        var row = Expression.Parameter(typeof(ObservationEntityIndex), "idx");
+        var bindings = columns.Select(column =>
+        {
+            var target = typeof(FacetKey).GetProperty(column)!;
+            Expression value = Expression.Property(row, column);
+            if (value.Type != target.PropertyType) value = Expression.Convert(value, target.PropertyType);
+            return Expression.Bind(target, value);
+        });
+
+        return Expression.Lambda<Func<ObservationEntityIndex, FacetKey>>(
+            Expression.MemberInit(Expression.New(typeof(FacetKey)), bindings), row);
     }
 
     /// <summary>

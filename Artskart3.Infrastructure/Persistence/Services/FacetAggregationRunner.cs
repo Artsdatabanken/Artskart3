@@ -66,51 +66,71 @@ public class FacetAggregationRunner : IFacetAggregationRunner
     }
 
     /// <inheritdoc />
-    public Task<IReadOnlyList<Dictionary<int, int>>> AggregateDimensionsAsync(
+    public async Task<FacetAggregationResult> AggregateAsync(
         ResolvedFacetFilter filter,
         IReadOnlyList<FacetDimension> facets,
+        IReadOnlyList<FilterMask.Selection> totals,
         FilterMask.Selection mask,
-        CancellationToken cancellationToken = default) =>
-        RunAsync(
-            facets,
-            (repository, facet, token) =>
-                repository.AggregateFacetCountsAsync(filter, facet, mask, token),
-            cancellationToken);
+        CancellationToken cancellationToken = default)
+    {
+        var plan = FacetAggregationPlan.Create(filter.Filter, facets, totals, mask);
+        var dimensionCounts = new Dictionary<int, int>[facets.Count];
+        var totalCounts = new int[totals.Count];
+        var jobs = new List<Func<SearchRepository, CancellationToken, Task>>();
 
-    /// <inheritdoc />
-    public Task<IReadOnlyList<int>> AggregateTotalsAsync(
-        ResolvedFacetFilter filter,
-        IReadOnlyList<FilterMask.Selection> masks,
-        CancellationToken cancellationToken = default) =>
-        RunAsync(
-            masks,
-            (repository, maskeutvalg, token) =>
-                repository.AggregateFacetTotalAsync(filter, maskeutvalg, token),
-            cancellationToken);
+        // Hver jobb skriver bare til sine egne plasser i svaret. Den samlede er tyngst og
+        // starter først.
+        if (plan.HasShared)
+        {
+            jobs.Add(async (repository, token) =>
+            {
+                var shared = plan.SharedDimensions.Select(i => facets[i]).ToList();
+                var combinations = await repository.AggregateFacetCombinationsAsync(
+                    filter, shared, plan.SharedBits, mask, token);
+
+                for (var position = 0; position < plan.SharedDimensions.Count; position++)
+                    dimensionCounts[plan.SharedDimensions[position]] =
+                        FacetAggregationPlan.SumDimension(position, combinations);
+
+                foreach (var index in plan.SharedTotals)
+                    totalCounts[index] = plan.SumTotal(index, combinations);
+            });
+        }
+
+        foreach (var index in plan.SeparateDimensions)
+        {
+            jobs.Add(async (repository, token) => dimensionCounts[index] =
+                await repository.AggregateFacetCountsAsync(filter, facets[index], mask, token));
+        }
+
+        foreach (var index in plan.SeparateTotals)
+        {
+            jobs.Add(async (repository, token) => totalCounts[index] =
+                await repository.AggregateFacetTotalAsync(filter, totals[index], token));
+        }
+
+        await RunAsync(jobs, cancellationToken);
+
+        return new FacetAggregationResult(dimensionCounts, totalCounts);
+    }
 
     /// <summary>
-    /// Kjører én jobb per element, maks <see cref="FacetCountOptions.MaxConcurrency"/>
-    /// om gangen, og beholder rekkefølgen. Hver jobb må også ha en plass i det felles
-    /// taket, se <see cref="FacetQueryLimiter"/>.
+    /// Kjører jobbene samtidig, hver med sin egen context, innenfor takene for
+    /// forespørselen og hele prosessen.
     /// </summary>
-    private async Task<IReadOnlyList<TResult>> RunAsync<TInput, TResult>(
-        IReadOnlyList<TInput> inputs,
-        Func<SearchRepository, TInput, CancellationToken, Task<TResult>> job,
-        CancellationToken cancellationToken)
+    private async Task RunAsync(
+        IReadOnlyList<Func<SearchRepository, CancellationToken, Task>> jobs, CancellationToken cancellationToken)
     {
-        if (inputs.Count == 0)
-            return [];
-
         var concurrency = Math.Max(1, _options.MaxConcurrency);
 
         using var gate = new SemaphoreSlim(concurrency, concurrency);
 
-        var tasks = inputs.Select(async input =>
+        var tasks = jobs.Select(async job =>
         {
             await gate.WaitAsync(cancellationToken);
             try
             {
-                return await _limiter.RunAsync(async token =>
+                await _limiter.RunAsync(async token =>
                 {
                     // Egen context per jobb, og den lukkes før plassene frigis. Antall åpne
                     // tilkoblinger er derfor aldri høyere enn taket.
@@ -125,7 +145,8 @@ public class FacetAggregationRunner : IFacetAggregationRunner
                         _cadastralUnits,
                         _customAreas);
 
-                    return await job(repository, input, token);
+                    await job(repository, token);
+                    return true;
                 }, cancellationToken);
             }
             finally
@@ -134,6 +155,6 @@ public class FacetAggregationRunner : IFacetAggregationRunner
             }
         });
 
-        return await Task.WhenAll(tasks);
+        await Task.WhenAll(tasks);
     }
 }
