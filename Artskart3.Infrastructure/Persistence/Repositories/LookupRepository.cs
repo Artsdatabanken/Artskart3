@@ -7,6 +7,7 @@ using Artskart3.Core.Domain.RepositoryInterfaces;
 using Artskart3.Infrastructure.Persistence.Extensions;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
+using NetTopologySuite.Simplify;
 
 namespace Artskart3.Infrastructure.Persistence.Repositories;
 
@@ -409,6 +410,35 @@ public class LookupRepository : ILookupRepository
         {
             _logger.LogError(ex, "Feil ved henting av område med id: {Id}", id);
             throw new ApplicationException("Feil ved henting av område", ex);
+        }
+    }
+
+    // De største verneområdene har over 200 000 punkter.
+    private const double RestrictedAreaOutlineToleranceMeters = 1;
+
+    public async Task<RestrictedAreaOutlineDto?> GetRestrictedAreaOutlineAsync(string fid, CancellationToken cancellationToken = default)
+    {
+        try
+        {
+            var geometry = await _context.Set<Area>().AsNoTracking()
+                .Where(a => !a.IsDeleted && a.IsCurrent && a.AreaTypeId == (int)Core.Domain.Enums.AreaType.RestrictedArea && a.Fid == fid)
+                .Select(a => a.WktPolygon)
+                .FirstOrDefaultAsync(cancellationToken);
+
+            if (geometry == null || geometry.IsEmpty) return null;
+
+            var envelope = geometry.EnvelopeInternal;
+            return new RestrictedAreaOutlineDto
+            {
+                Fid = fid,
+                WktPolygon = TopologyPreservingSimplifier.Simplify(geometry, RestrictedAreaOutlineToleranceMeters).AsText(),
+                Extent = new MapExtentDto { MinX = envelope.MinX, MinY = envelope.MinY, MaxX = envelope.MaxX, MaxY = envelope.MaxY },
+            };
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            _logger.LogError(ex, "Feil ved henting av omriss for verneområde");
+            throw new ApplicationException("Feil ved henting av omriss for verneområde", ex);
         }
     }
 

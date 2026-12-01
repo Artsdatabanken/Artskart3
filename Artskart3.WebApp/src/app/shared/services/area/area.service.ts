@@ -3,7 +3,7 @@ import { Injectable, inject, computed } from '@angular/core';
 import { toSignal } from '@angular/core/rxjs-interop';
 import { Observable, catchError, map, of, shareReplay } from 'rxjs';
 import { AreaTypeId } from '@shared/models/area/area-marker.model';
-import { AreaResponseDto, AreaDto, AreaSearchResultDto } from '../../types/api.types';
+import { AreaResponseDto, AreaDto, AreaSearchResultDto, RestrictedAreaOutlineDto } from '../../types/api.types';
 import { FilterStateService } from '../filter-state/filter-state.service';
 
 const MAX_RESTRICTED_AREA_SUGGESTIONS = 50;
@@ -224,6 +224,17 @@ export class AreaService {
 
   getArea(id: number): Observable<AreaSearchResultDto> {
     return this.http.get<AreaSearchResultDto>(`${this.endpoint}/${id}`);
+  }
+
+  private readonly restrictedAreaOutlines = new Map<string, Observable<RestrictedAreaOutlineDto>>();
+
+  getRestrictedAreaOutline(fid: string): Observable<RestrictedAreaOutlineDto> {
+    let request = this.restrictedAreaOutlines.get(fid);
+    if (!request) {
+      request = this.http.get<RestrictedAreaOutlineDto>('/api/Lookup/RestrictedAreaOutline', { params: { fid } }).pipe(shareReplay(1));
+      this.restrictedAreaOutlines.set(fid, request);
+    }
+    return request;
   }
 
   /**
