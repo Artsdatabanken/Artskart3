@@ -1953,6 +1953,41 @@ public class SearchRepositoryIntegrationTests : IAsyncLifetime
         }
     }
 
+    /// <summary>
+    /// Eiendommen er et områdevalg og skal ikke begrense områdetallene, men skal fortsatt
+    /// begrense de andre gruppene.
+    /// </summary>
+    [Fact]
+    public async Task GetAreaFacetCountsAsync_WithCadastralUnit_IgnoresIt()
+    {
+        const string areaFid = "962020";
+        await SeedAreaWithObservationsAtLocationsOneAndTwoAsync(areaFid);
+
+        try
+        {
+            int[] groups = [TestObservationTaxonGroupOneId, TestObservationTaxonGroupTwoId];
+            var atBoth = await _context.Set<Observation>().CountAsync(o =>
+                (o.LocationId == _locationOne.Id || o.LocationId == _locationTwo.Id) && groups.Contains(o.TaxonGroupId));
+            var expectedGroups = await CountByTaxonGroupAsync(o => o.LocationId == _locationTwo.Id);
+            var repository = CreateRepositoryWithCadastralUnit(_locationTwo.Id);
+            var filter = new ObservationSearchFilterDto { TaxonGroupIds = groups, CadastralUnitIds = [CadastralUnitId] };
+
+            var areas = await repository.GetAreaFacetCountsAsync(filter);
+            var taxonGroups = await repository.AggregateFacetCountsAsync(
+                await repository.ResolveFacetFilterAsync(filter),
+                FacetCountCacheDimensions.FindDimension("taxonGroup")!,
+                FilterMask.Select(filter));
+
+            atBoth.Should().BeGreaterThan(expectedGroups.Values.Sum());
+            areas.GetValueOrDefault(areaFid).Should().Be(atBoth);
+            taxonGroups.Should().Equal(expectedGroups);
+        }
+        finally
+        {
+            await RemoveAreaAsync(areaFid);
+        }
+    }
+
     [Theory]
     [InlineData(HiddenObservationFilter.Exclude, 1)]
     [InlineData(HiddenObservationFilter.Only, 2)]

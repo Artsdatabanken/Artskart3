@@ -111,25 +111,28 @@ public class FacetCountService : IFacetCountService
             }
 
             var naar = await _cache.TryGetMaskCountAsync(facet, true, filter, cancellationToken);
-            var ikke = await _cache.TryGetMaskCountAsync(facet, false, filter, cancellationToken);
+            var ikke = facet.CountsFalse
+                ? await _cache.TryGetMaskCountAsync(facet, false, filter, cancellationToken)
+                : null;
 
             boolFilters.Add(new FacetBoolCountsDto
             {
                 Key = facet.Key,
                 WhenTrue = naar ?? 0,
-                WhenFalse = ikke ?? 0,
+                WhenFalse = facet.CountsFalse ? ikke ?? 0 : null,
             });
 
             var index = boolFilters.Count - 1;
 
-            // Maskeutvalget regnes her også for aggregeringsstien, slik at begge
-            // kildene ser nøyaktig det samme valget — brukerens eget valg på samme bit
-            // overstyrt.
+            // SelectMask brukes også av bufferen, slik at begge kildene ser nøyaktig det
+            // samme valget — brukerens eget valg på samme bit overstyrt.
             if (naar is null)
-                ventendeBool.Add(new PendingBool(index, true, FilterMask.WithBit(mask, facet.Bit, true)));
+                ventendeBool.Add(new PendingBool(
+                    index, true, FacetCountCacheDimensions.SelectMask(facet, true, filter)));
 
-            if (ikke is null)
-                ventendeBool.Add(new PendingBool(index, false, FilterMask.WithBit(mask, facet.Bit, false)));
+            if (facet.CountsFalse && ikke is null)
+                ventendeBool.Add(new PendingBool(
+                    index, false, FacetCountCacheDimensions.SelectMask(facet, false, filter)));
         }
 
         // --- Fase 2: aggregeringene, samtidig ---------------------------------

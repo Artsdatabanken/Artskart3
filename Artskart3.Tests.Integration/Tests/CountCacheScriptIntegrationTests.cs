@@ -83,25 +83,33 @@ public class CountCacheScriptIntegrationTests : IAsyncLifetime
 
         _context = new ArtskartDbContext(options);
         await SeedAsync();
-        await SetImageOnOneObservationAsync(true);
+        await SetMaskFlagsAsync(true);
         await ClearCacheAsync();
     }
 
     public async Task DisposeAsync()
     {
-        await SetImageOnOneObservationAsync(false);
+        await SetMaskFlagsAsync(false);
         await ClearCacheAsync();
         await _context.DisposeAsync();
     }
 
     /// <summary>
-    /// Gir ett synlig funn et bilde, så maskefasetten har noe å telle. Fjernes etterpå,
-    /// siden databasen deles med de andre testklassene.
+    /// Gir ett synlig funn et bilde, og annoterer det og det skjulte funnet, så
+    /// maskefasettene har noe å telle. Fjernes etterpå, siden databasen deles med de andre
+    /// testklassene.
     /// </summary>
-    private Task<int> SetImageOnOneObservationAsync(bool hasImage) =>
-        _context.Set<ObservationEntityIndex>()
-            .Where(i => i.EntityTypeId == Kommune && i.EntityId == KommuneB && i.TaxonGroupId == TaksongruppeB)
-            .ExecuteUpdateAsync(s => s.SetProperty(i => i.HasMediaFiles, hasImage));
+    private async Task SetMaskFlagsAsync(bool on)
+    {
+        var rows = _context.Set<ObservationEntityIndex>().Where(i => i.EntityTypeId == Kommune);
+        var visible = rows.Where(i => i.EntityId == KommuneB && i.TaxonGroupId == TaksongruppeB);
+        var hidden = rows.Where(i => i.EntityId == KommuneA && i.HiddenByAnnotation);
+
+        await visible.ExecuteUpdateAsync(s => s
+            .SetProperty(i => i.HasMediaFiles, on)
+            .SetProperty(i => i.ChangedByAnnotation, on));
+        await hidden.ExecuteUpdateAsync(s => s.SetProperty(i => i.ChangedByAnnotation, on));
+    }
 
     // -----------------------------------------------------------------------
     // Skriptene bygger en buffer tjenestene godtar
@@ -330,8 +338,72 @@ public class CountCacheScriptIntegrationTests : IAsyncLifetime
 
         // Maskefasett: fem av de seks observasjonene er synlige, og én av dem har bilde.
         // Negasjonen er den som lett blir feil.
-        (await ImageCountAsync(true)).Should().Be(1);
-        (await ImageCountAsync(false)).Should().Be(4);
+        (await MaskCountAsync("withImages", true)).Should().Be(1);
+        (await MaskCountAsync("withImages", false)).Should().Be(4);
+
+        // Ett synlig og ett skjult funn er annotert. Bare det synlige skal telles, uansett
+        // hva som er valgt for skjulte funn.
+        foreach (var hidden in Enum.GetValues<HiddenObservationFilter>())
+        {
+            (await MaskCountAsync("changedByAnnotation", true, hidden)).Should().Be(1, $"med {hidden}");
+        }
+
+        await AssertFacetCacheFollowsAreaCacheAsync(fasett.BuiltAt!.Value);
+    }
+
+    /// <summary>
+    /// Bygges områdebufferen på nytt, er bøttene nummerert på nytt. Fasett-bufferen skal da
+    /// ikke svare på områdefiltre, men fortsatt på filtre som ikke bruker bøttene.
+    /// </summary>
+    private async Task AssertFacetCacheFollowsAreaCacheAsync(DateTime facetBuiltAt)
+    {
+        var areaState = _context.Set<AreaCountCacheState>().Where(s => s.Id == 1);
+        var areaBuiltAt = await areaState.Select(s => s.BuiltAt).SingleAsync();
+
+        async Task AssertAnswersAreaFilterAsync(bool expected, string because)
+        {
+            var dimension = FacetCountCacheDimensions.FindDimension("taxonGroup")!;
+            var mask = FacetCountCacheDimensions.FindMaskFacet("withImages")!;
+
+            ((await FacetService().TryGetDimensionCountsAsync(dimension, OwnMunicipalities())) is not null)
+                .Should().Be(expected, because);
+            ((await FacetService().TryGetMaskCountAsync(mask, true, OwnMunicipalities())) is not null)
+                .Should().Be(expected, because);
+            (await FacetService().TryGetDimensionCountsAsync(dimension, new LocationSearchFilterDto()))
+                .Should().NotBeNull("filteret bruker ikke bøttene");
+        }
+
+        await AssertAnswersAreaFilterAsync(true, "områdebufferen er klar og eldst");
+
+        await areaState.ExecuteUpdateAsync(s => s.SetProperty(a => a.BuiltAt, facetBuiltAt.AddSeconds(1)));
+        await AssertAnswersAreaFilterAsync(false, "områdebufferen er bygget etter fasett-bufferen");
+
+        await areaState.ExecuteUpdateAsync(s => s
+            .SetProperty(a => a.BuiltAt, areaBuiltAt)
+            .SetProperty(a => a.Status, "Building"));
+        await AssertAnswersAreaFilterAsync(false, "områdebufferen bygges");
+
+        await areaState.ExecuteUpdateAsync(s => s
+            .SetProperty(a => a.Status, "Ready")
+            .SetProperty(a => a.BuiltAt, (DateTime?)null));
+        await AssertAnswersAreaFilterAsync(false, "tidspunktet mangler");
+
+        await areaState.ExecuteUpdateAsync(s => s.SetProperty(a => a.BuiltAt, areaBuiltAt));
+        await AssertAnswersAreaFilterAsync(true, "tilstanden er gjenopprettet");
+
+        // Områdebufferen blir ferdig bygget mens fasett-skriptet kjører. Fasett-skriptet er
+        // ferdig sist, så tidspunktene alene ville ikke avslørt det.
+        const string marker = "RAISERROR('Toemmer fasett-bufferen...'";
+        var building = () => RunScriptAsync(FacetScript, sql =>
+        {
+            sql.Should().Contain(marker);
+            return sql.Replace(
+                marker, "UPDATE dbo.AreaCountCacheState SET BuiltAt = SYSUTCDATETIME() WHERE Id = 1;\n" + marker);
+        });
+
+        (await building.Should().ThrowAsync<SqlException>()).WithMessage("*Omraadebufferen ble endret*");
+        (await _context.Set<FacetCountCacheState>().AsNoTracking().Select(s => s.Status).SingleAsync())
+            .Should().Be("Building");
     }
 
     private static LocationSearchFilterDto OwnMunicipalities(
@@ -342,15 +414,16 @@ public class CountCacheScriptIntegrationTests : IAsyncLifetime
         };
 
     /// <summary>Antallet fra bufferen, etter en kontroll av at den ekte tellestien er enig.</summary>
-    private async Task<int?> ImageCountAsync(bool withImages)
+    private async Task<int?> MaskCountAsync(
+        string facetKey, bool value, HiddenObservationFilter hidden = HiddenObservationFilter.Exclude)
     {
-        var filter = OwnMunicipalities();
-        var facet = FacetCountCacheDimensions.FindMaskFacet("withImages")!;
+        var filter = OwnMunicipalities(hidden);
+        var facet = FacetCountCacheDimensions.FindMaskFacet(facetKey)!;
 
-        var fraBuffer = await FacetService().TryGetMaskCountAsync(facet, withImages, filter);
+        var fraBuffer = await FacetService().TryGetMaskCountAsync(facet, value, filter);
         var live = await WithoutCache().AggregateFacetTotalAsync(
             new ResolvedFacetFilter(filter),
-            FilterMask.WithBit(FilterMask.Select(filter), facet.Bit, withImages));
+            FacetCountCacheDimensions.SelectMask(facet, value, filter));
 
         fraBuffer.Should().Be(live);
         return fraBuffer;
@@ -470,7 +543,7 @@ public class CountCacheScriptIntegrationTests : IAsyncLifetime
     /// Leser skriptet fra samme innebygde ressurs som migrasjonen BuildCountCaches
     /// kjører, så testen kan ikke komme i utakt med det som faktisk deployes.
     /// </summary>
-    private async Task RunScriptAsync(string ressurs)
+    private async Task RunScriptAsync(string ressurs, Func<string, string>? endre = null)
     {
         var assembly = typeof(CountCacheSourceRows).Assembly;
 
@@ -481,7 +554,7 @@ public class CountCacheScriptIntegrationTests : IAsyncLifetime
         using var reader = new StreamReader(stream);
         var sql = await reader.ReadToEndAsync();
 
-        await _context.Database.ExecuteSqlRawAsync(sql);
+        await _context.Database.ExecuteSqlRawAsync(endre?.Invoke(sql) ?? sql);
     }
 
     private SearchRepository WithCache() =>

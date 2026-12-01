@@ -57,7 +57,14 @@ public class FacetCountCacheService : IFacetCountCacheService
     /// Tilstanden bufferen ble lest under. Sammenlignes etter lesingen, se
     /// <see cref="BekreftTilstandAsync"/>.
     /// </summary>
-    private sealed record CacheTilstand(string Status, int SchemaVersion, long? SourceRows, DateTime? BuiltAt);
+    private sealed record CacheTilstand(
+        string Status, int SchemaVersion, long? SourceRows, DateTime? BuiltAt, OmraadeTilstand? Omraade);
+
+    /// <summary>
+    /// Tilstanden til områdebufferen, som eier medlemstabellen. Leses bare når oppslaget
+    /// bruker den.
+    /// </summary>
+    private sealed record OmraadeTilstand(string Status, DateTime? BuiltAt);
 
     /// <inheritdoc />
     public async Task<Dictionary<int, int>?> TryGetDimensionCountsAsync(
@@ -77,7 +84,7 @@ public class FacetCountCacheService : IFacetCountCacheService
         if (lookup.Level == FacetLookupLevel.Level2 && !_options.EnableLevel2)
             return null;
 
-        var tilstand = await KlarTilstandAsync(cancellationToken);
+        var tilstand = await KlarTilstandAsync(lookup, cancellationToken);
         if (tilstand is null)
             return null;
 
@@ -123,7 +130,7 @@ public class FacetCountCacheService : IFacetCountCacheService
         if (lookup.Level == FacetLookupLevel.Level2 && !_options.EnableLevel2)
             return null;
 
-        var tilstand = await KlarTilstandAsync(cancellationToken);
+        var tilstand = await KlarTilstandAsync(lookup, cancellationToken);
         if (tilstand is null)
             return null;
 
@@ -410,10 +417,16 @@ public class FacetCountCacheService : IFacetCountCacheService
     /// Bufferen brukes bare når den er ferdig bygget, bygget med samme register som
     /// koden her kjenner, OG bygget fra de dataene som ligger der nå. Se
     /// AreaCountCacheService for hvorfor alle tre leddene må være med.
+    ///
+    /// Flerverdi-dimensjonene slår opp bøttene i områdebufferens medlemstabell. Den må også
+    /// være klar, og ikke bygget etter fasett-bufferen: da er bøttene nummerert på nytt, og
+    /// id-ene peker på andre områder. BuildFacetCountCache.sql sørger for at bøttene ikke
+    /// endres mens den bygger, så det holder å sammenligne tidspunktene.
     /// </summary>
-    private async Task<CacheTilstand?> KlarTilstandAsync(CancellationToken cancellationToken)
+    private async Task<CacheTilstand?> KlarTilstandAsync(FacetLookup lookup, CancellationToken cancellationToken)
     {
-        var state = await LesTilstandAsync(cancellationToken);
+        var brukerMedlemmer = lookup.Constraints.Any(c => c.Dimension.Kind == CacheDimensionKind.MultiValue);
+        var state = await LesTilstandAsync(brukerMedlemmer, cancellationToken);
 
         if (state is null || state.Status != "Ready")
             return null;
@@ -423,6 +436,15 @@ public class FacetCountCacheService : IFacetCountCacheService
             _logger.LogWarning(
                 "Fasett-bufferen er bygget med skjemaversjon {Built}, koden forventer {Expected}. Bufferen ignoreres til den er bygget på nytt.",
                 state.SchemaVersion, FacetCountCacheDimensions.SchemaVersion);
+            return null;
+        }
+
+        // Sammenligninger med null er usanne, så et manglende tidspunkt gir telling.
+        if (brukerMedlemmer && !(state.Omraade is { Status: "Ready" } omraade && omraade.BuiltAt <= state.BuiltAt))
+        {
+            _logger.LogWarning(
+                "Områdebufferen ({Omraade}) er ikke klar eller er bygget etter fasett-bufferen ({BuiltAt}). Filtre på områder og prosjekter telles direkte til fasett-bufferen er bygget på nytt.",
+                state.Omraade, state.BuiltAt);
             return null;
         }
 
@@ -439,7 +461,7 @@ public class FacetCountCacheService : IFacetCountCacheService
     /// </summary>
     private async Task<bool> BekreftTilstandAsync(CacheTilstand lest, CancellationToken cancellationToken)
     {
-        var naa = await LesTilstandAsync(cancellationToken);
+        var naa = await LesTilstandAsync(lest.Omraade is not null, cancellationToken);
 
         if (naa == lest)
             return true;
@@ -450,12 +472,25 @@ public class FacetCountCacheService : IFacetCountCacheService
         return false;
     }
 
-    private async Task<CacheTilstand?> LesTilstandAsync(CancellationToken cancellationToken) =>
-        await _context.Set<FacetCountCacheState>()
+    private async Task<CacheTilstand?> LesTilstandAsync(bool medOmraade, CancellationToken cancellationToken)
+    {
+        var tilstand = await _context.Set<FacetCountCacheState>()
             .AsNoTracking()
             .Where(s => s.Id == 1)
-            .Select(s => new CacheTilstand(s.Status, s.SchemaVersion, s.SourceRows, s.BuiltAt))
+            .Select(s => new CacheTilstand(s.Status, s.SchemaVersion, s.SourceRows, s.BuiltAt, null))
             .FirstOrDefaultAsync(cancellationToken);
+
+        if (tilstand is null || !medOmraade)
+            return tilstand;
+
+        var omraade = await _context.Set<AreaCountCacheState>()
+            .AsNoTracking()
+            .Where(s => s.Id == 1)
+            .Select(s => new OmraadeTilstand(s.Status, s.BuiltAt))
+            .FirstOrDefaultAsync(cancellationToken);
+
+        return tilstand with { Omraade = omraade };
+    }
 
     /// <summary>
     /// Sammenligner radantallet bufferen ble bygget fra med det som ligger der nå.

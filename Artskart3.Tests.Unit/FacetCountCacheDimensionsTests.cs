@@ -1,6 +1,7 @@
 using Artskart3.Core.Application.DTOs;
 using Artskart3.Core.Application.Services;
 using Artskart3.Core.Application.Services.Interfaces;
+using Artskart3.Core.Domain.Enums;
 using FluentAssertions;
 
 namespace Artskart3.Tests.Unit;
@@ -295,6 +296,31 @@ public class FacetCountCacheDimensionsTests
         lookup.Constraints.Should().BeEmpty();
         lookup.Mask.Care.Should().Be((byte)(FilterMask.HasMediaFiles | Skjult));
         lookup.Mask.Want.Should().Be(FilterMask.HasMediaFiles);
+    }
+
+    /// <summary>Det samme som filteret får når «annotert» velges.</summary>
+    [Theory]
+    [InlineData(HiddenObservationFilter.Exclude)]
+    [InlineData(HiddenObservationFilter.Include)]
+    [InlineData(HiddenObservationFilter.Only)]
+    public void Annotert_utelater_skjulte_funn_uansett_filter(HiddenObservationFilter hidden)
+    {
+        var valgt = new ObservationSearchFilterDto { ChangedByAnnotation = true };
+
+        var lookup = ResolveMask("changedByAnnotation", true, new ObservationSearchFilterDto { HiddenObservations = hidden });
+
+        lookup.Mask.Should().Be(FilterMask.Select(valgt));
+    }
+
+    [Fact]
+    public void Andre_maskefasetter_foelger_filteret_for_skjulte_funn()
+    {
+        var lookup = ResolveMask("withImages", true, new ObservationSearchFilterDto
+        {
+            HiddenObservations = HiddenObservationFilter.Only,
+        });
+
+        lookup.Mask.Want.Should().Be((byte)(FilterMask.HasMediaFiles | Skjult));
     }
 
     [Fact]

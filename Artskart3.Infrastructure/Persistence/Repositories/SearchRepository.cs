@@ -1091,9 +1091,20 @@ public class SearchRepository : ISearchRepository
     {
         if (filter.HistoricalAreaIds?.Length > 0) return true;
 
+        // ForAreaFacet fjerner eiendommene, men de er en lokasjonsliste i fasett-spørringene.
         var withoutAreas = FacetFilters.ForAreaFacet(filter);
+        withoutAreas.CadastralUnitIds = filter.CadastralUnitIds;
         return NeedsRecompileWithLocationBasedAreas(withoutAreas)
                || (withoutAreas.HasLocationLists && mask != FilterMask.Select(new LocationSearchFilterDto()));
+    }
+
+    private static HiddenObservationFilter HiddenObservationsIn(FilterMask.Selection mask)
+    {
+        if ((mask.Care & FilterMask.HiddenByAnnotation) == 0) return HiddenObservationFilter.Include;
+
+        return (mask.Want & FilterMask.HiddenByAnnotation) != 0
+            ? HiddenObservationFilter.Only
+            : HiddenObservationFilter.Exclude;
     }
 
     /// <summary>
@@ -3142,8 +3153,12 @@ public class SearchRepository : ISearchRepository
         // av filteret og gir nøyaktig de samme predikatene som før. Formen er valgt
         // slik at bool-semantikken står ETT sted, og ikke kan bli ulik mellom
         // fasettveien og resten.
-        query = ApplyMaskToEntityIndex(query, maskOverride ?? FilterMask.Select(filter));
-        query = ObservationQueryBuilder.ApplyHiddenFilter(query, filter.HiddenObservations);
+        //
+        // Skjulte funn leses også fra masken, som kan overstyre filteret. ApplyHiddenFilter
+        // beholdes fordi den skriver verdien som en konstant i SQL-en.
+        var mask = maskOverride ?? FilterMask.Select(filter);
+        query = ApplyMaskToEntityIndex(query, mask);
+        query = ObservationQueryBuilder.ApplyHiddenFilter(query, HiddenObservationsIn(mask));
 
         if (filter.TaxonIds?.Any() == true && !filter.IncludeDescendantTaxa)
         {

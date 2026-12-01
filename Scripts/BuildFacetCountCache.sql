@@ -152,6 +152,18 @@ BEGIN
     RETURN;
 END
 
+-- ---------------------------------------------------------------------------
+-- Områdebufferens tilstand, lest før bøttene
+--
+-- BuildAreaCountCache.sql nummererer bøttene på nytt. Skjer det mens dette skriptet
+-- kjører, får fasett-bufferen gamle bøtte-id-er, men et nyere BuiltAt enn
+-- områdebufferen. Oppslaget sammenligner de to tidspunktene og ville godtatt den. Derfor
+-- settes Ready bare hvis tilstanden er den samme til slutt.
+-- ---------------------------------------------------------------------------
+DECLARE @OmraadeStatus NVARCHAR(16), @OmraadeBuiltAt DATETIME2;
+SELECT @OmraadeStatus = Status, @OmraadeBuiltAt = BuiltAt
+FROM dbo.AreaCountCacheState WHERE Id = 1;
+
 -- Status settes til Building FØR tømmingen. Hver setning er sin egen transaksjon
 -- (XACT_ABORT uten omsluttende transaksjon), så feiler tømmingen halvveis, er
 -- bufferen allerede merket ikke-klar. Settes statusen etterpå, etterlater et avbrudd
@@ -455,12 +467,23 @@ UPDATE STATISTICS dbo.FacetCountCacheLevel0 WITH FULLSCAN;
 UPDATE STATISTICS dbo.FacetCountCacheLevel1 WITH FULLSCAN;
 UPDATE STATISTICS dbo.FacetCountCacheLevel2 WITH FULLSCAN;
 
+-- Kontrollen og stemplingen er samme setning, så områdebufferen ikke kan endres mellom dem.
+-- INTERSECT regner to NULL som like.
 UPDATE dbo.FacetCountCacheState
 SET Status = 'Ready',
     BuiltAt = SYSUTCDATETIME(),
     SourceRows = @SourceRows,
     DurationSeconds = DATEDIFF(SECOND, @Start, SYSUTCDATETIME())
-WHERE Id = 1;
+WHERE Id = 1
+  AND EXISTS (SELECT a.Status, a.BuiltAt FROM dbo.AreaCountCacheState a WITH (HOLDLOCK) WHERE a.Id = 1
+              INTERSECT
+              SELECT @OmraadeStatus, @OmraadeBuiltAt);
+
+IF @@ROWCOUNT = 0
+BEGIN
+    RAISERROR('Omraadebufferen ble endret mens fasett-bufferen ble bygget, saa boette-id-ene kan vaere utdaterte. Status forblir Building, og fasett-bufferen brukes IKKE. Kjoer skriptet paa nytt naar omraadebufferen er ferdig.', 16, 1);
+    RETURN;
+END
 
 SELECT 'Nivaa 0' AS Tabell, FORMAT(COUNT_BIG(*), 'N0') AS Rader FROM dbo.FacetCountCacheLevel0
 UNION ALL SELECT 'Nivaa 1', FORMAT(COUNT_BIG(*), 'N0') FROM dbo.FacetCountCacheLevel1

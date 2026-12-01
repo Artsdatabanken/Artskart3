@@ -3,6 +3,7 @@ using Artskart3.Core.Application.DTOs;
 using Artskart3.Core.Application.Services;
 using Artskart3.Core.Application.Services.Implementations;
 using Artskart3.Core.Application.Services.Interfaces;
+using Artskart3.Core.Domain.Enums;
 using Artskart3.Core.Domain.RepositoryInterfaces;
 using FluentAssertions;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -330,6 +331,34 @@ public class FacetCountServiceTests
         // Og svarene skal havne på rett alternativ.
         svar.BoolFilters[0].WhenTrue.Should().Be(11);
         svar.BoolFilters[0].WhenFalse.Should().Be(22);
+    }
+
+    /// <summary>
+    /// Panelet har ikke noe valg for «ikke annotert», så det skal ikke telles. Tallet for
+    /// «annotert» skal utelate skjulte funn, også når brukeren viser bare dem.
+    /// </summary>
+    [Fact]
+    public async Task Annotert_teller_bare_ja_og_utelater_skjulte_funn()
+    {
+        CacheMisses();
+
+        IReadOnlyList<FilterMask.Selection>? sendteMasker = null;
+        _runner.Setup(r => r.AggregateTotalsAsync(
+                It.IsAny<ResolvedFacetFilter>(), It.IsAny<IReadOnlyList<FilterMask.Selection>>(),
+                It.IsAny<CancellationToken>()))
+            .Callback<ResolvedFacetFilter, IReadOnlyList<FilterMask.Selection>, CancellationToken>(
+                (_, m, _) => sendteMasker = m)
+            .ReturnsAsync([11]);
+
+        var filter = new ObservationSearchFilterDto { HiddenObservations = HiddenObservationFilter.Only };
+        var svar = await Sut().GetFacetCountsAsync(filter, [], ["changedByAnnotation"]);
+
+        sendteMasker.Should().ContainSingle().Which.Should().Be(
+            FilterMask.Select(new ObservationSearchFilterDto { ChangedByAnnotation = true }));
+        svar.BoolFilters[0].WhenTrue.Should().Be(11);
+        svar.BoolFilters[0].WhenFalse.Should().BeNull();
+        _cache.Verify(c => c.TryGetMaskCountAsync(
+            It.IsAny<FacetMaskOption>(), false, It.IsAny<IObservationFilter>(), It.IsAny<CancellationToken>()), Times.Never);
     }
 
     /// <summary>

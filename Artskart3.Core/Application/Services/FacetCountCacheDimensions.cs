@@ -1,3 +1,5 @@
+using Artskart3.Core.Application.DTOs;
+
 namespace Artskart3.Core.Application.Services;
 
 /// <summary>Hvilket bøttenivå et fasettoppslag skal leses fra.</summary>
@@ -98,8 +100,11 @@ public sealed record FacetDimension(string Key, CacheDimension Dimension)
 /// <summary>
 /// Én fasett som er en bool-bit i <see cref="FilterMask"/>. Tre alternativer i UI
 /// («alle», ja, nei) blir to oppslag: biten satt og biten klarert.
+///
+/// <paramref name="CountsFalse"/> er usann når panelet ikke har noe valg for nei. Da
+/// telles det ikke.
 /// </summary>
-public sealed record FacetMaskOption(string Key, byte Bit);
+public sealed record FacetMaskOption(string Key, byte Bit, bool CountsFalse = true);
 
 /// <summary>
 /// Hvilke dimensjoner som kan vises som fasett i filterpanelet, og hvordan et
@@ -164,7 +169,7 @@ public static class FacetCountCacheDimensions
     [
         new("withImages", FilterMask.HasMediaFiles),
         new("sensitive", FilterMask.Sensitive),
-        new("changedByAnnotation", FilterMask.ChangedByAnnotation),
+        new("changedByAnnotation", FilterMask.ChangedByAnnotation, CountsFalse: false),
         new("uncertainIdentification", FilterMask.UncertainIdentification),
         new("introduced", FilterMask.Introduced),
     ];
@@ -232,6 +237,22 @@ public static class FacetCountCacheDimensions
     }
 
     /// <summary>
+    /// Masken for ett bool-alternativ. Brukes både av bufferoppslaget og tellingen, så de
+    /// to teller det samme.
+    ///
+    /// «Annotert» deler radiogruppe med valgene for skjulte funn. Velges det, utelates
+    /// skjulte funn, uansett hva som var valgt før. Tallet må gjøre det samme.
+    /// </summary>
+    public static FilterMask.Selection SelectMask(FacetMaskOption facet, bool value, IObservationFilter filter)
+    {
+        var mask = FilterMask.WithBit(FilterMask.Select(filter), facet.Bit, value);
+
+        return facet.Bit == FilterMask.ChangedByAnnotation
+            ? FilterMask.WithBit(mask, FilterMask.HiddenByAnnotation, false)
+            : mask;
+    }
+
+    /// <summary>
     /// Formen på oppslaget for ett bool-alternativ: én sum, begrenset av de aktive
     /// dimensjonene, med biten satt til alternativets verdi.
     ///
@@ -240,7 +261,7 @@ public static class FacetCountCacheDimensions
     /// </summary>
     public static FacetLookup ResolveMaskFacet(FacetMaskOption facet, bool value, CacheDimensionContext context)
     {
-        var mask = FilterMask.WithBit(FilterMask.Select(context.Filter), facet.Bit, value);
+        var mask = SelectMask(facet, value, context.Filter);
 
         if (!TryCollectOthers(context, excludeDimensionId: null, maxOthers: 2, out var others))
             return FacetLookup.NotCovered;

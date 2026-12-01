@@ -61,6 +61,7 @@ public class FacetFiltersTests
         resultat.RestrictedAreaIds.Should().BeNull();
         resultat.OceanAreaIds.Should().BeNull();
         resultat.HistoricalAreaIds.Should().BeNull();
+        resultat.CadastralUnitIds.Should().BeNull();
     }
 
     [Fact]
@@ -72,10 +73,10 @@ public class FacetFiltersTests
     }
 
     [Fact]
-    public void Matrikkelenheter_beholdes()
+    public void Det_egendefinerte_omraadet_beholdes()
     {
-        // Ikke en områdedimensjon i bufferen, men et filter brukeren faktisk har satt.
-        FacetFilters.ForAreaFacet(Fullt()).CadastralUnitIds.Should().Equal("1101-1/2");
+        // AND-es med resten av filteret, i motsetning til de andre områdevalgene.
+        FacetFilters.ForAreaFacet(Fullt()).CustomAreaWkt.Should().Be(Fullt().CustomAreaWkt);
     }
 
     /// <summary>
@@ -124,6 +125,6 @@ public class FacetFiltersTests
     {
         // Vokter listen selv: utvides den uten videre, slutter testen over å bety noe.
         FacetFilters.DeliberatelyOmitted.Should().BeEquivalentTo(
-            ["MunicipalityIds", "CountyIds", "RestrictedAreaIds", "OceanAreaIds", "HistoricalAreaIds"]);
+            ["MunicipalityIds", "CountyIds", "RestrictedAreaIds", "OceanAreaIds", "CadastralUnitIds", "HistoricalAreaIds"]);
     }
 }

@@ -27,7 +27,8 @@ public class FacetBoolCountsDto
 
     public int WhenTrue { get; set; }
 
-    public int WhenFalse { get; set; }
+    /// <summary>Null når filteret ikke har noe valg for nei, og tallet ikke er telt.</summary>
+    public int? WhenFalse { get; set; }
 }
 
 /// <summary>

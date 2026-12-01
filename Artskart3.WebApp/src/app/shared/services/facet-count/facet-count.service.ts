@@ -34,7 +34,8 @@ export interface FacetCounts {
 export interface FacetBoolCounts {
   key: string;
   whenTrue: number;
-  whenFalse: number;
+  /** Null når filteret ikke har noe valg for nei. */
+  whenFalse: number | null;
 }
 
 export interface FacetAreaCount {

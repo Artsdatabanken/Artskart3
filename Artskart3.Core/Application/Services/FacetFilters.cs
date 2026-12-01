@@ -19,8 +19,8 @@ public static class FacetFilters
     /// på skjermen. Uten dette ville tallene i filterpanelet endret seg når brukeren
     /// panorerer kartet. Det er også forutsetningen for at bufferen kan svare.
     ///
-    /// MATRIKKELENHETER BEHOLDES. De er ikke en områdedimensjon i bufferen, men et
-    /// filter på hvilke observasjoner som teller med — og brukeren har valgt dem.
+    /// MATRIKKELENHETER OG HISTORISKE OMRÅDER FJERNES også. De OR-es med de andre
+    /// områdene og er derfor en del av det samme valget.
     ///
     /// DET EGENDEFINERTE OMRÅDET BEHOLDES. Det AND-es med resten av filteret, og er
     /// derfor ikke en del av områdevalget fasetten skal se bort fra.
@@ -45,7 +45,6 @@ public static class FacetFilters
             DatasetOrgIds = filter.DatasetOrgIds,
             ProjectOrgIds = filter.ProjectOrgIds,
             ObservationIds = filter.ObservationIds,
-            CadastralUnitIds = filter.CadastralUnitIds,
             CustomAreaWkt = filter.CustomAreaWkt,
             WithImages = filter.WithImages,
             ChangedByAnnotation = filter.ChangedByAnnotation,
@@ -59,6 +58,7 @@ public static class FacetFilters
             CountyIds = null,
             RestrictedAreaIds = null,
             OceanAreaIds = null,
+            CadastralUnitIds = null,
             HistoricalAreaIds = null,
             Envelope = null,
         };
@@ -74,6 +74,7 @@ public static class FacetFilters
             nameof(IObservationFilter.CountyIds),
             nameof(IObservationFilter.RestrictedAreaIds),
             nameof(IObservationFilter.OceanAreaIds),
+            nameof(IObservationFilter.CadastralUnitIds),
             nameof(IObservationFilter.HistoricalAreaIds),
         };
 }
