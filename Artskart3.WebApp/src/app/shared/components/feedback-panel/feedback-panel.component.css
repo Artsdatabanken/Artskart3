@@ -8,6 +8,11 @@
   z-index: 150;
 }
 
+/* The open form goes above the observation panel */
+:host(.open) {
+  z-index: 170;
+}
+
 .feedback-slider {
   position: absolute;
   inset-block: 0;
