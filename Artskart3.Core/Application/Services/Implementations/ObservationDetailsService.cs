@@ -50,7 +50,8 @@ public sealed class ObservationDetailsService(
             ObservationPointValidator.UsableOrNull(location.Point),
             location.CoordinatePrecision,
             shape,
-            shape is not null && LocationGeometryRules.ErSensitivLokalitet(location.LookupId));
+            shape is not null && LocationGeometryRules.ErSensitivLokalitet(location.LookupId),
+            location.RegistrationStatus);
     }
 
     public Task<int?> FindIdByOccurrenceIdAsync(string occurrenceId, CancellationToken cancellationToken) =>

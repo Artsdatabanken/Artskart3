@@ -232,9 +232,8 @@ API:
   Slettede funn/bilder eller bilder som tilhører et annet funn, utleveres ikke.
 
 Kartene genereres med SkiaSharp fra faste HTTPS WMS-kilder hos Kartverket
-(Norges grunnkart, terrengmodell og GEBCO) og Norsk Polarinstitutt (Svalbard).
-Kildelenker vises under kartene og i bildeviseren. Ingen vilkårlige WMS-adresser,
-lag, bildestørrelser eller koordinater kan angis av API-klienten.
+(topografisk norgeskart over GEBCO, som «Landkart» i hovedkartet) og Norsk Polarinstitutt (Svalbard).
+Ingen vilkårlige WMS-adresser, lag, bildestørrelser eller koordinater kan angis av API-klienten.
 Offentlige koordinater brukes gjennomgående; `SensitiveObservationData`
 brukes ikke. Lokalkartet er 5 km bredt og viser funnet slik hovedkartet gjør:
 lokasjoner med flate eller linje tegnes med formen (maskeringsruta til sensitive
@@ -242,6 +241,13 @@ funn stiplet), andre som punkt med en presisjonsring når ringen er større enn
 punktet. Utsnittet utvides til ringen eller formen får plass, opptil 500 km. Oversiktskartet
 utvides ved behov for å inkludere funnet. Innenfor standardutsnittet hentes
 bakgrunnen én gang og deles av alle funn; funn ute ved kanten tegnes for seg.
+
+Ikke funn og ikke gjenfunnet får samme punktmarkør som i hovedkartet, i begge kartene.
+Nærkartet har målestokk nederst til venstre, og begge kartene har kildehenvisning nederst
+til høyre («© Kartverket, GEBCO», pluss Norsk Polarinstitutt der Svalbard-kartet er med),
+tegnet som i hovedkartet og slik Kartverkets vilkår krever. Fonten (Chivo, SIL OFL, se
+`Artskart3.Infrastructure/Fonts`) er bygd inn fordi Linux-utgaven av SkiaSharp ikke finner
+systemfonter.
 
 Rendereren henter kartlagene samtidig og avbryter resten når ett lag feiler. Den
 har fire samtidige jobber og 16 i kø (over dette returneres 429 med en gang), en

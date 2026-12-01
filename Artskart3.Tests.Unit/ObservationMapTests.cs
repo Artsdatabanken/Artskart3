@@ -3,6 +3,7 @@ using System.Net;
 using System.Net.Http.Headers;
 using Artskart3.Core.Application.DTOs;
 using Artskart3.Core.Application.Services.Interfaces;
+using Artskart3.Core.Domain.Enums;
 using Artskart3.Infrastructure.Services;
 using FluentAssertions;
 using Microsoft.AspNetCore.WebUtilities;
@@ -77,15 +78,19 @@ public class ObservationMapTests
         {
             Subject(Point), Subject(Point with { East = 200001 }), Subject(Point, 2000),
             Subject(Point, shape: Square(200000, 6500000, 3000)), Subject(Point, shape: Square(200000, 6500000, 3000), maskingSquare: true),
+            Subject(Point, status: RegistrationStatus.Absent), Subject(Point, status: RegistrationStatus.NotRecovered),
         }.Select(subject => service.Fingerprint(subject, false)).ToList();
         prints.Should().OnlyHaveUniqueItems();
         service.Fingerprint(Subject(Point, 2000), true).Should().Be(service.Fingerprint(Subject(Point), true));
+        new[] { RegistrationStatus.Found, RegistrationStatus.Absent, RegistrationStatus.NotRecovered }
+            .Select(status => service.Fingerprint(Subject(Point, status: status), true))
+            .Should().OnlyHaveUniqueItems("the overview also draws the marker for the status");
     }
 
     [Theory]
-    [InlineData(false, ObservationMapService.LocalSize, ObservationMapService.LocalSize)]
-    [InlineData(true, ObservationMapService.OverviewWidth, ObservationMapService.OverviewHeight)]
-    public async Task Renderer_ReturnsWebpWithCorrectDimensionsAndCaches(bool overview, int width, int height)
+    [InlineData(false, ObservationMapService.LocalSize, ObservationMapService.LocalSize, 2)]
+    [InlineData(true, ObservationMapService.OverviewWidth, ObservationMapService.OverviewHeight, 3)]
+    public async Task Renderer_ReturnsWebpWithCorrectDimensionsAndCaches(bool overview, int width, int height, int layers)
     {
         using var handler = new WmsHandler();
         using var service = CreateService(handler);
@@ -95,9 +100,9 @@ public class ObservationMapTests
         bitmap.Width.Should().Be(width);
         bitmap.Height.Should().Be(height);
         if (!overview) ShouldBeNear(bitmap.GetPixel(Center, Center), new SKColor(0, 90, 113));
-        handler.Calls.Should().Be(3);
+        handler.Calls.Should().Be(layers);
         (await service.RenderAsync(Subject(Point), overview, default)).Bytes.Should().BeSameAs(image.Bytes);
-        handler.Calls.Should().Be(3);
+        handler.Calls.Should().Be(layers);
     }
 
     [Fact]
@@ -131,7 +136,7 @@ public class ObservationMapTests
     [Fact]
     public async Task Renderer_StopsTheOtherLayersWhenOneFails()
     {
-        using var handler = new WmsHandler { DelayMilliseconds = 20_000, FailingLayer = "wms.terrengmodell" };
+        using var handler = new WmsHandler { DelayMilliseconds = 20_000, FailingLayer = "wms.topo" };
         using var service = CreateService(handler);
         var stopwatch = Stopwatch.StartNew();
         await service.Invoking(s => s.RenderAsync(Subject(Point), false, default)).Should().ThrowAsync<HttpRequestException>();
@@ -147,6 +152,105 @@ public class ObservationMapTests
         ShouldBeTinted(bitmap.GetPixel(Center + 50, Center));
         ShouldBeNear(bitmap.GetPixel(Center + 80, Center), new SKColor(0, 90, 113), OutlineTolerance);
         ShouldBeNear(bitmap.GetPixel(Center + 120, Center), SKColors.White);
+    }
+
+    [Theory]
+    [InlineData(RegistrationStatus.Absent)]
+    [InlineData(RegistrationStatus.NotRecovered)]
+    public async Task Renderer_DrawsTheMainMapMarkerForFindsThatWereNotFound(RegistrationStatus status)
+    {
+        using var service = CreateService(new WmsHandler());
+        using var bitmap = Decode((await service.RenderAsync(Subject(Point, status: status), false, default)).Bytes);
+        ShouldBeNear(bitmap.GetPixel(Center, Center - 7), NegativeMarkerFill);
+        // Krysset går gjennom diagonalen, streken gjennom midtlinjen.
+        var (onGlyph, offGlyph) = status == RegistrationStatus.Absent
+            ? (bitmap.GetPixel(Center + 3, Center + 3), bitmap.GetPixel(Center + 3, Center))
+            : (bitmap.GetPixel(Center + 3, Center), bitmap.GetPixel(Center + 3, Center + 3));
+        ShouldBeGlyph(onGlyph);
+        ShouldBeNear(offGlyph, NegativeMarkerFill, OutlineTolerance);
+    }
+
+    [Fact]
+    public async Task Renderer_DrawsTheNotFoundMarkerInTheOverview()
+    {
+        using var service = CreateService(new WmsHandler());
+        using var bitmap = Decode((await service.RenderAsync(Subject(Point, status: RegistrationStatus.NotRecovered), true, default)).Bytes);
+        var extent = ObservationMapService.GetOverviewExtent(Point);
+        var x = (int)Math.Round((Point.East - extent[0]) / (extent[2] - extent[0]) * ObservationMapService.OverviewWidth);
+        var y = (int)Math.Round((extent[3] - Point.North) / (extent[3] - extent[1]) * ObservationMapService.OverviewHeight);
+        ShouldBeNear(bitmap.GetPixel(x, y - 7), NegativeMarkerFill);
+    }
+
+    [Theory]
+    [InlineData(1, "100 m", 100)]
+    [InlineData(6.25, "1 km", 160)]
+    [InlineData(45, "5 km", 111.111)]
+    [InlineData(625, "100 km", 160)]
+    public void ScaleLine_PicksTheShortestRoundLengthOfAtLeastTheMinimumWidth(double metersPerPixel, string label, float width)
+    {
+        var length = ObservationMapControls.MeasureScaleLine(metersPerPixel);
+        length.Label.Should().Be(label);
+        length.Width.Should().BeApproximately(width, 0.001f);
+    }
+
+    [Fact]
+    public async Task Renderer_DrawsTheScaleLineInTheCloseUpMapOnly()
+    {
+        using var service = CreateService(new WmsHandler());
+        using var local = Decode((await service.RenderAsync(Subject(Point), false, default)).Bytes);
+        using var overview = Decode((await service.RenderAsync(Subject(Point), true, default)).Bytes);
+        // Nederste strek i målestokken, og teksten «1 km» midt over den.
+        DarkPixels(local, SKRectI.Create(40, 782, 100, 1)).Should().Be(100);
+        DarkPixels(local, SKRectI.Create(70, 760, 60, 20)).Should().BeGreaterThan(30, "the label is drawn with the embedded font");
+        // Til venstre for funnet (rundt 196, 769) og kildehenvisningen i oversiktskartet.
+        DarkPixels(overview, SKRectI.Create(0, 700, 100, 100)).Should().Be(0);
+    }
+
+    [Theory]
+    [InlineData(60, false, new[] { "Kartverket", "GEBCO" })]
+    [InlineData(78, false, new[] { "Kartverket", "GEBCO", "Norsk Polarinstitutt" })]
+    [InlineData(60, true, new[] { "Kartverket", "GEBCO", "Norsk Polarinstitutt" })]
+    public void Attribution_NamesTheSourcesOfTheLayersDrawn(double latitude, bool overview, string[] credits) =>
+        ObservationMapService.GetCredits(Point with { Latitude = latitude }, overview).Should().Equal(credits);
+
+    [Theory]
+    [InlineData(0)]
+    [InlineData(-1)]
+    [InlineData(double.NaN)]
+    [InlineData(double.PositiveInfinity)]
+    public void ScaleLine_RejectsResolutionsItCannotMeasure(double metersPerPixel) =>
+        FluentActions.Invoking(() => ObservationMapControls.MeasureScaleLine(metersPerPixel)).Should().Throw<ArgumentOutOfRangeException>();
+
+    [Fact]
+    public async Task Renderer_DrawsTheOverviewMarkerOverTheAttribution()
+    {
+        // Et funn i Sverige som havner under kildehenvisningen nederst til høyre.
+        var point = new ObservationPointDto(59.3, 18.1, 673615, 6578750);
+        using var service = CreateService(new WmsHandler());
+        using var bitmap = Decode((await service.RenderAsync(Subject(point), true, default)).Bytes);
+        var extent = ObservationMapService.GetOverviewExtent(point);
+        var x = (int)Math.Round((point.East - extent[0]) / (extent[2] - extent[0]) * ObservationMapService.OverviewWidth);
+        var y = (int)Math.Round((extent[3] - point.North) / (extent[3] - extent[1]) * ObservationMapService.OverviewHeight);
+        DarkPixels(bitmap, SKRectI.Create(260, 725, 230, 65)).Should().BeGreaterThan(0, "the attribution is drawn around the find");
+        ShouldBeNear(bitmap.GetPixel(x, y), new SKColor(0, 90, 113));
+    }
+
+    [Fact]
+    public void Attribution_WrapsBetweenSourcesWhenALineGetsTooWide()
+    {
+        ObservationMapControls.WrapAttribution(["Kartverket", "GEBCO"], 320).Should().Equal("© Kartverket, GEBCO");
+        ObservationMapControls.WrapAttribution(["Kartverket", "GEBCO", "Norsk Polarinstitutt"], 200)
+            .Should().Equal("© Kartverket, GEBCO,", "Norsk Polarinstitutt");
+    }
+
+    [Theory]
+    [InlineData(false, ObservationMapService.LocalSize)]
+    [InlineData(true, ObservationMapService.OverviewWidth)]
+    public async Task Renderer_DrawsTheAttributionInTheLowerRightCorner(bool overview, int width)
+    {
+        using var service = CreateService(new WmsHandler());
+        using var bitmap = Decode((await service.RenderAsync(Subject(Point), overview, default)).Bytes);
+        DarkPixels(bitmap, SKRectI.Create(width - 120, 765, 100, 20)).Should().BeGreaterThan(100, "the attribution ends at the right edge");
     }
 
     [Fact]
@@ -181,7 +285,7 @@ public class ObservationMapTests
         cancellation.Cancel();
         await Assert.ThrowsAnyAsync<OperationCanceledException>(() => first);
         (await second).Bytes.Should().NotBeEmpty();
-        handler.Calls.Should().Be(6);
+        handler.Calls.Should().Be(4);
     }
 
     [Fact]
@@ -218,8 +322,10 @@ public class ObservationMapTests
         condition().Should().BeTrue();
     }
 
-    private static ObservationMapSubject Subject(ObservationPointDto point, int? precision = null, Geometry? shape = null, bool maskingSquare = false) =>
-        new(point, precision, shape, maskingSquare);
+    private static ObservationMapSubject Subject(
+        ObservationPointDto point, int? precision = null, Geometry? shape = null, bool maskingSquare = false,
+        RegistrationStatus status = RegistrationStatus.Found) =>
+        new(point, precision, shape, maskingSquare, status);
 
     private static Polygon Square(double x, double y, double half) => new GeometryFactory().CreatePolygon(
     [
@@ -244,11 +350,29 @@ public class ObservationMapTests
     // WebP er tapsbeheftet og lagrer fargen med halv oppløsning, så tynne linjer avviker mest.
     private const int OutlineTolerance = 40;
 
+    private static readonly SKColor NegativeMarkerFill = new(0xD2, 0xDD, 0xE0);
+
+    // WebP gjør den smale røde streken mørkere, men den er fortsatt tydelig rød.
+    private static void ShouldBeGlyph(SKColor actual)
+    {
+        actual.Green.Should().BeLessThan(100, $"{actual} is the red glyph");
+        (actual.Red - actual.Green).Should().BeGreaterThan(80, $"{actual} is the red glyph");
+    }
+
     private static void ShouldBeNear(SKColor actual, SKColor expected, int tolerance = 16)
     {
         Math.Abs(actual.Red - expected.Red).Should().BeLessThan(tolerance, $"{actual} ≈ {expected}");
         Math.Abs(actual.Green - expected.Green).Should().BeLessThan(tolerance, $"{actual} ≈ {expected}");
         Math.Abs(actual.Blue - expected.Blue).Should().BeLessThan(tolerance, $"{actual} ≈ {expected}");
+    }
+
+    private static int DarkPixels(SKBitmap bitmap, SKRectI area)
+    {
+        var count = 0;
+        for (var y = area.Top; y < area.Bottom; y++)
+            for (var x = area.Left; x < area.Right; x++)
+                if (bitmap.GetPixel(x, y).Green < 128) count++;
+        return count;
     }
 
     private static void ShouldBeTinted(SKColor actual) =>

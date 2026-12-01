@@ -40,4 +40,9 @@
     <EmbeddedResource Include="..\Scripts\BuildHistoricalAreaLocations.sql" Link="Scripts\BuildHistoricalAreaLocations.sql" />
   </ItemGroup>
 
+  <ItemGroup>
+    <!-- Målestokken og kildehenvisningen i observasjonskartene trenger en font, og Linux-utgaven av SkiaSharp finner ingen systemfonter. -->
+    <EmbeddedResource Include="Fonts\Chivo-Regular.ttf" LogicalName="Artskart3.Infrastructure.Fonts.Chivo-Regular.ttf" />
+  </ItemGroup>
+
 </Project>
