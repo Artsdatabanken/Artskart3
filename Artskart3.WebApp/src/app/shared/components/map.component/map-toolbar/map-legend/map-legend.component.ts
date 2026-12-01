@@ -23,8 +23,9 @@ interface LayerLegend {
 
 const SYMBOL_SIZE = 36;
 const CENTER = SYMBOL_SIZE / 2;
+// Punktmarkørene tegnes større enn i kartet, slik at de er lettere å se i tegnforklaringen
 const LOCATION_RADIUS = 12;
-// De små markørene står i samme venstrekant som clustermarkøren
+// Punktmarkørene står i samme venstrekant som clustermarkøren
 const LOCATION_CX = CENTER - CLUSTER_MARKER_RADIUS + LOCATION_RADIUS;
 const POLYGON_OFFSET = (SYMBOL_SIZE - POLYGON_MARKER_SIZE) / 2;
 
@@ -40,7 +41,6 @@ export class MapLegendComponent {
   readonly activeLayers = input<readonly MapLayerDto[]>([]);
   readonly geolocationActive = input(false);
 
-  // Symbolene tegnes etter de samme målene som markørene i kartet
   protected readonly viewBox = `0 0 ${SYMBOL_SIZE} ${SYMBOL_SIZE}`;
   protected readonly center = CENTER;
   protected readonly locationCx = LOCATION_CX;
