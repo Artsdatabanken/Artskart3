@@ -4,7 +4,13 @@
   width: min(28rem, calc(100% - 2rem));
   max-height: calc(100% - 2rem);
   display: flex;
-  z-index: 160;
+  /* Above the place search (100) and loading indicator (120), below the observation panel (160) and the mobile filter sheet (200) */
+  z-index: 150;
+}
+
+/* The open form goes above the observation panel */
+:host(.open) {
+  z-index: 170;
 }
 
 @media (max-width: 768px) {

@@ -21,7 +21,6 @@
 .map-controls {
   position: absolute;
   inset: 0;
-  z-index: 110;
   pointer-events: none;
 }
 
