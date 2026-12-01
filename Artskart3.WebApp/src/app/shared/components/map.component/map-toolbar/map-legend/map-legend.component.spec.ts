@@ -1,5 +1,6 @@
 import { TestBed } from '@angular/core/testing';
 import { TranslateService, provideTranslateService } from '@ngx-translate/core';
+import { firstValueFrom } from 'rxjs';
 import { MapLayerDto } from '@shared/types/api.types';
 import { MapLegendComponent } from './map-legend.component';
 import {
@@ -9,7 +10,6 @@ import {
   POLYGON_MARKER_SIZE,
   SENSITIVE_BORDER_DASH,
   SENSITIVE_BORDER_WIDTH,
-  UNCLUSTERED_LOCATION_RADIUS,
   negativeGlyphPath,
   polygonIconBorderWidth,
   polygonIconPath,
@@ -77,11 +77,17 @@ describe('MapLegendComponent', () => {
     const { element } = await createLegend({ isOpen: true });
     const symbol = (index: number) => element.querySelectorAll('.map-legend-row')[index];
 
-    expect(symbol(0).querySelector('.found-marker')!.getAttribute('r')).toBe(String(UNCLUSTERED_LOCATION_RADIUS));
+    expect(symbol(0).querySelector('.found-marker')!.getAttribute('r')).toBe('12');
     expect(symbol(1).querySelector('.negative-glyph')!.getAttribute('d')).toBe(
-      negativeGlyphPath('absent', UNCLUSTERED_LOCATION_RADIUS, [
+      negativeGlyphPath('absent', 12, [
         Number(symbol(1).querySelector('.negative-marker')!.getAttribute('cx')),
         Number(symbol(1).querySelector('.negative-marker')!.getAttribute('cy')),
+      ]),
+    );
+    expect(symbol(2).querySelector('.negative-glyph')!.getAttribute('d')).toBe(
+      negativeGlyphPath('notRecovered', 12, [
+        Number(symbol(2).querySelector('.negative-marker')!.getAttribute('cx')),
+        Number(symbol(2).querySelector('.negative-marker')!.getAttribute('cy')),
       ]),
     );
     expect(symbol(3).querySelector('.found-marker')!.getAttribute('r')).toBe(String(CLUSTER_MARKER_RADIUS));
@@ -96,6 +102,21 @@ describe('MapLegendComponent', () => {
     expect(sensitive.getAttribute('stroke-width')).toBe(String(SENSITIVE_BORDER_WIDTH));
     expect(sensitive.getAttribute('stroke-dasharray')).toBe(SENSITIVE_BORDER_DASH.join(' '));
     expect(getComputedStyle(sensitive).fillOpacity).toBe('0.06');
+  });
+
+  it('localizes the example count inside both cluster markers', async () => {
+    const { fixture, element } = await createLegend({ isOpen: true });
+    const translate = TestBed.inject(TranslateService);
+    translate.setTranslation('no', { mapToolbar: { legend: { markerCountExample: '0 k' } } });
+    translate.setTranslation('en', { mapToolbar: { legend: { markerCountExample: '0k' } } });
+
+    await firstValueFrom(translate.use('no'));
+    fixture.detectChanges();
+    expect([...element.querySelectorAll('.marker-label')].map((label) => label.textContent?.trim())).toEqual(['0 k', '0 k']);
+
+    await firstValueFrom(translate.use('en'));
+    fixture.detectChanges();
+    expect([...element.querySelectorAll('.marker-label')].map((label) => label.textContent?.trim())).toEqual(['0k', '0k']);
   });
 
   it('viser alltid markørtypene og clusterne når den er åpen', async () => {
