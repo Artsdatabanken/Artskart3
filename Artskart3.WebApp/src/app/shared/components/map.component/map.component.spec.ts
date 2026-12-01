@@ -2518,7 +2518,7 @@ describe('MapComponent', () => {
     beforeEach(() => {
       mapView = TestBed.inject(MapViewService);
       fitExtentSpy = vi.fn();
-      component.map = { fitExtent: fitExtentSpy } as unknown as NbicMapComponent;
+      component.map = { fitExtent: fitExtentSpy, getExtent: () => [10, 20, 30, 40] } as unknown as NbicMapComponent;
       priv(component).mapReady = true;
       priv(component).mapEl = { nativeElement: { getBoundingClientRect: () => rect } };
     });
@@ -2530,6 +2530,14 @@ describe('MapComponent', () => {
 
       expect(fitExtentSpy).toHaveBeenCalledWith([1, 2, 3, 4], 0);
       expect(mapView.requestedExtent()).toBeNull();
+    });
+
+    it('should share the area it fitted to as soon as the requested extent is used', () => {
+      rect = { width: 800, height: 600 };
+      mapView.requestFit([1, 2, 3, 4]);
+      TestBed.tick();
+
+      expect(mapView.currentExtent()).toEqual([10, 20, 30, 40]);
     });
 
     it('should wait while the map is hidden and fit once it becomes visible', () => {

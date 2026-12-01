@@ -1458,6 +1458,52 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/SavedFilters/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    id: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["SharedSavedFilterDto"];
+                    };
+                };
+                /** @description Not Found */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ProblemDetails"];
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/Search/SearchTaxons": {
         parameters: {
             query?: never;
@@ -2612,6 +2658,13 @@ export interface components {
             nameFormatted?: string;
             author?: string;
             rank?: string;
+        };
+        SharedSavedFilterDto: {
+            /** Format: uuid */
+            id?: string;
+            name?: string;
+            filter?: components["schemas"]["ObservationSearchFilterDto"];
+            extent?: components["schemas"]["MapExtentDto"];
         };
         SpeciesDto: {
             /** Format: int32 */
