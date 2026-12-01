@@ -6,6 +6,7 @@ import { buildObservationTree, ObservationGrouping, registrationStatus } from '.
 import { LocaleDatePipe } from '@shared/pipes/locale-date.pipe';
 import { By } from '@angular/platform-browser';
 import { ObservationTreeComponent } from '../observation-tree/observation-tree.component';
+import { LoadingIndicatorComponent } from '../loading-indicator/loading-indicator.component';
 
 const record = (id: number, overrides: Partial<ObservationListInfoDto> = {}): ObservationListInfoDto => ({
   id,
@@ -205,12 +206,18 @@ describe('ObservationList', () => {
   });
 
   it('shows explicit loading and error states and emits retry', async () => {
+    const loadingIndicator = fixture.debugElement.query(By.directive(LoadingIndicatorComponent))
+      .componentInstance as LoadingIndicatorComponent;
+    expect(loadingIndicator.active()).toBe(false);
+
     fixture.componentRef.setInput('requestState', 'loading');
     await fixture.whenStable();
-    expect(fixture.nativeElement.querySelector('[role="status"]')).not.toBeNull();
+    expect(loadingIndicator.active()).toBe(true);
     expect(fixture.nativeElement.querySelector('[role="tree"]')).toBeNull();
+
     fixture.componentRef.setInput('requestState', 'error');
     await fixture.whenStable();
+    expect(loadingIndicator.active()).toBe(false);
     const retry = vi.fn();
     component.retry.subscribe(retry);
     fixture.nativeElement.querySelector('button.retry').click();
