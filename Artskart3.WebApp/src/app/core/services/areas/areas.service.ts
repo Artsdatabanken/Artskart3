@@ -466,15 +466,11 @@ export class AreasService {
     const fidSet = new Set(selectedFids);
     return areas
       .filter((area) => area.fid && fidSet.has(area.fid))
-      .flatMap((area) => this.buildOutlineFeature(area.wktsPolygon, { id: area.id, name: area.name, fid: area.fid }, 1.5) ?? []);
+      .flatMap((area) => this.buildOutlineFeature(area.wktsPolygon, { id: area.id, name: area.name, fid: area.fid }, 4) ?? []);
   }
 
-  /**
-   * Bredere strek enn for områdene, siden en eiendom er liten og omrisset ellers forsvinner
-   * i kartbakgrunnen.
-   */
   buildCadastralUnitOverlayFeatures(cadastralUnits: CadastralUnitDto[]): unknown[] {
-    return cadastralUnits.flatMap((unit) => this.buildOutlineFeature(unit.wktPolygon, { name: unit.id, fid: unit.id }, 3) ?? []);
+    return cadastralUnits.flatMap((unit) => this.buildOutlineFeature(unit.wktPolygon, { name: unit.id, fid: unit.id }, 4) ?? []);
   }
 
   private buildOutlineFeature(wkt: string | null | undefined, properties: Record<string, unknown>, strokeWidth: number): unknown {

@@ -10,7 +10,6 @@ import {
   POLYGON_MARKER_SIZE,
   SENSITIVE_BORDER_DASH,
   SENSITIVE_BORDER_WIDTH,
-  UNCLUSTERED_LOCATION_RADIUS,
   negativeGlyphPath,
   polygonIconBorderWidth,
   polygonIconPath,
@@ -24,8 +23,10 @@ interface LayerLegend {
 
 const SYMBOL_SIZE = 36;
 const CENTER = SYMBOL_SIZE / 2;
-// De små markørene står i samme venstrekant som clustermarkøren
-const LOCATION_CX = CENTER - CLUSTER_MARKER_RADIUS + UNCLUSTERED_LOCATION_RADIUS;
+// Punktmarkørene tegnes større enn i kartet, slik at de er lettere å se i tegnforklaringen
+const LOCATION_RADIUS = 12;
+// Punktmarkørene står i samme venstrekant som clustermarkøren
+const LOCATION_CX = CENTER - CLUSTER_MARKER_RADIUS + LOCATION_RADIUS;
 const POLYGON_OFFSET = (SYMBOL_SIZE - POLYGON_MARKER_SIZE) / 2;
 
 @Component({
@@ -40,17 +41,16 @@ export class MapLegendComponent {
   readonly activeLayers = input<readonly MapLayerDto[]>([]);
   readonly geolocationActive = input(false);
 
-  // Symbolene tegnes etter de samme målene som markørene i kartet
   protected readonly viewBox = `0 0 ${SYMBOL_SIZE} ${SYMBOL_SIZE}`;
   protected readonly center = CENTER;
   protected readonly locationCx = LOCATION_CX;
-  protected readonly locationRadius = UNCLUSTERED_LOCATION_RADIUS;
+  protected readonly locationRadius = LOCATION_RADIUS;
   protected readonly clusterRadius = CLUSTER_MARKER_RADIUS;
   protected readonly borderWidth = BORDER_WIDTH;
   protected readonly sensitiveBorderWidth = SENSITIVE_BORDER_WIDTH;
   protected readonly sensitiveBorderDash = SENSITIVE_BORDER_DASH.join(' ');
-  protected readonly absentGlyph = negativeGlyphPath('absent', UNCLUSTERED_LOCATION_RADIUS, [LOCATION_CX, CENTER]);
-  protected readonly notRecoveredGlyph = negativeGlyphPath('notRecovered', UNCLUSTERED_LOCATION_RADIUS, [LOCATION_CX, CENTER]);
+  protected readonly absentGlyph = negativeGlyphPath('absent', LOCATION_RADIUS, [LOCATION_CX, CENTER]);
+  protected readonly notRecoveredGlyph = negativeGlyphPath('notRecovered', LOCATION_RADIUS, [LOCATION_CX, CENTER]);
   protected readonly polygonPath = polygonIconPath();
   protected readonly polygonBorderWidth = polygonIconBorderWidth(POLYGON_MARKER_SIZE);
   protected readonly polygonTransform = `translate(${POLYGON_OFFSET} ${POLYGON_OFFSET}) scale(${POLYGON_MARKER_SIZE / POLYGON_ICON_VIEWBOX_SIZE})`;

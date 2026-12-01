@@ -50,7 +50,9 @@
         <li class="map-legend-row">
           <svg class="map-legend-symbol" [attr.viewBox]="viewBox" aria-hidden="true">
             <circle class="found-marker" [attr.cx]="center" [attr.cy]="center" [attr.r]="clusterRadius" [attr.stroke-width]="borderWidth" />
-            <text class="marker-label" [attr.x]="center" [attr.y]="center" text-anchor="middle" dominant-baseline="central">10</text>
+            <text class="marker-label" [attr.x]="center" [attr.y]="center" text-anchor="middle" dominant-baseline="central">{{
+              'mapToolbar.legend.markerCountExample' | translate
+            }}</text>
           </svg>
           <span>{{ 'mapToolbar.legend.cluster' | translate }}</span>
         </li>
@@ -60,7 +62,9 @@
             <g [attr.transform]="polygonTransform">
               <path class="polygon-marker" [attr.d]="polygonPath" [attr.stroke-width]="polygonBorderWidth" clip-path="url(#map-legend-polygon-outline)" />
             </g>
-            <text class="marker-label" [attr.x]="center" [attr.y]="center" text-anchor="middle" dominant-baseline="central">10</text>
+            <text class="marker-label" [attr.x]="center" [attr.y]="center" text-anchor="middle" dominant-baseline="central">{{
+              'mapToolbar.legend.markerCountExample' | translate
+            }}</text>
           </svg>
           <span>{{ 'mapToolbar.legend.polygonCluster' | translate }}</span>
         </li>
