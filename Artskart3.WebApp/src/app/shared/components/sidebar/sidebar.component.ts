@@ -46,6 +46,7 @@ import { CustomAreaControlComponent } from '../custom-area-control/custom-area-c
 import { MapViewService } from '../../services/map-view/map-view.service';
 import { ViewPreferencesService } from '../../services/view-preferences/view-preferences.service';
 import { LoggingService } from '../../logging.service';
+import { MapControlTooltipDirective } from '../map.component/map-control-tooltip/map-control-tooltip.directive';
 
 // adb-radio-group can't select an empty value, so "Alle" (id null) needs a value of its own.
 const ALL_REGISTRATION_STATUSES = 'all';
@@ -120,6 +121,7 @@ function selectAllState(ids: readonly number[], selectedIds: readonly number[]):
     HighlightTextComponent,
     CadastralUnitSearchComponent,
     CustomAreaControlComponent,
+    MapControlTooltipDirective,
   ],
   schemas: [CUSTOM_ELEMENTS_SCHEMA],
   templateUrl: './sidebar.component.html',
@@ -144,6 +146,7 @@ export class SidebarComponent {
   private readonly preferences = inject(ViewPreferencesService);
 
   readonly saveFilterRequested = output<void>();
+  readonly shareFilterRequested = output<void>();
 
   readonly showUseDefaultFilter = computed(
     () => this.authService.isAuthenticated() && !this.searchFilter.hasActiveFilter() && this.savedFilterService.defaultFilter() !== null,

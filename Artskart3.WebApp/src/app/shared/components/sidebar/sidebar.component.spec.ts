@@ -953,6 +953,19 @@ describe('SidebarComponent – lagrede filtre', () => {
     expect(emitted).toHaveBeenCalled();
   });
 
+  it('viser delingsknappen også for anonyme brukere og sier fra når den trykkes', () => {
+    const emitted = vi.fn();
+    fixture.componentInstance.shareFilterRequested.subscribe(emitted);
+
+    const button = fixture.nativeElement.querySelector('.sidebar-actions adb-icon-button') as HTMLElement;
+    expect(button.getAttribute('aria-label')).toBe('shareFilter.button');
+    expect(button.parentElement!.classList).toContain('map-control-tooltip-anchor');
+    expect(button.parentElement!.querySelector('.map-control-tooltip')?.textContent?.trim()).toBe('shareFilter.tooltip');
+    button.click();
+
+    expect(emitted).toHaveBeenCalled();
+  });
+
   it('viser «Aktiver standardfilter» i stedet for «Tøm filter» når ingen filtre er satt', () => {
     isAuthenticated.set(true);
     defaultFilter.set({ id: 'a', name: 'Standard', filter: {}, isDefault: true });

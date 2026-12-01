@@ -778,7 +778,10 @@ export class MapComponent implements AfterViewInit, OnDestroy {
     // Kartet kan nettopp ha blitt synlig før OpenLayers' egen ResizeObserver har oppdatert størrelsen.
     this.zoomControl?.getMap()?.updateSize();
     const extent = this.mapView.consumeRequestedExtent();
-    if (extent) this.map.fitExtent(extent, 0);
+    if (!extent) return;
+    this.map.fitExtent(extent, 0);
+    const fitted = this.readValidExtent();
+    if (fitted) this.mapView.currentExtent.set(fitted);
   }
 
   private handleAreaMarkerClick(features: PointerClickFeature[] | null): void {

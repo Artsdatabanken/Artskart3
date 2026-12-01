@@ -631,6 +631,7 @@
     "useDefault": "Aktiver standardfilter",
     "notFound": "Fant ikke det lagrede filteret. Det kan være slettet.",
     "activateFailed": "Kunne ikke aktivere det lagrede filteret.",
+    "activated": "Viser det lagrede filteret «{{name}}».",
     "name": "Navn på filter",
     "link": "Lenke til filter",
     "activate": "Aktiver filter",
@@ -647,8 +648,23 @@
     "deleted": "Filteret er slettet.",
     "deleteFailed": "Kunne ikke slette filteret.",
     "loadError": "Kunne ikke laste lagrede filter.",
-    "noFilters": "Du har ingen lagrede filter.",
-    "loginRequired": "Du må være logget inn for å aktivere et lagret filter."
+    "noFilters": "Du har ingen lagrede filter."
+  },
+  "shareFilter": {
+    "button": "Del filter",
+    "buttonAriaLabel": "Del filteret {{name}}",
+    "tooltip": "Del filteret som en lenke",
+    "title": "Del filter",
+    "linkLabel": "Lenke",
+    "copy": "Kopier lenke",
+    "copied": "Kopiert",
+    "copiedAnnouncement": "Lenken er kopiert.",
+    "copyFailed": "Kunne ikke kopiere lenken. Marker den og kopier den selv.",
+    "shareVia": "Del …",
+    "snapshotHint": "Lenken viser filteret og kartutsnittet slik de er nå. Endringer du gjør senere, blir ikke med.",
+    "savedHint": "Alle med lenken kan se filteret og navnet «{{name}}». Sletter du filteret i Mitt Artskart, slutter lenken å virke.",
+    "tooLong": "Filteret er for stort til å deles som lenke. Lagre det, så får du en kort lenke.",
+    "tooLongLogin": "Filteret er for stort til å deles som lenke. Logg inn for å lagre det, så får du en kort lenke. Filteret er her fortsatt når du kommer tilbake."
   },
   "filterLink": {
     "dropped": "Noen filtre i lenken finnes ikke, og treffene kan avvike: {{names}}",

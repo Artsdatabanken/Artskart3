@@ -1,0 +1,31 @@
+.link-input {
+  width: 100%;
+  box-sizing: border-box;
+  padding: var(--adb-spacing-xsm);
+  background-color: var(--adb-surface-base-primary);
+  color: var(--adb-text-base-primary);
+  /* Under 16 px makes iOS Safari zoom in on focus */
+  font-size: var(--adb-font-size-base);
+  text-overflow: ellipsis;
+}
+
+.hint {
+  margin: var(--adb-spacing-xsm) 0 0;
+  color: var(--adb-text-base-secondary);
+  font-size: var(--adb-font-size-3);
+}
+
+.hint.intro {
+  margin: 0 0 var(--adb-spacing-sm);
+  color: var(--adb-text-base-primary);
+  font-size: var(--adb-font-size-base);
+}
+
+.copy-failed {
+  color: var(--adb-text-brand-1);
+}
+
+.native-share {
+  display: inline-block;
+  margin-top: var(--adb-spacing-sm);
+}
