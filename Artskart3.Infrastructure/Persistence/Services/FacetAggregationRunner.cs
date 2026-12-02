@@ -1,3 +1,4 @@
+using System.Runtime.ExceptionServices;
 using Artskart3.Core.Application.Configuration;
 using Artskart3.Core.Application.DTOs;
 using Artskart3.Core.Application.Services;
@@ -125,36 +126,63 @@ public class FacetAggregationRunner : IFacetAggregationRunner
 
         using var gate = new SemaphoreSlim(concurrency, concurrency);
 
+        // Feiler én jobb, feiler hele svaret. De andre avbrytes så de frigir plassene sine.
+        using var failure = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        Exception? firstError = null;
+
         var tasks = jobs.Select(async job =>
         {
-            await gate.WaitAsync(cancellationToken);
             try
             {
-                await _limiter.RunAsync(async token =>
-                {
-                    // Egen context per jobb, og den lukkes før plassene frigis. Antall åpne
-                    // tilkoblinger er derfor aldri høyere enn taket.
-                    await using var context = new ArtskartDbContext(_contextOptions);
-
-                    var repository = new SearchRepository(
-                        context,
-                        _repositoryLogger,
-                        _paginationOptions,
-                        _areaHierarchy,
-                        _taxonHierarchy,
-                        _cadastralUnits,
-                        _customAreas);
-
-                    await job(repository, token);
-                    return true;
-                }, cancellationToken);
+                await RunJobAsync(job, gate, failure.Token);
             }
-            finally
+            catch (Exception ex) when (!failure.IsCancellationRequested)
             {
-                gate.Release();
+                Interlocked.CompareExchange(ref firstError, ex, null);
+                await failure.CancelAsync();
+                throw;
             }
-        });
+        }).ToList();
 
-        await Task.WhenAll(tasks);
+        try
+        {
+            await Task.WhenAll(tasks);
+        }
+        catch when (firstError is not null)
+        {
+            // WhenAll kaster feilen til den første jobben i listen, som kan være en avbrutt.
+            ExceptionDispatchInfo.Capture(firstError).Throw();
+        }
+    }
+
+    private async Task RunJobAsync(
+        Func<SearchRepository, CancellationToken, Task> job, SemaphoreSlim gate, CancellationToken cancellationToken)
+    {
+        await gate.WaitAsync(cancellationToken);
+        try
+        {
+            await _limiter.RunAsync(async token =>
+            {
+                // Egen context per jobb, og den lukkes før plassene frigis. Antall åpne
+                // tilkoblinger er derfor aldri høyere enn taket.
+                await using var context = new ArtskartDbContext(_contextOptions);
+
+                var repository = new SearchRepository(
+                    context,
+                    _repositoryLogger,
+                    _paginationOptions,
+                    _areaHierarchy,
+                    _taxonHierarchy,
+                    _cadastralUnits,
+                    _customAreas);
+
+                await job(repository, token);
+                return true;
+            }, cancellationToken);
+        }
+        finally
+        {
+            gate.Release();
+        }
     }
 }

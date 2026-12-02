@@ -2357,6 +2357,88 @@ public class SearchRepositoryIntegrationTests : IAsyncLifetime
         }
     }
 
+    /// <summary>
+    /// Med historiske områder og egendefinerte områder blir grunnspørringen en lokasjonsliste,
+    /// og den samlede grupperingen legges oppå den. Lokasjonslisten er så liten at det
+    /// egendefinerte området går som JSON, ikke via den lagrede listen.
+    /// </summary>
+    [Fact]
+    public async Task FacetAggregationRunner_WithLocationList_GivesTheSameCountsAsSeparateQueries()
+    {
+        const int historicalAreaId = 981994;
+        int[] locationIds = [_locationOne.Id, _locationTwo.Id];
+        await SeedHistoricalAreaLocationsAsync(historicalAreaId, locationIds);
+
+        try
+        {
+            // Radene lokasjonslisten leser, av alle områdetyper.
+            var rows = _context.Set<ObservationEntityIndex>().Where(x =>
+                x.LocationId != null && locationIds.Contains(x.LocationId.Value));
+            var observations = await rows.Select(x => x.ObservationId).Distinct().CountAsync();
+            var variants = await rows
+                .Select(x => new
+                {
+                    x.ObservationId, x.TaxonGroupId, x.CategoryId, x.BehaviorId, x.BasisOfRecordId, x.InstitutionOrgId,
+                    x.RegistrationStatusId, x.HasMediaFiles, x.Sensitive, x.ChangedByAnnotation,
+                    x.UncertainIdentification, x.Introduced, x.HiddenByAnnotation,
+                })
+                .Distinct()
+                .CountAsync();
+            observations.Should().BeGreaterThan(0);
+            variants.Should().Be(observations, "den samlede tellingen forutsetter like verdier i alle radene til et funn");
+
+            var recorder = new CommandRecorder();
+            var options = new DbContextOptionsBuilder<ArtskartDbContext>()
+                .UseSqlServer(_db.ConnectionString, x => x.UseNetTopologySuite())
+                .ConfigureWarnings(w => w.Ignore(RelationalEventId.PendingModelChangesWarning))
+                .AddInterceptors(new QueryHintInterceptor(), recorder)
+                .Options;
+            var facetOptions = Options.Create(new FacetCountOptions());
+            var runner = new FacetAggregationRunner(
+                options, NullLogger<SearchRepository>.Instance, Options.Create(new PaginationOptions()),
+                new StubAreaHierarchyService(), new StubTaxonHierarchyService(), new StubCadastralUnitService(),
+                new StubCustomAreaService([]), new FacetQueryLimiter(facetOptions), facetOptions);
+            var repository = CreateRepositoryWithSplit(locationIds, split: null);
+
+            ObservationSearchFilterDto[] filters =
+            [
+                new() { HistoricalAreaIds = [historicalAreaId] },
+                new() { CustomAreaWkt = CustomAreaWkt },
+            ];
+
+            foreach (var filter in filters)
+            {
+                var mask = FilterMask.Select(filter);
+                var resolved = await repository.ResolveFacetFilterAsync(filter);
+                var totals = FacetCountCacheDimensions.MaskFacets
+                    .SelectMany(f => f.CountsFalse ? new[] { (f, true), (f, false) } : [(f, true)])
+                    .Select(x => FacetCountCacheDimensions.SelectMask(x.f, x.Item2, filter))
+                    .ToList();
+                recorder.Commands.Clear();
+
+                var actual = await runner.AggregateAsync(resolved, FacetCountCacheDimensions.All, totals, mask);
+
+                recorder.Commands.Should().ContainSingle(sql => sql.Contains("MAX_GRANT_PERCENT = 50"));
+
+                for (var n = 0; n < FacetCountCacheDimensions.All.Count; n++)
+                {
+                    var facet = FacetCountCacheDimensions.All[n];
+                    actual.Dimensions[n].Should().BeEquivalentTo(
+                        await repository.AggregateFacetCountsAsync(resolved, facet, mask), facet.Key);
+                }
+
+                for (var n = 0; n < totals.Count; n++)
+                    actual.Totals[n].Should().Be(await repository.AggregateFacetTotalAsync(resolved, totals[n]));
+
+                actual.Dimensions[0].Should().NotBeEmpty();
+            }
+        }
+        finally
+        {
+            await RemoveHistoricalAreaLocationsAsync(historicalAreaId);
+        }
+    }
+
     private SearchRepository CreateRepositoryWithSplit(
         int[] locationIds, CustomAreaSplit? split, IAreaCountCacheService? areaCache = null) =>
         new(_context, NullLogger<SearchRepository>.Instance, Options.Create(new PaginationOptions()),

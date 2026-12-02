@@ -380,4 +380,53 @@ public class SearchControllerTests
 
         result.Should().BeOfType<OkObjectResult>();
     }
+
+    // -----------------------------------------------------------------------
+    // GetFacetCounts
+    // -----------------------------------------------------------------------
+
+    private void FacetCountsThrow(Exception exception) =>
+        _facetCountServiceMock
+            .Setup(s => s.GetFacetCountsAsync(It.IsAny<IObservationFilter>(), It.IsAny<IReadOnlyList<string>>(),
+                It.IsAny<IReadOnlyList<string>>(), It.IsAny<bool>(), It.IsAny<CancellationToken>()))
+            .ThrowsAsync(exception);
+
+    /// <summary>
+    /// Frontend avbryter forrige kall ved hver filterendring. SqlClient kan da kaste andre
+    /// unntak enn OperationCanceledException.
+    /// </summary>
+    [Fact]
+    public async Task GetFacetCounts_WhenTheClientCancels_ReturnsEmptyWithoutLoggingAnError()
+    {
+        using var cancelled = new CancellationTokenSource();
+        await cancelled.CancelAsync();
+        FacetCountsThrow(new InvalidOperationException());
+
+        var result = await _sut.GetFacetCounts("taxonGroup", cancellationToken: cancelled.Token);
+
+        result.Result.Should().BeOfType<EmptyResult>();
+        _loggerMock.Verify(l => l.Log(LogLevel.Error, It.IsAny<EventId>(), It.IsAny<It.IsAnyType>(),
+            It.IsAny<Exception?>(), It.IsAny<Func<It.IsAnyType, Exception?, string>>()), Times.Never);
+    }
+
+    [Fact]
+    public async Task GetFacetCounts_WhenTheLimiterTimesOut_Returns503()
+    {
+        FacetCountsThrow(new TimeoutException());
+
+        var result = await _sut.GetFacetCounts("taxonGroup");
+
+        result.Result.Should().BeOfType<ObjectResult>()
+            .Which.StatusCode.Should().Be(StatusCodes.Status503ServiceUnavailable);
+    }
+
+    [Fact]
+    public async Task GetFacetCounts_WhenTheCountFails_Rethrows()
+    {
+        FacetCountsThrow(new InvalidOperationException());
+
+        var act = () => _sut.GetFacetCounts("taxonGroup");
+
+        await act.Should().ThrowAsync<InvalidOperationException>();
+    }
 }

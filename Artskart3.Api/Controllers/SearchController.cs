@@ -443,6 +443,17 @@ public class SearchController : ControllerBase
 
             return Ok(result);
         }
+        catch (Exception) when (cancellationToken.IsCancellationRequested)
+        {
+            // Frontend avbryter forrige kall hver gang filteret endres. Det er ingen å svare.
+            return new EmptyResult();
+        }
+        catch (TimeoutException ex)
+        {
+            _logger.LogWarning(ex, "Fasett-tellingen brukte for lang tid for filter: {Filter}", filter);
+            return StatusCode(StatusCodes.Status503ServiceUnavailable,
+                new { error = "Fasett-tallene tok for lang tid. Prøv igjen." });
+        }
         catch (Exception ex)
         {
             _logger.LogError(ex, "Feil ved henting av fasett-tall for filter: {Filter}", filter);
