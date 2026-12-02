@@ -19,6 +19,14 @@
           <strong>{{ place.name }}</strong>{{ place.name && place.areas ? ', ' : '' }}{{ place.areas }}
         </div>
       }
+      @if (place.coordinatePrecision !== null) {
+        <div class="precision">
+          {{
+            'observationList.coordinatePrecision'
+              | translate: { precision: place.coordinatePrecision | meterUnit: language() : 'long' }
+          }}
+        </div>
+      }
     }
     @if (requestState() === 'ready') {
       <div>

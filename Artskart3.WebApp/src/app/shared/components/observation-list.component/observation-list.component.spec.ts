@@ -246,6 +246,20 @@ describe('ObservationList', () => {
     expect(component.location()).toBeNull();
   });
 
+  it('shows the coordinate precision in the header only for a single location', async () => {
+    const headerPrecision = () => fixture.nativeElement.querySelector('.header .precision');
+    expect(headerPrecision()).toBeNull();
+
+    fixture.componentRef.setInput('observationList', [record(1, { coordinatePrecision: 100 }), record(2, { coordinatePrecision: 100 })]);
+    await fixture.whenStable();
+    expect(component.location()?.coordinatePrecision).toBe(100);
+    expect(headerPrecision()).not.toBeNull();
+
+    fixture.componentRef.setInput('selection', { key: 2, kind: 'selection', locationIds: [5, 6], geometryLabel: 'UTM33 1, 2' });
+    await fixture.whenStable();
+    expect(headerPrecision()).toBeNull();
+  });
+
   it('shows explicit loading and error states and emits retry', async () => {
     const loadingIndicator = fixture.debugElement.query(By.directive(LoadingIndicatorComponent))
       .componentInstance as LoadingIndicatorComponent;
