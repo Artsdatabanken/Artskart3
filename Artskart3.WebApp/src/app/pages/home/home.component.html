@@ -55,7 +55,7 @@
 
   <div class="tab-panels">
     <div class="tab-panel" [class.tab-panel-hidden]="activeTab() !== 0">
-      <app-map [mobileFilterOpen]="isFilterOpen()" (detailsOpened)="activeTab.set(0)"></app-map>
+      <app-map (detailsOpened)="activeTab.set(0)"></app-map>
     </div>
     <div class="tab-panel" [class.tab-panel-hidden]="activeTab() !== 1">
       <app-list-view [active]="activeTab() === 1" (observationShown)="activeTab.set(0)" />

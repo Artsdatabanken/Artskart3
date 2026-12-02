@@ -183,20 +183,6 @@ describe('HomeComponent', () => {
   });
 
   describe('filterpanelet', () => {
-    it('sender filterpanelets tilstand til kartet', async () => {
-      await create(null);
-      const map = fixture.nativeElement.querySelector('app-map') as HTMLElement & { mobileFilterOpen: boolean };
-      const handle: HTMLElement = fixture.nativeElement.querySelector('.sheet-handle');
-
-      expect(map.mobileFilterOpen).toBe(false);
-      handle.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
-      TestBed.tick();
-      expect(map.mobileFilterOpen).toBe(true);
-      handle.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
-      TestBed.tick();
-      expect(map.mobileFilterOpen).toBe(false);
-    });
-
     it('lukker filterpanelet og viser kartet når tegningen starter', async () => {
       await create(null);
       const component = fixture.componentInstance;

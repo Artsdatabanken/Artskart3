@@ -1,4 +1,4 @@
-import { Component, CUSTOM_ELEMENTS_SCHEMA, effect, inject, input, model, output, signal } from '@angular/core';
+import { Component, CUSTOM_ELEMENTS_SCHEMA, inject, input, model, output, signal } from '@angular/core';
 import { TranslateModule } from '@ngx-translate/core';
 import { MapLayerService } from '@shared/services/map/map-layer.service';
 import { ClusteringLock, MapToolbarMenu, MapToolbarMenuItemChange } from './map-toolbar.constants';
@@ -21,18 +21,9 @@ export class MapToolbarComponent {
   readonly clusteringLock = input<ClusteringLock | null>(null);
   readonly geolocationActive = input(false);
   readonly legendHidden = input(false);
-  readonly mobileFilterOpen = input(false);
 
   protected readonly openMenu = signal<MapToolbarMenu | null>(null);
-  protected readonly legendOpen = signal(false);
   protected readonly activeLayers = inject(MapLayerService).activeLayers;
-
-  private readonly closeMenusForMobileFilter = effect(() => {
-    if (this.mobileFilterOpen()) {
-      this.openMenu.set(null);
-      this.legendOpen.set(false);
-    }
-  });
 
   onButtonClick(iconName: string): void {
     this.iconClick.emit(iconName);

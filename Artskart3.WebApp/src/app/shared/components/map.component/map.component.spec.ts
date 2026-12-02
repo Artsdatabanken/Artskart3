@@ -111,18 +111,6 @@ describe('MapComponent lifecycle', () => {
     expect(initialize).toHaveBeenCalledOnce();
   });
 
-  it('passes the mobile filter state to the toolbar', () => {
-    const element: HTMLElement = fixture.nativeElement;
-    const button = element.querySelector('adb-icon-button[aria-label="mapToolbar.layersAriaLabel"]')!;
-    button.dispatchEvent(new Event('click'));
-    fixture.detectChanges();
-    expect(element.querySelector('#map-layers-heading')).not.toBeNull();
-
-    fixture.componentRef.setInput('mobileFilterOpen', true);
-    fixture.detectChanges();
-    expect(element.querySelector('#map-layers-heading')).toBeNull();
-  });
-
   it('cancels pending initialization when destroyed before the delay expires', async () => {
     const initialize = vi.spyOn(lifecycle(), 'initializeMap');
     const emit = vi.spyOn(component.mapReadyAction, 'emit');

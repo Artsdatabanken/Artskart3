@@ -13,7 +13,6 @@ import {
   Component,
   DestroyRef,
   ElementRef,
-  input,
   output,
   ViewChild,
   OnDestroy,
@@ -118,7 +117,6 @@ export class MapComponent implements AfterViewInit, OnDestroy {
   private readonly mapControls = viewChild.required<ElementRef<HTMLDivElement>>('mapControls');
   readonly mapReadyAction = output<boolean>();
   readonly detailsOpened = output<void>();
-  readonly mobileFilterOpen = input(false);
   readonly observationPanel = viewChild(ObservationPanelComponent);
   private activeObservationPoint: ActiveObservationPoint | null = null;
   private observationFilterInitialized = false;

@@ -135,6 +135,12 @@
 }
 
 @media (max-width: 768px) {
+  app-home:has(.sidebar.open) app-map-toolbar,
+  .layout-container:has(> app-feedback-panel.open) app-map-toolbar,
+  app-map:has(app-observation-panel app-observation-list:not([hidden]), app-observation-panel app-observation-details) app-map-toolbar {
+    display: none;
+  }
+
   #Coi-Renew {
     display: none !important;
   }
