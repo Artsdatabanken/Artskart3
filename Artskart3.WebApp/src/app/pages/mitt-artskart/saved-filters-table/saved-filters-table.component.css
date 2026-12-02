@@ -35,6 +35,12 @@
   }
 }
 
+.link-cell {
+  display: flex;
+  gap: var(--adb-spacing-xsm);
+  align-items: center;
+}
+
 .delete-column {
   width: 1%;
   text-align: center;

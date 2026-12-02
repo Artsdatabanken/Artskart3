@@ -3,7 +3,7 @@ import { CUSTOM_ELEMENTS_SCHEMA, signal } from '@angular/core';
 import { ActivatedRoute, convertToParamMap, ParamMap, Router } from '@angular/router';
 import { provideHttpClient } from '@angular/common/http';
 import { provideHttpClientTesting } from '@angular/common/http/testing';
-import { TranslateModule } from '@ngx-translate/core';
+import { TranslateModule, TranslateService } from '@ngx-translate/core';
 import { BehaviorSubject, of } from 'rxjs';
 import { HomeComponent } from './home.component';
 import { MapComponent } from '../../shared/components/map.component/map.component';
@@ -12,19 +12,22 @@ import { GalleryViewComponent } from '../../shared/components/gallery-view/galle
 import { SidebarComponent } from '../../shared/components/sidebar/sidebar.component';
 import { ResizablePanelComponent } from '../../shared/components/resizable-panel/resizable-panel.component';
 import { SaveFilterDialogComponent } from '../../shared/components/save-filter-dialog/save-filter-dialog.component';
+import { ShareFilterDialogComponent } from '../../shared/components/share-filter-dialog/share-filter-dialog.component';
 import { AuthService } from '../../shared/services/auth/auth.service';
 import { SavedFilterService } from '../../shared/services/saved-filter/saved-filter.service';
 import { AlertService } from '../../shared/services/alert/alert.service';
-import { SavedFilterDto } from '../../shared/types/api.types';
+import { SharedSavedFilterDto } from '../../shared/types/api.types';
 import { CustomAreaDrawingService } from '../../shared/services/custom-area-drawing/custom-area-drawing.service';
 import { FilterLinkService } from '../../shared/services/filter-link/filter-link.service';
+import { ShareFilterService } from '../../shared/services/share-filter/share-filter.service';
+import { MapViewService } from '../../shared/services/map-view/map-view.service';
 
 describe('HomeComponent', () => {
   let fixture: ComponentFixture<HomeComponent>;
   let queryParamMap: BehaviorSubject<ParamMap>;
   let session: unknown;
 
-  const savedFilter: SavedFilterDto = { id: 'abc', name: 'Fugler', filter: { taxonGroupIds: [1] }, isDefault: false };
+  const savedFilter: SharedSavedFilterDto = { id: 'abc', name: 'Fugler', filter: { taxonGroupIds: [1] } };
   const router = { navigate: vi.fn() };
   const authService = {
     isAuthenticated: signal(true),
@@ -32,11 +35,12 @@ describe('HomeComponent', () => {
     login: vi.fn(),
   };
   const savedFilterService = {
-    findById: vi.fn(),
+    getShared: vi.fn(),
     activate: vi.fn().mockResolvedValue(undefined),
   };
-  const alertService = { showError: vi.fn(), showSuccess: vi.fn() };
+  const alertService = { showError: vi.fn(), showSuccess: vi.fn(), showInfo: vi.fn() };
   const filterLinkService = { apply: vi.fn().mockResolvedValue(undefined) };
+  const shareFilter = { restoreAfterLogin: vi.fn().mockResolvedValue(false) };
 
   async function create(filterId: string | null): Promise<void> {
     await createWithParams(filterId ? { savedFilter: filterId } : {});
@@ -56,10 +60,21 @@ describe('HomeComponent', () => {
         { provide: SavedFilterService, useValue: savedFilterService },
         { provide: AlertService, useValue: alertService },
         { provide: FilterLinkService, useValue: filterLinkService },
+        { provide: ShareFilterService, useValue: shareFilter },
       ],
     })
       .overrideComponent(HomeComponent, {
-        remove: { imports: [MapComponent, ListViewComponent, GalleryViewComponent, SidebarComponent, ResizablePanelComponent, SaveFilterDialogComponent] },
+        remove: {
+          imports: [
+            MapComponent,
+            ListViewComponent,
+            GalleryViewComponent,
+            SidebarComponent,
+            ResizablePanelComponent,
+            SaveFilterDialogComponent,
+            ShareFilterDialogComponent,
+          ],
+        },
         add: { schemas: [CUSTOM_ELEMENTS_SCHEMA] },
       })
       .compileComponents();
@@ -70,22 +85,23 @@ describe('HomeComponent', () => {
 
   beforeEach(() => {
     vi.clearAllMocks();
-    sessionStorage.clear();
+    shareFilter.restoreAfterLogin.mockReset().mockResolvedValue(false);
     session = [{ type: 'sub', value: '1' }];
   });
 
-  it('aktiverer filteret og fjerner parameteren fra URL-en', async () => {
-    savedFilterService.findById.mockReturnValue(of(savedFilter));
+  it('aktiverer filteret, viser navnet og fjerner parameteren fra URL-en', async () => {
+    savedFilterService.getShared.mockReturnValue(of(savedFilter));
 
     await create('abc');
 
-    expect(savedFilterService.findById).toHaveBeenCalledWith('abc');
+    expect(savedFilterService.getShared).toHaveBeenCalledWith('abc');
     expect(savedFilterService.activate).toHaveBeenCalledWith(savedFilter);
+    expect(alertService.showInfo).toHaveBeenCalledWith('savedFilters.activated');
     expect(router.navigate).toHaveBeenCalledWith([], expect.objectContaining({ queryParams: { savedFilter: null }, replaceUrl: true }));
   });
 
   it('viser en feil når filteret ikke finnes, og fjerner parameteren', async () => {
-    savedFilterService.findById.mockReturnValue(of(null));
+    savedFilterService.getShared.mockReturnValue(of(null));
 
     await create('slettet');
 
@@ -94,34 +110,76 @@ describe('HomeComponent', () => {
     expect(router.navigate).toHaveBeenCalled();
   });
 
-  it('sender anonyme brukere til innlogging', async () => {
-    session = null;
+  it('korter av lange filternavn i meldingen, siden hvem som helst kan navngi et delt filter', async () => {
+    const instant = vi.spyOn(TranslateService.prototype, 'instant');
+    savedFilterService.getShared.mockReturnValue(of({ ...savedFilter, name: 'x'.repeat(61) }));
 
     await create('abc');
 
-    expect(authService.login).toHaveBeenCalled();
-    expect(savedFilterService.findById).not.toHaveBeenCalled();
+    expect(instant).toHaveBeenCalledWith('savedFilters.activated', { name: `${'x'.repeat(59)}…` });
+    instant.mockRestore();
   });
 
-  it('sender ikke brukeren til innlogging på nytt hvis de kommer tilbake fortsatt utlogget', async () => {
+  it('aktiverer filteret én gang selv om andre parametre endres før det fjernes', async () => {
+    savedFilterService.getShared.mockReturnValue(of(savedFilter));
+    await create('abc');
+
+    queryParamMap.next(convertToParamMap({ savedFilter: 'abc', observationId: '7' }));
+    await fixture.whenStable();
+
+    expect(savedFilterService.getShared).toHaveBeenCalledTimes(1);
+    expect(alertService.showInfo).toHaveBeenCalledTimes(1);
+  });
+
+  it('aktiverer delte filtre uten innlogging', async () => {
     session = null;
-    sessionStorage.setItem('artskart.savedFilter.loginAttempted', String(Date.now()));
+    savedFilterService.getShared.mockReturnValue(of(savedFilter));
 
     await create('abc');
 
     expect(authService.login).not.toHaveBeenCalled();
-    expect(alertService.showError).toHaveBeenCalled();
-    expect(router.navigate).toHaveBeenCalled();
+    expect(savedFilterService.activate).toHaveBeenCalledWith(savedFilter);
   });
 
-  it('tilbyr innlogging igjen når et tidligere forsøk ble avbrutt for en stund siden', async () => {
-    session = null;
-    sessionStorage.setItem('artskart.savedFilter.loginAttempted', String(Date.now() - 10 * 60 * 1000));
+  describe('deling etter innlogging', () => {
+    it('åpner delingsdialogen igjen og fjerner merket fra URL-en når brukeren kommer tilbake fra innloggingen', async () => {
+      shareFilter.restoreAfterLogin.mockResolvedValue(true);
 
-    await create('abc');
+      await createWithParams({ shareLogin: '1' });
 
-    expect(authService.login).toHaveBeenCalled();
-    expect(alertService.showError).not.toHaveBeenCalled();
+      expect(shareFilter.restoreAfterLogin).toHaveBeenCalledWith(true);
+      expect(router.navigate).toHaveBeenCalledWith([], expect.objectContaining({ queryParams: { shareLogin: null }, replaceUrl: true }));
+      expect(fixture.componentInstance.showShareFilterModal()).toBe(true);
+    });
+
+    it('åpner dialogen uten å vente på kartet, som kanskje er skjult bak listen', async () => {
+      shareFilter.restoreAfterLogin.mockImplementation(async () => {
+        TestBed.inject(MapViewService).requestFit([1, 2, 3, 4]);
+        return true;
+      });
+
+      await createWithParams({ shareLogin: '1' });
+
+      expect(fixture.componentInstance.showShareFilterModal()).toBe(true);
+      expect(TestBed.inject(MapViewService).intendedExtent()).toEqual([1, 2, 3, 4]);
+    });
+
+    it('legger filteret tilbake uten dialog når brukeren kom tilbake utlogget', async () => {
+      shareFilter.restoreAfterLogin.mockResolvedValue(true);
+      session = null;
+
+      await createWithParams({ shareLogin: '1' });
+
+      expect(shareFilter.restoreAfterLogin).toHaveBeenCalledWith(true);
+      expect(fixture.componentInstance.showShareFilterModal()).toBe(false);
+    });
+
+    it('ber om å forkaste et lagret filter når sidelastingen ikke kommer fra delingsinnloggingen', async () => {
+      await create(null);
+
+      expect(shareFilter.restoreAfterLogin).toHaveBeenCalledWith(false);
+      expect(fixture.componentInstance.showShareFilterModal()).toBe(false);
+    });
   });
 
   describe('filterpanelet', () => {
@@ -177,7 +235,7 @@ describe('HomeComponent', () => {
   it('gjør ingenting uten parameter', async () => {
     await create(null);
 
-    expect(savedFilterService.findById).not.toHaveBeenCalled();
+    expect(savedFilterService.getShared).not.toHaveBeenCalled();
     expect(filterLinkService.apply).not.toHaveBeenCalled();
     expect(router.navigate).not.toHaveBeenCalled();
   });

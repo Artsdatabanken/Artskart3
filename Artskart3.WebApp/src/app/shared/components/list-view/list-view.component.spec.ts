@@ -12,6 +12,7 @@ import { RiskCategoryBadgeComponent } from '../risk-category-badge/risk-category
 import { MapViewService } from '../../services/map-view/map-view.service';
 import { ObservationDto } from '../../types/api.types';
 import { ListObservationDetailsComponent } from '../list-observation-details/list-observation-details.component';
+import { LoadingIndicatorComponent } from '../loading-indicator/loading-indicator.component';
 
 describe('ListViewComponent', () => {
   let component: ListViewComponent;
@@ -44,8 +45,11 @@ describe('ListViewComponent', () => {
     return fixture.nativeElement.querySelector('.show-on-map');
   }
 
-  it('should create', () => {
+  it('keeps the loading indicator mounted and activates it while observations load', () => {
     expect(component).toBeTruthy();
+    const indicator = fixture.debugElement.query(By.directive(LoadingIndicatorComponent));
+    expect(indicator).toBeTruthy();
+    expect(indicator.componentInstance.active()).toBe(true);
   });
 
   it('should initialize with page 1', () => {

@@ -10,9 +10,11 @@
     />
   }
   <div class="results">
-    @if (observationsResource.isLoading()) {
-      <p class="status-message">{{ 'common.loading' | translate }}</p>
-    }
+    <app-loading-indicator
+      [active]="observationsResource.isLoading()"
+      [variant]="'inline'"
+      [label]="'observationList.loading' | translate"
+    />
 
     @if (observationsResource.error()) {
       <p class="status-message error">{{ 'common.error' | translate }}</p>

@@ -22,7 +22,7 @@
     [isDraggable]="true"
     (widthChanged)="onFilterPanelResize($event)"
   >
-    <app-sidebar (saveFilterRequested)="showSaveFilterModal.set(true)"></app-sidebar>
+    <app-sidebar (saveFilterRequested)="showSaveFilterModal.set(true)" (shareFilterRequested)="showShareFilterModal.set(true)"></app-sidebar>
   </app-resizable-panel>
 </aside>
 
@@ -69,6 +69,7 @@
 </div>
 
 <app-save-filter-dialog [(open)]="showSaveFilterModal" />
+<app-share-filter-dialog [(open)]="showShareFilterModal" />
 
 <!-- Export name prompt modal -->
 <app-modal

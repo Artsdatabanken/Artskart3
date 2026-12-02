@@ -3,7 +3,7 @@ import { DOCUMENT } from '@angular/common';
 import { TranslateModule, TranslateService } from '@ngx-translate/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { ActivatedRoute, Router } from '@angular/router';
-import { Subject, filter, map, switchMap, takeUntil } from 'rxjs';
+import { Subject, distinctUntilChanged, filter, firstValueFrom, map, takeUntil } from 'rxjs';
 import { ResizablePanelComponent } from '../../shared/components/resizable-panel/resizable-panel.component';
 import { MapComponent } from '../../shared/components/map.component/map.component';
 import { ListViewComponent } from '../../shared/components/list-view/list-view.component';
@@ -11,8 +11,10 @@ import { GalleryViewComponent } from '../../shared/components/gallery-view/galle
 import { SidebarComponent } from '../../shared/components/sidebar/sidebar.component';
 import { ModalComponent } from '../../shared/components/modal/modal.component';
 import { SaveFilterDialogComponent } from '../../shared/components/save-filter-dialog/save-filter-dialog.component';
+import { ShareFilterDialogComponent } from '../../shared/components/share-filter-dialog/share-filter-dialog.component';
 import { SavedFilterService } from '../../shared/services/saved-filter/saved-filter.service';
 import { FilterLinkService } from '../../shared/services/filter-link/filter-link.service';
+import { SHARE_LOGIN_PARAM, ShareFilterService } from '../../shared/services/share-filter/share-filter.service';
 import { SearchFilterService } from '../../shared/services/search-filter/search-filter.service';
 import { CustomAreaDrawingService } from '../../shared/services/custom-area-drawing/custom-area-drawing.service';
 import { ExportService } from '../../shared/services/export/export.service';
@@ -26,10 +28,11 @@ import { FormatFileSizePipe } from '../../shared/pipes/format-file-size.pipe';
 import { FormsModule } from '@angular/forms';
 
 const SKIP_EXPORT_INFO_KEY = 'artskart.export.skipInfoModal';
-const SAVED_FILTER_LOGIN_ATTEMPTED_KEY = 'artskart.savedFilter.loginAttempted';
-// En omdirigeringsløkke går på sekunder. Etter dette regnes et nytt forsøk som et nytt
-// besøk, så en avbrutt innlogging ikke blokkerer senere lenker i samme fane.
-const SAVED_FILTER_LOGIN_RETRY_MS = 2 * 60 * 1000;
+const MAX_SHOWN_FILTER_NAME_LENGTH = 60;
+
+function shownFilterName(name: string): string {
+  return name.length > MAX_SHOWN_FILTER_NAME_LENGTH ? `${name.slice(0, MAX_SHOWN_FILTER_NAME_LENGTH - 1).trimEnd()}…` : name;
+}
 
 @Component({
   selector: 'app-home',
@@ -42,6 +45,7 @@ const SAVED_FILTER_LOGIN_RETRY_MS = 2 * 60 * 1000;
     SidebarComponent,
     ModalComponent,
     SaveFilterDialogComponent,
+    ShareFilterDialogComponent,
     FormsModule,
     FormatNumberPipe,
     FormatFileSizePipe,
@@ -59,6 +63,7 @@ export class HomeComponent {
   readonly authService = inject(AuthService);
   private readonly savedFilterService = inject(SavedFilterService);
   private readonly filterLinkService = inject(FilterLinkService);
+  private readonly shareFilter = inject(ShareFilterService);
   private readonly route = inject(ActivatedRoute);
   private readonly router = inject(Router);
 
@@ -104,6 +109,7 @@ export class HomeComponent {
   limitHardLimit = signal(0);
   dontShowAgain = signal(false);
   showSaveFilterModal = signal(false);
+  showShareFilterModal = signal(false);
 
   private readonly destroyRef = inject(DestroyRef);
   private readonly injector = inject(Injector);
@@ -120,30 +126,13 @@ export class HomeComponent {
     this.route.queryParamMap
       .pipe(
         map((params) => params.get(SAVED_FILTER_LINK_PARAM)),
+        distinctUntilChanged(),
         filter((id): id is string => !!id),
-        switchMap((id) => this.authService.getSession().pipe(map((session) => ({ id, session })))),
         takeUntilDestroyed(),
       )
-      .subscribe(({ id, session }) => {
-        if (session) {
-          sessionStorage.removeItem(SAVED_FILTER_LOGIN_ATTEMPTED_KEY);
-          this.activateSavedFilterFromUrl(id);
-          return;
-        }
+      .subscribe((id) => this.activateSavedFilterFromUrl(id));
 
-        // Innloggingen sender brukeren tilbake til samme URL, så filteret aktiveres etterpå.
-        // Bare ett forsøk: feiler sesjonsoppslaget også etter innlogging, ville vi ellers
-        // sendt brukeren i ring.
-        const attemptedAt = Number(sessionStorage.getItem(SAVED_FILTER_LOGIN_ATTEMPTED_KEY));
-        if (attemptedAt && Date.now() - attemptedAt < SAVED_FILTER_LOGIN_RETRY_MS) {
-          sessionStorage.removeItem(SAVED_FILTER_LOGIN_ATTEMPTED_KEY);
-          this.alertService.showError(this.translate.instant('savedFilters.loginRequired'));
-          this.clearSavedFilterQueryParam();
-          return;
-        }
-        sessionStorage.setItem(SAVED_FILTER_LOGIN_ATTEMPTED_KEY, String(Date.now()));
-        this.authService.login();
-      });
+    void this.reopenShareAfterLogin();
 
     this.route.queryParamMap
       .pipe(
@@ -187,10 +176,11 @@ export class HomeComponent {
   }
 
   private activateSavedFilterFromUrl(id: string): void {
-    this.savedFilterService.findById(id).pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
+    this.savedFilterService.getShared(id).pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
       next: async (savedFilter) => {
         if (savedFilter) {
           await this.savedFilterService.activate(savedFilter);
+          this.alertService.showInfo(this.translate.instant('savedFilters.activated', { name: shownFilterName(savedFilter.name ?? '') }));
         } else {
           this.alertService.showError(this.translate.instant('savedFilters.notFound'));
         }
@@ -201,6 +191,17 @@ export class HomeComponent {
         this.clearSavedFilterQueryParam();
       },
     });
+  }
+
+  private async reopenShareAfterLogin(): Promise<void> {
+    const returnedFromLogin = (await firstValueFrom(this.route.queryParamMap)).has(SHARE_LOGIN_PARAM);
+    if (returnedFromLogin) {
+      this.router.navigate([], { queryParams: { [SHARE_LOGIN_PARAM]: null }, queryParamsHandling: 'merge', replaceUrl: true });
+    }
+    if (!(await this.shareFilter.restoreAfterLogin(returnedFromLogin))) return;
+
+    const session = await firstValueFrom(this.authService.getSession()).catch(() => null);
+    if (session) this.showShareFilterModal.set(true);
   }
 
   private clearSavedFilterQueryParam(): void {

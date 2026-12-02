@@ -85,13 +85,28 @@
   height: 24px;
 }
 
-::ng-deep .artskart-zoom button:hover,
-::ng-deep .artskart-fullscreen button:hover,
-::ng-deep .artskart-geolocation button:hover {
-  background: var(--adb-surface-base-primary);
-  color: var(--adb-text-accent-hover);
-  box-shadow: inset 0 0 0 4px var(--adb-border-accent-hover);
+/* Cancels ol.css' hover/focus outline and colour; focus-visible below restores the keyboard ring */
+::ng-deep .artskart-zoom button:is(:hover, :focus),
+::ng-deep .artskart-fullscreen button:is(:hover, :focus),
+::ng-deep .artskart-geolocation button:is(:hover, :focus) {
   outline: none;
+  color: var(--adb-text-accent-primary);
+}
+
+/* Touch browsers keep :hover at the last tap point, so a control that moves under it (e.g. on entering pseudo-fullscreen) would light up */
+@media (hover: hover) {
+  ::ng-deep .artskart-zoom button:hover,
+  ::ng-deep .artskart-fullscreen button:hover,
+  ::ng-deep .artskart-geolocation button:hover {
+    background: var(--adb-surface-base-primary);
+    color: var(--adb-text-accent-hover);
+    box-shadow: inset 0 0 0 4px var(--adb-border-accent-hover);
+  }
+
+  ::ng-deep .artskart-geolocation button:disabled:hover {
+    box-shadow: inset 0 0 0 2px var(--adb-border-accent-primary);
+    color: var(--adb-text-accent-primary);
+  }
 }
 
 ::ng-deep .artskart-zoom button:active,
@@ -113,11 +128,6 @@
 ::ng-deep .artskart-geolocation button:disabled {
   cursor: not-allowed;
   opacity: 0.5;
-}
-
-::ng-deep .artskart-geolocation button:disabled:hover {
-  box-shadow: inset 0 0 0 2px var(--adb-border-accent-primary);
-  color: var(--adb-text-accent-primary);
 }
 
 /* Adopted OL controls — positioning */

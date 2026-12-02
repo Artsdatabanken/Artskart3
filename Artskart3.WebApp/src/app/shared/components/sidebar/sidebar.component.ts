@@ -45,7 +45,9 @@ import { CadastralUnitSearchComponent } from '../cadastral-unit-search/cadastral
 import { CustomAreaControlComponent } from '../custom-area-control/custom-area-control.component';
 import { MapViewService } from '../../services/map-view/map-view.service';
 import { FacetBoolKey, FacetCountService, FacetDimensionKey } from '../../services/facet-count/facet-count.service';
+import { ViewPreferencesService } from '../../services/view-preferences/view-preferences.service';
 import { LoggingService } from '../../logging.service';
+import { MapControlTooltipDirective } from '../map.component/map-control-tooltip/map-control-tooltip.directive';
 
 // adb-radio-group can't select an empty value, so "Alle" (id null) needs a value of its own.
 const ALL_REGISTRATION_STATUSES = 'all';
@@ -130,6 +132,7 @@ function selectAllState(ids: readonly number[], selectedIds: readonly number[]):
     HighlightTextComponent,
     CadastralUnitSearchComponent,
     CustomAreaControlComponent,
+    MapControlTooltipDirective,
   ],
   schemas: [CUSTOM_ELEMENTS_SCHEMA],
   templateUrl: './sidebar.component.html',
@@ -152,8 +155,10 @@ export class SidebarComponent {
   private readonly logger = inject(LoggingService);
   private readonly host = inject<ElementRef<HTMLElement>>(ElementRef);
   private readonly taxonSelection = inject(TaxonSelectionService);
+  private readonly preferences = inject(ViewPreferencesService);
 
   readonly saveFilterRequested = output<void>();
+  readonly shareFilterRequested = output<void>();
 
   readonly showUseDefaultFilter = computed(
     () => this.authService.isAuthenticated() && !this.searchFilter.hasActiveFilter() && this.savedFilterService.defaultFilter() !== null,
@@ -366,27 +371,29 @@ export class SidebarComponent {
     this.filterState.toggleTaxonGroup(id);
   }
 
-  // Taxon tree lazy load
-  readonly taxonTreeOpened = signal(false);
+  readonly openFilterSections = this.preferences.openFilterSections;
+
+  readonly taxonTreeOpened = linkedSignal<boolean, boolean>({
+    source: () => this.openFilterSections().has('taxonTree'),
+    computation: (open, previous) => open || (previous?.value ?? false),
+  });
   readonly taxonTreeReveal = signal(0);
 
-  onTaxonTreeToggle(): void {
-    this.taxonTreeOpened.set(true);
+  onFilterSectionToggle(section: FilterSection, event: Event): void {
+    // Toggles from nested accordions bubble up here too.
+    const open = (event.currentTarget as AccordionItemElement).open;
+    this.preferences.setFilterSectionOpen(section, open);
+    // Fylkene inni «Områder» skal ikke slå områdetallene av og på.
+    if (event.target === event.currentTarget) this.setFacetSectionOpen(section, open);
   }
 
   // -----------------------------------------------------------------------
   // Fasett-tall
   // -----------------------------------------------------------------------
 
-  /**
-   * Melder en seksjon på eller av fasett-tallene når brukeren åpner eller lukker den.
-   *
-   * `toggle` fra `adb-accordion-item` bobler, så fylkene inni «Områder» utløser også
-   * denne. Bare seksjonens egen hendelse teller.
-   */
-  onFacetSectionToggle(section: FilterSection, event: Event): void {
-    if (event.target !== event.currentTarget) return;
-    this.setFacetSectionOpen(section, (event.target as AccordionItemElement).open);
+  constructor() {
+    // Seksjoner som er husket åpne fra forrige besøk, åpnes uten toggle-hendelse.
+    for (const section of this.preferences.openFilterSections()) this.setFacetSectionOpen(section, true);
   }
 
   /**
@@ -394,7 +401,7 @@ export class SidebarComponent {
    * filterendring og skrudde det av igjen — `refreshOthers` står kommentert ut i
    * treeview.js — antakelig fordi N aggregeringer per klikk ble for dyrt.
    */
-  private setFacetSectionOpen(section: FilterSection, open: boolean): void {
+  private setFacetSectionOpen(section: string, open: boolean): void {
     switch (section) {
       case 'taxonGroups':
         this.facetCounts.setDimensionOpen('taxonGroup', open);
@@ -447,10 +454,10 @@ export class SidebarComponent {
     const item = this.host.nativeElement.querySelector<AccordionItemElement>(`adb-accordion-item[data-filter-section="${section}"]`);
     if (!item) return;
     item.open = true;
-    item.querySelectorAll<AccordionItemElement>('adb-accordion-item[data-partly-selected]').forEach((county) => (county.open = true));
     // Opening an item from code fires no toggle event.
-    if (section === 'taxonTree') this.taxonTreeOpened.set(true);
+    this.preferences.setFilterSectionOpen(section, true);
     this.setFacetSectionOpen(section, true);
+    item.querySelectorAll<AccordionItemElement>('adb-accordion-item[data-partly-selected]').forEach((county) => (county.open = true));
 
     // Until the section has rendered open, there may not be room below it to scroll it to the top.
     await item.updateComplete;

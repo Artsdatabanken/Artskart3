@@ -1,4 +1,4 @@
-import { Service, signal } from '@angular/core';
+import { Service, computed, signal } from '@angular/core';
 
 /** [minX, minY, maxX, maxY] i kartets projeksjon (EPSG:25833). */
 export type MapExtent = [number, number, number, number];
@@ -15,6 +15,7 @@ const MIN_POINT_RADIUS_METERS = 5000;
 export class MapViewService {
   readonly currentExtent = signal<MapExtent | null>(null);
   readonly requestedExtent = signal<MapExtent | null>(null);
+  readonly intendedExtent = computed(() => this.requestedExtent() ?? this.currentExtent());
 
   requestFit(extent: MapExtent): void {
     this.requestedExtent.set(extent);

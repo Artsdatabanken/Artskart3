@@ -142,6 +142,17 @@ export function parseFilterLink(json: string): FilterLink | null {
   return { filter: filter as ObservationSearchFilter, dropped };
 }
 
+export const MAX_SHARE_LINK_LENGTH = 2000;
+
+export function filterLinkParams(filter: ObservationSearchFilter, extent: MapExtent | null): Record<string, string> {
+  const params: Record<string, string> = { [FILTER_LINK_PARAM]: JSON.stringify(filter) };
+  if (extent) {
+    const [minX, minY, maxX, maxY] = extent;
+    params[EXTENT_LINK_PARAM] = [Math.floor(minX), Math.floor(minY), Math.ceil(maxX), Math.ceil(maxY)].join(',');
+  }
+  return params;
+}
+
 /** Reads `minX,minY,maxX,maxY` in EPSG:25833. East is negative in western Norway, so only the order is checked. */
 export function parseExtent(value: string): MapExtent | null {
   const parts = value.split(',');

@@ -9,7 +9,6 @@ import {
   linkedSignal,
   model,
   output,
-  signal,
   viewChild,
 } from '@angular/core';
 import { rxResource, toSignal } from '@angular/core/rxjs-interop';
@@ -19,6 +18,7 @@ import { ObservationAnnotationChangeDto, ObservationDetailDto } from '@shared/ty
 import { ObservationService } from '@shared/services/observation/observation.service';
 import { LocaleDatePipe } from '@shared/pipes/locale-date.pipe';
 import { LoggingService } from '@shared/logging.service';
+import { ViewPreferencesService } from '@shared/services/view-preferences/view-preferences.service';
 import { RegistrationStatus, registrationStatusFromTags } from '@shared/helpers/registration-status/registration-status';
 import { formatCollectors } from '@shared/helpers/collector/format-collectors';
 import { originalLinkKey } from '@shared/helpers/original-site/original-site';
@@ -26,7 +26,7 @@ import { RegistrationMarkerComponent } from '../registration-marker/registration
 import { RiskCategoryBadgeComponent } from '../risk-category-badge/risk-category-badge.component';
 import { ObservationGalleryComponent } from '../observation-gallery/observation-gallery.component';
 import { ImageViewerComponent } from '../image-viewer/image-viewer.component';
-import { ViewerImage } from '../image-viewer/image-source';
+import { MapSource, ViewerImage } from '../image-viewer/image-source';
 
 export type DetailState = 'loading' | 'ready' | 'notFound' | 'error';
 type MapView = 'local' | 'overview';
@@ -52,6 +52,13 @@ const NOT_FOUND_DESCRIPTION_KEYS: Record<Exclude<RegistrationStatus, 'found'>, s
   notRecovered: 'sidebar.registreringStatus.notrefoundDescription',
 };
 
+// Kartverket's terms ask for a link to their site where possible; the images can't carry one.
+const MAP_SOURCES: readonly MapSource[] = [
+  { name: 'Kartverket', url: 'https://www.kartverket.no/' },
+  { name: 'GEBCO', url: 'https://www.gebco.net/' },
+  { name: 'Norsk Polarinstitutt', url: 'https://www.npolar.no/' },
+];
+
 @Component({
   imports: [TranslateModule, RegistrationMarkerComponent, RiskCategoryBadgeComponent, ObservationGalleryComponent, ImageViewerComponent],
   schemas: [CUSTOM_ELEMENTS_SCHEMA],
@@ -75,7 +82,8 @@ export class ObservationDetailsComponent {
   readonly dismiss = output<void>();
   readonly retry = output<void>();
   readonly expanded = model(false);
-  readonly sectionsOpen = signal<Record<string, boolean>>({ observation: true, place: false, dataset: false, annotations: false });
+  private readonly preferences = inject(ViewPreferencesService);
+  readonly openSections = this.preferences.openDetailSections;
   readonly dialog = viewChild.required<ElementRef<HTMLDialogElement>>('dialog');
   readonly body = viewChild.required<ElementRef<HTMLElement>>('body');
   private readonly backButton = viewChild.required<ElementRef<HTMLElement>>('backButton');
@@ -227,8 +235,7 @@ export class ObservationDetailsComponent {
       this.logger.error('Invalid accordion toggle event', 'ObservationDetails', id);
       return;
     }
-    const open = item.open;
-    this.sectionsOpen.update((sections) => ({ ...sections, [id]: open }));
+    this.preferences.setDetailSectionOpen(id, item.open);
   }
 
   cancel(event: Event): void {
@@ -260,7 +267,7 @@ export class ObservationDetailsComponent {
   }
 
   enlargeMap(view: MapView): void {
-    this.viewer.set({ src: this.mapUrl(view), alt: this.translate.instant(`observationDetails.maps.${view}`) });
+    this.viewer.set({ src: this.mapUrl(view), alt: this.translate.instant(`observationDetails.maps.${view}`), mapSources: MAP_SOURCES });
   }
 
   viewerFailed(): void {

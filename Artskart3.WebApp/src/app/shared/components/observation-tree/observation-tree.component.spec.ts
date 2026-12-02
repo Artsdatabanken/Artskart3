@@ -92,6 +92,14 @@ describe('ObservationTreeComponent', () => {
     expect(fixture.nativeElement.querySelector('.dot.VU')).not.toBeNull();
   });
 
+  it('describes the status dots in one tooltip', () => {
+    const categories: HTMLElement = rows()[1].querySelector('.categories')!;
+    const tooltip: HTMLElement = fixture.nativeElement.querySelector(`#${categories.getAttribute('aria-describedby')}`);
+    expect(tooltip.textContent?.trim()).toBe('observationList.categorySummary.redList');
+    expect(categories.querySelector('.dot')?.hasAttribute('title')).toBe(false);
+    expect(fixture.nativeElement.querySelectorAll('app-tooltip')).toHaveLength(1);
+  });
+
   it('expands whole rows and activates observation leaves without changing tree selection', async () => {
     const root = fixture.nativeElement.querySelector('[role="tree"]');
     const tree = fixture.debugElement.query(By.directive(Tree)).injector.get(Tree);

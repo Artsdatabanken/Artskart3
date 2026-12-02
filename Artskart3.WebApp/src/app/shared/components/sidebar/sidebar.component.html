@@ -1,10 +1,17 @@
 @let indicatorLabel = 'sidebar.activeSelections' | translate;
 <div class="sidebar-content" [class.facet-counts-stale]="facetCounts.isStale()">
-  @if (authService.isAuthenticated()) {
-    <div class="sidebar-actions">
+  <div class="sidebar-actions">
+    @if (authService.isAuthenticated()) {
       <adb-button variant="secondary" size="sm" (click)="saveFilterRequested.emit()">{{ 'savedFilters.saveButton' | translate }}</adb-button>
+    }
+    <div appMapControlTooltip>
+      <adb-icon-button variant="secondary" size="sm" [attr.aria-label]="'shareFilter.button' | translate" (click)="shareFilterRequested.emit()">
+        <adb-icon name="share" aria-hidden="true" />
+      </adb-icon-button>
+      <!-- aria-hidden: aria-describedby cannot reach the <button> in adb-icon-button's shadow DOM -->
+      <span class="map-control-tooltip map-control-tooltip--right" aria-hidden="true">{{ 'shareFilter.tooltip' | translate }}</span>
     </div>
-  }
+  </div>
   <app-species-search />
   <app-filter-chips [showScientificNames]="showScientificNames()" (openFilter)="onOpenFilter($event)" />
   <div class="sidebar-header">
@@ -28,9 +35,10 @@
   <adb-accordion>
     <adb-accordion-item
       data-filter-section="taxonGroups"
+      [open]="openFilterSections().has('taxonGroups')"
+      (toggle)="onFilterSectionToggle('taxonGroups', $event)"
       [attr.indicator]="sectionsWithSelection().has('taxonGroups') ? '' : null"
       [attr.indicator-label]="indicatorLabel"
-      (toggle)="onFacetSectionToggle('taxonGroups', $event)"
     >
       <span slot="heading" class="section-title">{{ 'sidebar.taxonGroups' | translate }}</span>
       @if (taxonGroups(); as taxonGroupList) {
@@ -67,9 +75,10 @@
   <adb-accordion>
     <adb-accordion-item
       data-filter-section="taxonTree"
+      [open]="openFilterSections().has('taxonTree')"
+      (toggle)="onFilterSectionToggle('taxonTree', $event)"
       [attr.indicator]="sectionsWithSelection().has('taxonTree') ? '' : null"
       [attr.indicator-label]="indicatorLabel"
-      (toggle)="onTaxonTreeToggle()"
     >
       <span slot="heading" class="section-title">{{ 'sidebar.taxonTree' | translate }}</span>
       @if (taxonTreeOpened()) {
@@ -93,14 +102,15 @@
   <adb-accordion>
     <adb-accordion-item
       data-filter-section="categories"
+      [open]="openFilterSections().has('categories')"
+      (toggle)="onFilterSectionToggle('categories', $event)"
       [attr.indicator]="sectionsWithSelection().has('categories') ? '' : null"
       [attr.indicator-label]="indicatorLabel"
-      (toggle)="onFacetSectionToggle('categories', $event)"
     >
       <span slot="heading" class="section-title">{{ 'sidebar.categories' | translate }}</span>
       @if (categoryTypes(); as types) {
         @for (type of types; track type.id ?? $index) {
-          <h6 class="category-section-heading">{{ 'sidebar.categoryType.' + type.name | translate }}</h6>
+          <h6 class="section-subheading">{{ 'sidebar.categoryType.' + type.name | translate }}</h6>
           <div class="category-flat">
             @if (type.categories?.length) {
               <adb-checkbox
@@ -138,14 +148,15 @@
   <adb-accordion>
     <adb-accordion-item
       data-filter-section="areas"
+      [open]="openFilterSections().has('areas')"
+      (toggle)="onFilterSectionToggle('areas', $event)"
       [attr.indicator]="sectionsWithSelection().has('areas') ? '' : null"
       [attr.indicator-label]="indicatorLabel"
-      (toggle)="onFacetSectionToggle('areas', $event)"
     >
       <span slot="heading" class="section-title">{{ 'sidebar.areas' | translate }}</span>
-      <h6 class="area-section-heading custom-area-heading">{{ 'sidebar.customArea.heading' | translate }}</h6>
+      <h6 class="section-subheading">{{ 'sidebar.customArea.heading' | translate }}</h6>
       <app-custom-area-control class="custom-area-control" />
-      <h6 class="area-section-heading area-search-heading">{{ 'sidebar.restrictedArea' | translate }}</h6>
+      <h6 class="section-subheading">{{ 'sidebar.restrictedArea' | translate }}</h6>
       <app-autocomplete
         class="area-search restricted-area-search"
         [search]="searchRestrictedAreas"
@@ -165,14 +176,14 @@
           </span>
         </ng-template>
       </app-autocomplete>
-      <h6 class="area-section-heading cadastral-unit-heading">{{ 'sidebar.cadastralUnit' | translate }}</h6>
+      <h6 class="section-subheading">{{ 'sidebar.cadastralUnit' | translate }}</h6>
       <app-cadastral-unit-search
         class="cadastral-unit-search"
         [label]="'sidebar.cadastralUnit' | translate"
         [selectedIds]="selectedCadastralUnitIds()"
         (selected)="onCadastralUnitSelected($event)"
       />
-      <h6 class="area-section-heading area-search-heading">{{ 'sidebar.areaSearch' | translate }}</h6>
+      <h6 class="section-subheading">{{ 'sidebar.areaSearch' | translate }}</h6>
       <app-autocomplete
         class="area-search"
         [search]="searchAreas"
@@ -206,7 +217,7 @@
       </div>
       @if (countyGroups(); as groups) {
         @if (groups.length > 0) {
-          <h6 class="area-section-heading">
+          <h6 class="section-subheading">
             {{ 'sidebar.areaSection.fastlandsNorge' | translate }}
           </h6>
           <adb-accordion>
@@ -250,7 +261,7 @@
           </adb-accordion>
           @if (svalbardBjornoyaAndJanMayenAreas(); as sbjmAreas) {
             @if (sbjmAreas.length > 0) {
-              <h6 class="area-section-heading">{{ 'sidebar.areaSection.svalbardBjørnøyaAndJanMayen' | translate }}</h6>
+              <h6 class="section-subheading">{{ 'sidebar.areaSection.svalbardBjørnøyaAndJanMayen' | translate }}</h6>
               <div class="category-flat">
                 @for (area of sbjmAreas; track area.fid) {
                   @let svalbardCount = areaFacetCount(area.fid);
@@ -267,7 +278,7 @@
             }
           }
           @if (oceanAreaGroup(); as oceanAreas) {
-            <h6 class="area-section-heading">{{ 'sidebar.areaSection.oceanAreas' | translate }}</h6>
+            <h6 class="section-subheading">{{ 'sidebar.areaSection.oceanAreas' | translate }}</h6>
             <div class="category-flat">
               @for (area of oceanAreas.municipalities; track area.fid) {
                 @if (area.fid) {
@@ -292,6 +303,8 @@
   <adb-accordion>
     <adb-accordion-item
       data-filter-section="coordinatePrecision"
+      [open]="openFilterSections().has('coordinatePrecision')"
+      (toggle)="onFilterSectionToggle('coordinatePrecision', $event)"
       [attr.indicator]="sectionsWithSelection().has('coordinatePrecision') ? '' : null"
       [attr.indicator-label]="indicatorLabel"
     >
@@ -330,6 +343,8 @@
   <adb-accordion>
     <adb-accordion-item
       data-filter-section="period"
+      [open]="openFilterSections().has('period')"
+      (toggle)="onFilterSectionToggle('period', $event)"
       [attr.indicator]="sectionsWithSelection().has('period') ? '' : null"
       [attr.indicator-label]="indicatorLabel"
     >
@@ -365,7 +380,7 @@
           {{ 'sidebar.periodSearch' | translate }}
         </adb-button>
       </div>
-      <h6 class="area-section-heading">{{ 'sidebar.periodMonths' | translate }}</h6>
+      <h6 class="section-subheading">{{ 'sidebar.periodMonths' | translate }}</h6>
       <div class="checkbox-accordion-children">
         @for (month of months; track month.value) {
           <adb-checkbox [attr.checked]="isMonthSelected(month.value) ? '' : null" (change)="onMonthToggle(month.value)">
@@ -379,9 +394,10 @@
   <adb-accordion>
     <adb-accordion-item
       data-filter-section="behaviors"
+      [open]="openFilterSections().has('behaviors')"
+      (toggle)="onFilterSectionToggle('behaviors', $event)"
       [attr.indicator]="sectionsWithSelection().has('behaviors') ? '' : null"
       [attr.indicator-label]="indicatorLabel"
-      (toggle)="onFacetSectionToggle('behaviors', $event)"
     >
       <span slot="heading" class="section-title">{{ 'sidebar.behaviors' | translate }}</span>
       @if (behaviors(); as behaviorList) {
@@ -418,9 +434,10 @@
   <adb-accordion>
     <adb-accordion-item
       data-filter-section="basisOfRecords"
+      [open]="openFilterSections().has('basisOfRecords')"
+      (toggle)="onFilterSectionToggle('basisOfRecords', $event)"
       [attr.indicator]="sectionsWithSelection().has('basisOfRecords') ? '' : null"
       [attr.indicator-label]="indicatorLabel"
-      (toggle)="onFacetSectionToggle('basisOfRecords', $event)"
     >
       <span slot="heading" class="section-title">{{ 'sidebar.basisOfRecords' | translate }}</span>
       @if (basisOfRecords(); as basisOfRecordList) {
@@ -483,9 +500,10 @@
   <adb-accordion>
     <adb-accordion-item
       data-filter-section="institutions"
+      [open]="openFilterSections().has('institutions')"
+      (toggle)="onFilterSectionToggle('institutions', $event)"
       [attr.indicator]="sectionsWithSelection().has('institutions') ? '' : null"
       [attr.indicator-label]="indicatorLabel"
-      (toggle)="onFacetSectionToggle('institutions', $event)"
     >
       <span slot="heading" class="section-title">{{ 'sidebar.institutions' | translate }}</span>
       @if (institutions(); as institutionList) {
@@ -516,9 +534,10 @@
   <adb-accordion>
     <adb-accordion-item
       data-filter-section="otherProperties"
+      [open]="openFilterSections().has('otherProperties')"
+      (toggle)="onFilterSectionToggle('otherProperties', $event)"
       [attr.indicator]="sectionsWithSelection().has('otherProperties') ? '' : null"
       [attr.indicator-label]="indicatorLabel"
-      (toggle)="onFacetSectionToggle('otherProperties', $event)"
     >
       <span slot="heading" class="section-title">{{ 'sidebar.otherProperties' | translate }}</span>
       <div class="other-properties-filter">

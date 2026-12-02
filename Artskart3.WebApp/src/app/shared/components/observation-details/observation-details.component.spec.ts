@@ -18,6 +18,8 @@ describe('ObservationDetails', () => {
     getAnnotations.mockReset().mockReturnValue(of([]));
   });
 
+  afterEach(() => localStorage.clear());
+
   async function settle(fixture: ComponentFixture<ObservationDetailsComponent>): Promise<void> {
     await fixture.whenStable();
     const host: HTMLElement = fixture.nativeElement;
@@ -67,9 +69,9 @@ describe('ObservationDetails', () => {
     const component = fixture.componentInstance;
     accordionDetails(fixture)[0].querySelector('summary')!.click();
     accordionDetails(fixture)[1].querySelector('summary')!.click();
-    await vi.waitFor(() => expect(component.sectionsOpen()['observation']).toBe(false));
-    await vi.waitFor(() => expect(component.sectionsOpen()['place']).toBe(true));
-    expect(component.sectionsOpen()['dataset']).toBe(false);
+    await vi.waitFor(() => expect(component.openSections().has('observation')).toBe(false));
+    await vi.waitFor(() => expect(component.openSections().has('place')).toBe(true));
+    expect(component.openSections().has('dataset')).toBe(false);
     component.toggleExpanded();
     await settle(fixture);
     expect(fixture.nativeElement.querySelector('dialog').classList.contains('expanded')).toBe(true);
@@ -79,11 +81,26 @@ describe('ObservationDetails', () => {
     fixture.componentRef.setInput('detail', { id: 43 });
     fixture.componentRef.setInput('state', 'ready');
     await settle(fixture);
-    expect(component.sectionsOpen()['observation']).toBe(false);
+    expect(component.openSections().has('observation')).toBe(false);
     expect(accordionDetails(fixture).map((details) => details.open)).toEqual([false, true, false]);
     component.toggleExpanded();
     await settle(fixture);
-    expect(component.sectionsOpen()['observation']).toBe(false);
+    expect(component.openSections().has('observation')).toBe(false);
+  });
+
+  it('opens the sections the user left open in earlier details', async () => {
+    const first = await create();
+    accordionDetails(first)[0].querySelector('summary')!.click();
+    accordionDetails(first)[2].querySelector('summary')!.click();
+    await vi.waitFor(() => expect(first.componentInstance.openSections().has('dataset')).toBe(true));
+    first.destroy();
+
+    const second = TestBed.createComponent(ObservationDetailsComponent);
+    second.componentRef.setInput('observationId', 43);
+    second.componentRef.setInput('detail', { id: 43 });
+    second.componentRef.setInput('state', 'ready');
+    await settle(second);
+    expect(accordionDetails(second).map((details) => details.open)).toEqual([false, false, true]);
   });
 
   it('disables navigation for standalone records and lets Escape close details', async () => {
@@ -311,6 +328,21 @@ describe('ObservationDetails', () => {
     expect(links[0].rel).toBe('noopener noreferrer');
     expect(links[0].textContent).toContain('observationDetails.originalLink.artsobservasjoner');
     expect(links[0].textContent).toContain('feedback.opensInNewTab');
+  });
+
+  it('links the map data sources when a map is enlarged', async () => {
+    const fixture = await create();
+    fixture.componentInstance.enlargeMap('overview');
+    await settle(fixture);
+
+    const element: HTMLElement = fixture.nativeElement;
+    const links = [...element.querySelectorAll<HTMLAnchorElement>('app-image-viewer .map-sources a')];
+    expect(links.map((link) => link.textContent!.replace('feedback.opensInNewTab', '').trim())).toEqual([
+      'Kartverket',
+      'GEBCO',
+      'Norsk Polarinstitutt',
+    ]);
+    expect(links[0].href).toBe('https://www.kartverket.no/');
   });
 
   it('never hides a quality warning behind a validated label', async () => {

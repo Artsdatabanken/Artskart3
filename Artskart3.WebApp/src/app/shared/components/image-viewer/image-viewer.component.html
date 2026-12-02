@@ -28,6 +28,18 @@
     @if (image(); as image) {
       <img [src]="image.src" [alt]="image.alt" (error)="failed.emit()" />
       <app-image-info [names]="image" [media]="image" />
+      @if (image.mapSources?.length) {
+        <!-- Prettier's line breaks would put a space before each comma. -->
+        <!-- prettier-ignore -->
+        <p class="map-sources">
+          <span class="label">{{ 'observationDetails.mapData' | translate }}:</span>&ngsp;
+          @for (source of image.mapSources; track source.url; let last = $last) {
+            <a class="adb-link adb-link--external" [href]="source.url" target="_blank" rel="noopener noreferrer"
+              >{{ source.name }}<span class="adb-sr-only">&ngsp;{{ 'feedback.opensInNewTab' | translate }}</span></a
+            >@if (!last) {,&ngsp;}
+          }
+        </p>
+      }
       <a class="original adb-link adb-link--external" [href]="image.src" target="_blank" rel="noopener noreferrer">
         {{ 'observationDetails.openOriginal' | translate }}
         <span class="adb-sr-only">{{ 'feedback.opensInNewTab' | translate }}</span>
