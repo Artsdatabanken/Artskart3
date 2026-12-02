@@ -27,6 +27,10 @@ namespace Artskart3.Tests.Integration.Tests;
 /// nulldagskjøringen feilet med fremmednøkkelbrudd mot den — etter at 21 noder hadde
 /// gått fint. Den slags halvt synlige mangel er nettopp det denne testen skal fange.
 ///
+/// OG <c>Category</c> TOM FELLER INGENTING I DET HELE TATT. Det er den verste av dem:
+/// importen melder suksess, og hver post får bare <c>CategoryId = NULL</c>. Den levde
+/// gjennom tre nulldagskjøringer og 20 millioner poster.
+///
 /// RULLES TILBAKE. Fixture-basen deles med resten av suiten.
 /// </summary>
 [Collection(nameof(DatabaseCollection))]
@@ -57,7 +61,7 @@ public sealed class SeedForNulldagIntegrationTests
 
         var setninger = Seedsetninger();
 
-        setninger.Should().HaveCount(7, "migrasjonen seeder sju tabeller med rå SQL");
+        setninger.Should().HaveCount(9, "migrasjonen seeder ni tabeller med rå SQL");
 
         for (var i = 0; i < ganger; i++)
         {
@@ -78,7 +82,12 @@ public sealed class SeedForNulldagIntegrationTests
                 "SELECT Id, MimeType FROM dbo.MediaFileType ORDER BY Id;", tilkobling, transaksjon),
             ["ObservationQualityType"] = await Les(
                 "SELECT Id, Value FROM dbo.ObservationQualityType ORDER BY Id;",
-                tilkobling, transaksjon)
+                tilkobling, transaksjon),
+            ["CategoryType"] = await Les(
+                "SELECT Id, Name FROM dbo.CategoryType ORDER BY Id;", tilkobling, transaksjon),
+            // Koden og ikke navnet: det er Code EfCategoryLookup slår opp med.
+            ["Category"] = await Les(
+                "SELECT Id, Code FROM dbo.Category ORDER BY Id;", tilkobling, transaksjon)
         };
 
         await transaksjon.RollbackAsync();
@@ -165,6 +174,44 @@ public sealed class SeedForNulldagIntegrationTests
     }
 
     /// <summary>
+    /// DE FEMTEN KATEGORIENE, OG DEN STILLE VARIANTEN AV MANGELEN.
+    ///
+    /// <c>Observation.CategoryId</c> er nullbar, og <c>ImportStatusForRegionStep</c> gjør
+    /// <c>observation.CategoryId = FinnKategori(...)?.Id</c>. Med tom tabell returnerer
+    /// hver gren null, og importen melder suksess — ingen avvisning, ingen feilet node.
+    /// Alle de 20 millioner postene fra nulldagskjøringen fikk CategoryId = NULL, og det
+    /// eneste sporet var én logglinje per kjøring: «Lastet 0 kategorier».
+    ///
+    /// SKREVET MOT KODENE OG IKKE BARE ANTALLET. <c>EfCategoryLookup</c> slår opp med
+    /// <c>Code</c>, og <c>ImportStatusForRegionStep</c> navngir <c>NE</c> og <c>NR</c>
+    /// direkte i koden. Mangler én av dem, faller regelen tilbake på null uten å si noe.
+    /// </summary>
+    [Fact]
+    public async Task Kategoriene_dekker_de_femten_fra_artskart_2()
+    {
+        var svar = await Kjør();
+
+        svar["CategoryType"].Should().HaveCount(2);
+        svar["CategoryType"].Should().Contain(x => x.Id == 1 && x.Tekst == "Rødliste");
+        svar["CategoryType"].Should().Contain(x => x.Id == 2 && x.Tekst == "Fremmedart");
+
+        var kategorier = svar["Category"];
+
+        kategorier.Should().HaveCount(15, "EfCategoryLookup er dokumentert med 15 rader");
+
+        // Id 1 er NE: ImportStatusForRegionStep bruker den som fallback for «ikke
+        // vurdert», og kommentaren der sier uttrykkelig «Id 1 i Category».
+        kategorier.Should().Contain(x => x.Id == 1 && x.Tekst == "NE");
+
+        // NR må finnes for at regelen «NR slår uegnet rødliste» skal kunne treffe.
+        kategorier.Should().Contain(x => x.Tekst == "NR");
+
+        kategorier.Select(x => x.Tekst).Should().BeEquivalentTo(
+            ["NE", "NA", "NR", "NK", "LO", "PH", "HI", "SE",
+             "LC", "DD", "NT", "VU", "EN", "CR", "RE"]);
+    }
+
+    /// <summary>
     /// Migrasjonen kjøres mot alle miljøer, også baser som alt har radene. To kjøringer
     /// skal gi samme antall — uten <c>NOT EXISTS</c>-vakten ville andre kjøring brutt
     /// primærnøkkelen.
@@ -178,5 +225,7 @@ public sealed class SeedForNulldagIntegrationTests
         svar["Tag"].Should().HaveCount(Enum.GetValues<Tag>().Length);
         svar["MediaFileType"].Should().HaveCount(2);
         svar["ObservationQualityType"].Should().HaveCount(3);
+        svar["CategoryType"].Should().HaveCount(2);
+        svar["Category"].Should().HaveCount(15);
     }
 }

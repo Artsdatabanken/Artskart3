@@ -2313,8 +2313,20 @@ public partial class InitialBaseline : Migration
         // utenfor den:
         //
         //  - Columnstore-indeksen ble laget av rå SQL i
-        //    20260820150000_AddObservationEntityIndexColumnstore og utvidet
-        //    gjennom ytterligere 14 migrasjoner. Kolonnelisten her er den siste.
+        //    20260820150000_AddObservationEntityIndexColumnstore med 14 kolonner, og
+        //    de fire backfill-migrasjonene droppet og bygget den opp igjen med flere
+        //    kolonner hver gang: 20260920125459 la til InstitutionOrgId, DatasetOrgId,
+        //    BehaviorId, LocationId og MonthCollected; 20261016084721 la til
+        //    ChangedByAnnotation og Sensitive; 20261020132046 la til
+        //    UncertainIdentification og Introduced; 20261106112308 la til
+        //    HiddenByAnnotation. Sluttresultatet er alle 24 kolonnene i tabellen, og
+        //    det er listen som står her.
+        //
+        //    SQUASHEN TOK FØRST BARE DE 14 FØRSTE, og da er indeksen ikke dekkende for
+        //    filtrene på de ti siste kolonnene — mens QueryHintInterceptor likevel
+        //    tvinger områdetellingene til den med TABLE HINT. En base bygget fra
+        //    baseline fikk altså en annen indeks enn en base bygget fra kjeden: samme
+        //    feilklasse som de 125 tapte defaultverdiene lenger ned.
         //
         //  - Spatialindeksen ble ALDRI laget av noen migrasjon. Den er arvet fra
         //    Artskart 2s base, og en database bygget fra kjeden fikk den aldri.
@@ -2329,7 +2341,12 @@ public partial class InitialBaseline : Migration
                 (ObservationId, EntityTypeId, EntityId,
                  TaxonGroupId, CategoryId, BasisOfRecordId, RegistrationStatusId,
                  HasMediaFiles, DateTimeCollected, CoordinatePrecisionInMeters,
-                 SpeciesTaxonId, GenusTaxonId, FamilyTaxonId, OrderTaxonId)
+                 SpeciesTaxonId, GenusTaxonId, FamilyTaxonId, OrderTaxonId,
+                 InstitutionOrgId, DatasetOrgId, BehaviorId,
+                 LocationId, MonthCollected,
+                 ChangedByAnnotation, Sensitive,
+                 UncertainIdentification, Introduced,
+                 HiddenByAnnotation)
             WITH (MAXDOP = 4);
             """, suppressTransaction: true);
 

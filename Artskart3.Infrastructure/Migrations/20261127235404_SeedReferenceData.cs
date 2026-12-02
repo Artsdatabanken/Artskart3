@@ -23,10 +23,15 @@ namespace Artskart3.Infrastructure.Migrations;
 /// finnes ikke raden ukjente verdier skrives til i det hele tatt.</item>
 /// <item><c>ProsessEngineHistory</c>, <c>Tag</c>, <c>MediaFileType</c> — se
 /// begrunnelsene under hver blokk. Alle tre er harde stopp for importen.</item>
+/// <item><c>CategoryType</c> og <c>Category</c> — to og femten rader, arvet uten
+/// migrasjon. Disse feller INGENTING: <c>CategoryId</c> blir bare null på hver post,
+/// og loggen sier «Lastet 0 kategorier» i én linje per kjøring. Det er den farligste
+/// varianten, for importen melder suksess.</item>
 /// <item><c>MapLayer</c> — tre migrasjoner, replayet i opprinnelig rekkefølge.</item>
 /// </list>
 ///
-/// VERDIENE ER LEST UT AV Artskart3IndexProdLikeTestMigrations, ikke funnet opp.
+/// VERDIENE ER LEST UT AV Artskart3IndexProdLikeTestMigrations, ikke funnet opp — med
+/// unntak av <c>CategoryType</c> og <c>Category</c>, som er hentet fra Artskart 2.
 /// Skrivemåtene er gjengitt ORDRETT, inkludert «Restricted areaa» og «Ocean areaa» med
 /// dobbel a, og den etterfølgende kommaen i <c>unknown,</c>. Det er skrivefeil i kilden,
 /// men de står i produksjon — å rette dem her ville vært en udokumentert dataendring.
@@ -183,6 +188,66 @@ public partial class SeedReferenceData : Migration
                 (3, N'Quality Issue - Hidden')
             ) AS v(Id, Value)
             WHERE NOT EXISTS (SELECT 1 FROM dbo.ObservationQualityType t WHERE t.Id = v.Id);
+            """);
+
+        // --- CategoryType og Category ---------------------------------------
+        //
+        // SYTTEN RADER SOM INGEN LA MERKE TIL MANGLET, fordi de ikke feller noe.
+        // Observation.CategoryId er NULLBAR UTEN fremmednøkkelkrav i praksis, så en tom
+        // Category-tabell gir ikke en eneste avvisning — den gir null kategori på hver
+        // post. ImportStatusForRegionStep gjør
+        //
+        //     observation.CategoryId = FinnKategori(...)?.Id;
+        //
+        // og med tomt oppslag returnerer hver gren i FinnKategori null. Alle de 20
+        // millioner postene fra nulldagskjøringen fikk derfor CategoryId = NULL.
+        // Loggen sa det hele tiden, i én linje per kjøring: «Lastet 0 kategorier».
+        //
+        // DETTE ER DEN TREDJE AV SAMME SORT. AreaType, BasisOfRecord og disse to var
+        // alle arvet fra Artskart 2s base uten en migrasjon som oppretter dem, akkurat
+        // som spatialindeksen i InitialBaseline. Forskjellen er at de to andre stopper
+        // importen, mens denne bare gjør svaret tomt.
+        //
+        // Radene er hentet fra Artskart 2 1. desember 2026 med en SELECT mot
+        // PARITET_A2-basen, ikke fra Artskart3IndexProdLikeTestMigrations som resten av
+        // denne migrasjonen. Skrivemåtene er ordrett, inkludert «regionalt utdødd» med
+        // liten r der de fjorten andre har stor forbokstav.
+        //
+        // CategoryType FØRST: Category.CategoryTypeId har fremmednøkkel til den.
+        // ObservationCount står urørt — ObservationCountService fyller den.
+        //
+        // Id er ValueGeneratedNever i begge, så ingen IDENTITY_INSERT trengs.
+        migrationBuilder.Sql("""
+            INSERT INTO dbo.CategoryType (Id, Name, CreatedAt, UpdatedAt, IsDeleted)
+            SELECT v.Id, v.Name, SYSUTCDATETIME(), SYSUTCDATETIME(), 0
+            FROM (VALUES
+                (1, N'Rødliste'),
+                (2, N'Fremmedart')
+            ) AS v(Id, Name)
+            WHERE NOT EXISTS (SELECT 1 FROM dbo.CategoryType t WHERE t.Id = v.Id);
+            """);
+
+        migrationBuilder.Sql("""
+            INSERT INTO dbo.Category (Id, Code, Name, CategoryTypeId, CreatedAt, UpdatedAt, IsDeleted)
+            SELECT v.Id, v.Code, v.Name, v.CategoryTypeId, SYSUTCDATETIME(), SYSUTCDATETIME(), 0
+            FROM (VALUES
+                (1,  N'NE', N'Ikke vurdert',          1),
+                (2,  N'NA', N'Ikke egnet',            1),
+                (3,  N'NR', N'Ikke risikovurdert',    2),
+                (4,  N'NK', N'Ingen kjent risiko',    2),
+                (5,  N'LO', N'Lav risiko',            2),
+                (6,  N'PH', N'Potensielt høy risiko', 2),
+                (7,  N'HI', N'Høy risiko',            2),
+                (8,  N'SE', N'Svært høy risiko',      2),
+                (9,  N'LC', N'Livskraftig',           1),
+                (10, N'DD', N'Datamangel',            1),
+                (11, N'NT', N'Nær truet',             1),
+                (12, N'VU', N'Sårbar',                1),
+                (13, N'EN', N'Sterkt truet',          1),
+                (14, N'CR', N'Kritisk truet',         1),
+                (15, N'RE', N'regionalt utdødd',      1)
+            ) AS v(Id, Code, Name, CategoryTypeId)
+            WHERE NOT EXISTS (SELECT 1 FROM dbo.Category t WHERE t.Id = v.Id);
             """);
 
         // --- MapLayer -------------------------------------------------------
