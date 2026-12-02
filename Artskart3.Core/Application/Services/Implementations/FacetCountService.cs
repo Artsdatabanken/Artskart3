@@ -80,7 +80,7 @@ public class FacetCountService : IFacetCountService
             {
                 // Ukjent navn koster ett manglende tall, ikke hele svaret: klient og
                 // server kan være i utakt over en deploy.
-                _logger.LogWarning("Ukjent fasettdimensjon «{Key}» ble etterspurt og hoppes over.", key);
+                _logger.LogWarning("Ukjent fasettdimensjon «{Key}» ble etterspurt og hoppes over.", ForLog(key));
                 continue;
             }
 
@@ -102,7 +102,7 @@ public class FacetCountService : IFacetCountService
             var facet = FacetCountCacheDimensions.FindMaskFacet(key);
             if (facet is null)
             {
-                _logger.LogWarning("Ukjent bool-fasett «{Key}» ble etterspurt og hoppes over.", key);
+                _logger.LogWarning("Ukjent bool-fasett «{Key}» ble etterspurt og hoppes over.", ForLog(key));
                 continue;
             }
 
@@ -210,4 +210,7 @@ public class FacetCountService : IFacetCountService
                 .Select(b => new FacetBucketDto { Id = b.Key, Count = b.Value })
                 .ToList(),
         };
+
+    /// <summary>Nøkkelen kommer fra query-strengen. Uten linjeskift kan den ikke lage falske logglinjer.</summary>
+    private static string ForLog(string key) => key.Replace("\r", "").Replace("\n", "");
 }

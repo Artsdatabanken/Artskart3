@@ -450,13 +450,13 @@ public class SearchController : ControllerBase
         }
         catch (TimeoutException ex)
         {
-            _logger.LogWarning(ex, "Fasett-tellingen brukte for lang tid for filter: {Filter}", filter);
+            _logger.LogWarning(ex, "Fasett-tellingen brukte for lang tid.");
             return StatusCode(StatusCodes.Status503ServiceUnavailable,
                 new { error = "Fasett-tallene tok for lang tid. Prøv igjen." });
         }
         catch (Exception ex)
         {
-            _logger.LogError(ex, "Feil ved henting av fasett-tall for filter: {Filter}", filter);
+            _logger.LogError(ex, "Feil ved henting av fasett-tall.");
             throw; // håndteres av global filter
         }
     }
