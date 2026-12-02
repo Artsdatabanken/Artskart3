@@ -7,14 +7,11 @@ namespace Artskart3.Infrastructure.Migrations;
 
 /// <summary>
 /// BYGGER IKKE LENGER NOE. BYGGINGEN LIGGER I
-/// 20261117151539_RebuildCountCachesAfterTaxonRanks.
+/// 20261126114358_BuildFacetCountCacheAfterListViewIndex.
 ///
 /// Den kjørte Scripts/BuildAreaCountCache.sql, BuildLocationCountCache.sql og
 /// BuildFacetCountCache.sql, og var selv flyttingen bort fra
-/// 20261111112446_RebuildCountCaches. Nå er den flyttet videre, fordi
-/// 20261117151112_AddAllTaxonRankColumnsToObservationEntityIndex la seg bak den og
-/// legger til kolonner. Samme regel, tredje gang — se den nye migrasjonen og
-/// <c>CountCacheBuildMigrationTests</c>.
+/// 20261111112446_RebuildCountCaches. Se <c>CountCacheBuildMigrationTests</c>.
 ///
 /// Historikken under står igjen fordi den forklarer HVORFOR regelen finnes.
 ///
@@ -81,10 +78,6 @@ public partial class RebuildCountCachesWithFacets : Migration
     protected override void Up(MigrationBuilder migrationBuilder)
     {
         // TØMT, som de to byggemigrasjonene før den, og av samme grunn.
-        //
-        // 20261117151112_AddAllTaxonRankColumnsToObservationEntityIndex la seg bak
-        // denne og legger til kolonner. Byggingen er derfor flyttet til
-        // 20261117151539_RebuildCountCachesAfterTaxonRanks.
         //
         // Skal bufferne bygges av en migrasjon, hører det i den nyeste
         // byggemigrasjonen — ikke her.

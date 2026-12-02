@@ -401,7 +401,8 @@ public class CountCacheScriptIntegrationTests : IAsyncLifetime
                 marker, "UPDATE dbo.AreaCountCacheState SET BuiltAt = SYSUTCDATETIME() WHERE Id = 1;\n" + marker);
         });
 
-        (await building.Should().ThrowAsync<SqlException>()).WithMessage("*Omraadebufferen ble endret*");
+        // Skriptet kjøres av en migrasjon, så det avbryter med en melding, ikke en feil.
+        await building.Should().NotThrowAsync();
         (await _context.Set<FacetCountCacheState>().AsNoTracking().Select(s => s.Status).SingleAsync())
             .Should().Be("Building");
     }

@@ -106,12 +106,18 @@ INSERT #dim VALUES
 DECLARE @MaskUttrykk NVARCHAR(400) = N'CAST(i.ChangedByAnnotation AS INT) + CAST(i.Sensitive AS INT) * 2 + CAST(i.UncertainIdentification AS INT) * 4 + CAST(i.Introduced AS INT) * 8 + CAST(i.HasMediaFiles AS INT) * 16 + CAST(i.HiddenByAnnotation AS INT) * 32';
 
 -- ---------------------------------------------------------------------------
+-- Sjekkene under avbryter med en melding, ikke en feil. Skriptet kjøres av en
+-- migrasjon, og en feil ville stoppet hele deployen. Uten en klar buffer teller
+-- fasett-tallene direkte.
+-- ---------------------------------------------------------------------------
+
+-- ---------------------------------------------------------------------------
 -- Forutsetning: områdebufferens medlemstabell
 -- ---------------------------------------------------------------------------
 IF NOT EXISTS (SELECT 1 FROM dbo.AreaCountCacheBucketMember WHERE DimensionId = 12)
     OR NOT EXISTS (SELECT 1 FROM dbo.AreaCountCacheBucketMember WHERE DimensionId = 13)
 BEGIN
-    RAISERROR('AreaCountCacheBucketMember mangler rader for geografi (12) og/eller prosjekt (13). Fasett-bufferen henter boette-id-ene derfra for aa vaere identisk med omraadebufferen, og kan ikke bygges foer BuildAreaCountCache.sql har kjoert. Bufferen bygges IKKE.', 16, 1);
+    RAISERROR('AreaCountCacheBucketMember mangler rader for geografi (12) og/eller prosjekt (13). Fasett-bufferen henter boette-id-ene derfra for aa vaere identisk med omraadebufferen, og kan ikke bygges foer BuildAreaCountCache.sql har kjoert. Bufferen bygges IKKE.', 0, 1) WITH NOWAIT;
     RETURN;
 END
 
@@ -148,7 +154,7 @@ BEGIN
                       FORMAT(@MaanedUtenDato, 'N0'), ' har maaned uten dato. ',
                       'Periodefasetten ville gitt andre tall enn tellingen. Bufferen ',
                       'bygges IKKE - reparer kolonnen og proev paa nytt.');
-    RAISERROR(@Msg, 16, 1);
+    RAISERROR(@Msg, 0, 1) WITH NOWAIT;
     RETURN;
 END
 
@@ -214,7 +220,7 @@ GROUP BY ObservationId;
 -- avkortes til samme tekst får SAMME bøtte-id. Gale tall, ingen feilmelding.
 IF EXISTS (SELECT 1 FROM #vernsig WHERE LEN(Signatur) >= 3990)
 BEGIN
-    RAISERROR('Geografi-signaturen naermer seg 4000 tegn og kan vaere avkortet. Bufferen bygges IKKE.', 16, 1);
+    RAISERROR('Geografi-signaturen naermer seg 4000 tegn og kan vaere avkortet. Bufferen bygges IKKE.', 0, 1) WITH NOWAIT;
     RETURN;
 END
 
@@ -244,7 +250,7 @@ BEGIN
                       'som ikke finnes i AreaCountCacheBucketMember. Omraadebufferen er ',
                       'bygget fra andre data enn indekstabellen inneholder naa. Kjoer ',
                       'BuildAreaCountCache.sql paa nytt foerst. Bufferen bygges IKKE.');
-    RAISERROR(@Msg, 16, 1);
+    RAISERROR(@Msg, 0, 1) WITH NOWAIT;
     RETURN;
 END
 
@@ -266,7 +272,7 @@ FROM dbo.ObservationProject GROUP BY ObservationId;
 
 IF EXISTS (SELECT 1 FROM #projsig WHERE LEN(Signatur) >= 3990)
 BEGIN
-    RAISERROR('Prosjekt-signaturen naermer seg 4000 tegn og kan vaere avkortet. Bufferen bygges IKKE.', 16, 1);
+    RAISERROR('Prosjekt-signaturen naermer seg 4000 tegn og kan vaere avkortet. Bufferen bygges IKKE.', 0, 1) WITH NOWAIT;
     RETURN;
 END
 
@@ -288,7 +294,7 @@ BEGIN
     SET @Msg = CONCAT(FORMAT(@UtenProjBucket, 'N0'), ' observasjoner har en prosjektmengde ',
                       'som ikke finnes i AreaCountCacheBucketMember. Kjoer ',
                       'BuildAreaCountCache.sql paa nytt foerst. Bufferen bygges IKKE.');
-    RAISERROR(@Msg, 16, 1);
+    RAISERROR(@Msg, 0, 1) WITH NOWAIT;
     RETURN;
 END
 
@@ -481,7 +487,7 @@ WHERE Id = 1
 
 IF @@ROWCOUNT = 0
 BEGIN
-    RAISERROR('Omraadebufferen ble endret mens fasett-bufferen ble bygget, saa boette-id-ene kan vaere utdaterte. Status forblir Building, og fasett-bufferen brukes IKKE. Kjoer skriptet paa nytt naar omraadebufferen er ferdig.', 16, 1);
+    RAISERROR('Omraadebufferen ble endret mens fasett-bufferen ble bygget, saa boette-id-ene kan vaere utdaterte. Status forblir Building, og fasett-bufferen brukes IKKE. Kjoer skriptet paa nytt naar omraadebufferen er ferdig.', 0, 1) WITH NOWAIT;
     RETURN;
 END
 

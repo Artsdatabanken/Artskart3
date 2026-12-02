@@ -1,7 +1,7 @@
 namespace Artskart3.Core.Domain.Entities;
 
 /// <summary>
-/// Totalen per filtermaske, uten noen bøttedimensjon. 32 rader.
+/// Totalen per filtermaske, uten noen bøttedimensjon. Opptil 64 rader, én per maske som forekommer.
 ///
 /// Finnes for bool-fasettene («med bilde», «sensitiv», …). De grupperes ikke på noen
 /// dimensjon — de er én sum med én bit satt — så uten andre aktive filtre er det ingen
@@ -10,9 +10,9 @@ namespace Artskart3.Core.Domain.Entities;
 /// Summen KUNNE hentes fra <see cref="FacetCountCacheLevel1"/> ved å summere over alle
 /// bøttene i en vilkårlig dimensjon, men bare hvis nettopp den dimensjonen har en
 /// NULL-bøtte som fanger radene uten verdi. Geografi har ingen, og kategori har
-/// 2 282 814 rader i sin. 32 eksplisitte rader koster ingenting og fjerner koblingen.
+/// 2 282 814 rader i sin. 64 eksplisitte rader koster ingenting og fjerner koblingen.
 ///
-/// Summen over alle 32 maskene er totalen uten bool-filter.
+/// Summen over alle maskene er totalen uten bool-filter.
 /// </summary>
 public class FacetCountCacheLevel0 : IHarFilterMaske
 {
@@ -42,12 +42,12 @@ public class FacetCountCacheLevel1 : IHarFilterMaske
     public int BucketId { get; set; }
 
     /// <summary>
-    /// Bitmaske over de fem bool-filtrene. Se <c>FilterMask</c>.
+    /// Bitmaske over de seks bool-filtrene. Se <c>FilterMask</c>.
     ///
     /// Ligger SIST i nøkkelen, som i områdebufferen: oppslaget uten bool-filter må
     /// summere over maskene for samme bøtte, og de ligger da sammenhengende. Et
     /// bool-filter er <c>(Mask &amp; Care) == Want</c>, altså et restledd uansett hvor
-    /// kolonnen står — en tidligere plassering ville bare hjulpet når alle fem bitene
+    /// kolonnen står — en tidligere plassering ville bare hjulpet når alle seks bitene
     /// er satt samtidig.
     /// </summary>
     public byte Mask { get; set; }

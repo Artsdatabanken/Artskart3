@@ -160,12 +160,7 @@ DECLARE @HarArbeid BIT = 0;
 IF @MaxId >= @MinId AND EXISTS (
     SELECT 1 FROM (VALUES
         ('A_EntityIndexRows'), ('B_TaxonHierarchy'), ('C_EntityIndexFilterColumns'),
-        -- D fikk nytt vannmerke da seksjonen gikk fra fire til alle 23
-        -- taksonranger. Det gamle ('D_EntityIndexTaxonRanks') står igjen i
-        -- BackfillProgress som historikk, og det nye mangler — så @HarArbeid blir
-        -- sann i miljøer der D alt var ferdig, og seksjonen kjører om igjen med
-        -- full kolonneliste. Det er nødvendig: de 19 nye står NULL.
-        ('D_EntityIndexAllTaxonRanks'), ('E1_ObservationOrgColumns'),
+        ('D_EntityIndexTaxonRanks'), ('E1_ObservationOrgColumns'),
         ('E2_ObservationDataset'), ('E3_EntityIndexOrgColumns'),
         ('E4_EntityIndexBehavior')) AS s(Section)
     WHERE ISNULL((SELECT p.LastCompletedId FROM dbo.BackfillProgress p
@@ -460,7 +455,7 @@ END
 RAISERROR('=== SEKSJON D: OEI taksonrangkolonner ===', 0, 1) WITH NOWAIT;
 
 SELECT @CurrentId = ISNULL((SELECT LastCompletedId FROM dbo.BackfillProgress
-                            WHERE Section = 'D_EntityIndexAllTaxonRanks'), @MinId - 1) + 1;
+                            WHERE Section = 'D_EntityIndexTaxonRanks'), @MinId - 1) + 1;
 SET @Total = 0;
 SET @SectionStart = SYSUTCDATETIME();
 
@@ -471,34 +466,11 @@ WHILE @CurrentId <= @MaxId
 BEGIN
     SET @BatchEnd = @CurrentId + @BatchSize - 1;
 
-    -- ALLE 23 RANGENE, ikke bare art/slekt/familie/orden.
-    --
-    -- Rangene som ikke forekommer som synlige noder i artstreet — kohort (9) — er
-    -- utelatt: ingen kolonne på indekstabellen, ingenting å fylle.
     UPDATE idx
-    SET idx.KingdomTaxonId     = h.KingdomTaxonId,
-        idx.SubkingdomTaxonId  = h.SubkingdomTaxonId,
-        idx.PhylumTaxonId      = h.PhylumTaxonId,
-        idx.SubphylumTaxonId   = h.SubphylumTaxonId,
-        idx.SuperclassTaxonId  = h.SuperclassTaxonId,
-        idx.ClassTaxonId       = h.ClassTaxonId,
-        idx.SubclassTaxonId    = h.SubclassTaxonId,
-        idx.InfraclassTaxonId  = h.InfraclassTaxonId,
-        idx.SuperorderTaxonId  = h.SuperorderTaxonId,
-        idx.OrderTaxonId       = h.OrderTaxonId,
-        idx.SuborderTaxonId    = h.SuborderTaxonId,
-        idx.InfraorderTaxonId  = h.InfraorderTaxonId,
-        idx.SuperfamilyTaxonId = h.SuperfamilyTaxonId,
-        idx.FamilyTaxonId      = h.FamilyTaxonId,
-        idx.SubfamilyTaxonId   = h.SubfamilyTaxonId,
-        idx.TribeTaxonId       = h.TribeTaxonId,
-        idx.SubgenusTaxonId    = h.SubgenusTaxonId,
-        idx.GenusTaxonId       = h.GenusTaxonId,
-        idx.SectionTaxonId     = h.SectionTaxonId,
-        idx.SpeciesTaxonId     = h.SpeciesTaxonId,
-        idx.SubspeciesTaxonId  = h.SubspeciesTaxonId,
-        idx.VarietyTaxonId     = h.VarietyTaxonId,
-        idx.FormTaxonId        = h.FormTaxonId
+    SET idx.SpeciesTaxonId = h.SpeciesTaxonId,
+        idx.GenusTaxonId   = h.GenusTaxonId,
+        idx.FamilyTaxonId  = h.FamilyTaxonId,
+        idx.OrderTaxonId   = h.OrderTaxonId
     FROM dbo.ObservationEntityIndex idx
     INNER JOIN dbo.ObservationTaxonHierarchy h ON h.ObservationId = idx.ObservationId
     WHERE idx.ObservationId >= @CurrentId AND idx.ObservationId <= @BatchEnd
@@ -510,40 +482,17 @@ BEGIN
       -- NULL til OrderTaxonId, og raden matchet fortsatt etterpå. Som
       -- oppdateringsfilter var det bare bortkastet arbeid, men verifiseringen
       -- nederst brukte samme predikat og kunne dermed aldri nå null.
-      --
-      -- MERK at listen må speile SET-listen over, rad for rad, og den samme
-      -- listen står i verifiseringen nederst. Tre steder — går de fra hverandre,
-      -- stopper seksjonen for tidlig eller kan ikke nå null.
-      AND (   (idx.KingdomTaxonId     IS NULL AND h.KingdomTaxonId     IS NOT NULL)
-           OR (idx.SubkingdomTaxonId  IS NULL AND h.SubkingdomTaxonId  IS NOT NULL)
-           OR (idx.PhylumTaxonId      IS NULL AND h.PhylumTaxonId      IS NOT NULL)
-           OR (idx.SubphylumTaxonId   IS NULL AND h.SubphylumTaxonId   IS NOT NULL)
-           OR (idx.SuperclassTaxonId  IS NULL AND h.SuperclassTaxonId  IS NOT NULL)
-           OR (idx.ClassTaxonId       IS NULL AND h.ClassTaxonId       IS NOT NULL)
-           OR (idx.SubclassTaxonId    IS NULL AND h.SubclassTaxonId    IS NOT NULL)
-           OR (idx.InfraclassTaxonId  IS NULL AND h.InfraclassTaxonId  IS NOT NULL)
-           OR (idx.SuperorderTaxonId  IS NULL AND h.SuperorderTaxonId  IS NOT NULL)
-           OR (idx.OrderTaxonId       IS NULL AND h.OrderTaxonId       IS NOT NULL)
-           OR (idx.SuborderTaxonId    IS NULL AND h.SuborderTaxonId    IS NOT NULL)
-           OR (idx.InfraorderTaxonId  IS NULL AND h.InfraorderTaxonId  IS NOT NULL)
-           OR (idx.SuperfamilyTaxonId IS NULL AND h.SuperfamilyTaxonId IS NOT NULL)
-           OR (idx.FamilyTaxonId      IS NULL AND h.FamilyTaxonId      IS NOT NULL)
-           OR (idx.SubfamilyTaxonId   IS NULL AND h.SubfamilyTaxonId   IS NOT NULL)
-           OR (idx.TribeTaxonId       IS NULL AND h.TribeTaxonId       IS NOT NULL)
-           OR (idx.SubgenusTaxonId    IS NULL AND h.SubgenusTaxonId    IS NOT NULL)
-           OR (idx.GenusTaxonId       IS NULL AND h.GenusTaxonId       IS NOT NULL)
-           OR (idx.SectionTaxonId     IS NULL AND h.SectionTaxonId     IS NOT NULL)
-           OR (idx.SpeciesTaxonId     IS NULL AND h.SpeciesTaxonId     IS NOT NULL)
-           OR (idx.SubspeciesTaxonId  IS NULL AND h.SubspeciesTaxonId  IS NOT NULL)
-           OR (idx.VarietyTaxonId     IS NULL AND h.VarietyTaxonId     IS NOT NULL)
-           OR (idx.FormTaxonId        IS NULL AND h.FormTaxonId        IS NOT NULL))
+      AND (   (idx.SpeciesTaxonId IS NULL AND h.SpeciesTaxonId IS NOT NULL)
+           OR (idx.GenusTaxonId   IS NULL AND h.GenusTaxonId   IS NOT NULL)
+           OR (idx.FamilyTaxonId  IS NULL AND h.FamilyTaxonId  IS NOT NULL)
+           OR (idx.OrderTaxonId   IS NULL AND h.OrderTaxonId   IS NOT NULL))
     OPTION (RECOMPILE);
 
     SET @Rows = @@ROWCOUNT;
     SET @Total = @Total + @Rows;
 
     MERGE dbo.BackfillProgress AS t
-    USING (SELECT 'D_EntityIndexAllTaxonRanks' AS Section, @BatchEnd AS LastCompletedId) AS s
+    USING (SELECT 'D_EntityIndexTaxonRanks' AS Section, @BatchEnd AS LastCompletedId) AS s
         ON t.Section = s.Section
     WHEN MATCHED THEN UPDATE SET LastCompletedId = s.LastCompletedId, UpdatedAt = SYSUTCDATETIME()
     WHEN NOT MATCHED THEN INSERT (Section, LastCompletedId) VALUES (s.Section, s.LastCompletedId);
@@ -875,17 +824,7 @@ BEGIN
          -- som regredierte inneholdt minst ett av disse filtrene.
          ChangedByAnnotation, Introduced, Sensitive, UncertainIdentification,
          MonthCollected, HiddenByAnnotation,
-         -- Alle 23 taksonrangene. Målt tillegg for de 19 nye: +65 MB, fordi de er
-         -- enten svært repetitive (272 klasser over 61M rader) eller nesten tomme
-         -- (varietet 0,1 %). En rangkolonne UTENFOR denne listen filtreres fra
-         -- rowstore og er treg — det var hele grunnen til at artstreet måtte gå om
-         -- ObservationTaxonHierarchy før.
-         KingdomTaxonId, SubkingdomTaxonId, PhylumTaxonId, SubphylumTaxonId,
-         SuperclassTaxonId, ClassTaxonId, SubclassTaxonId, InfraclassTaxonId,
-         SuperorderTaxonId, OrderTaxonId, SuborderTaxonId, InfraorderTaxonId,
-         SuperfamilyTaxonId, FamilyTaxonId, SubfamilyTaxonId, TribeTaxonId,
-         SubgenusTaxonId, GenusTaxonId, SectionTaxonId, SpeciesTaxonId,
-         SubspeciesTaxonId, VarietyTaxonId, FormTaxonId)
+         SpeciesTaxonId, GenusTaxonId, FamilyTaxonId, OrderTaxonId)
     WITH (MAXDOP = 4);
 
     RAISERROR('IX_OEI_Columnstore opprettet.', 0, 1) WITH NOWAIT;
@@ -987,34 +926,13 @@ SELECT 1, 'C: OEI denormaliserte filterkolonner',
         JOIN dbo.Observation o ON o.Id = idx.ObservationId
         WHERE idx.TaxonGroupId = 0)
 UNION ALL
--- Speiler seksjon D sin oppdateringsliste, alle 23 rangene. Går de to fra
--- hverandre, kan kontrollen enten ikke nå null eller gå god for en ufylt kolonne.
-SELECT 2, 'D: OEI taksonrangkolonner (alle 23)',
+SELECT 2, 'D: OEI taksonrangkolonner',
        (SELECT COUNT_BIG(*) FROM dbo.ObservationEntityIndex idx
         JOIN dbo.ObservationTaxonHierarchy h ON h.ObservationId = idx.ObservationId
-        WHERE (idx.KingdomTaxonId     IS NULL AND h.KingdomTaxonId     IS NOT NULL)
-           OR (idx.SubkingdomTaxonId  IS NULL AND h.SubkingdomTaxonId  IS NOT NULL)
-           OR (idx.PhylumTaxonId      IS NULL AND h.PhylumTaxonId      IS NOT NULL)
-           OR (idx.SubphylumTaxonId   IS NULL AND h.SubphylumTaxonId   IS NOT NULL)
-           OR (idx.SuperclassTaxonId  IS NULL AND h.SuperclassTaxonId  IS NOT NULL)
-           OR (idx.ClassTaxonId       IS NULL AND h.ClassTaxonId       IS NOT NULL)
-           OR (idx.SubclassTaxonId    IS NULL AND h.SubclassTaxonId    IS NOT NULL)
-           OR (idx.InfraclassTaxonId  IS NULL AND h.InfraclassTaxonId  IS NOT NULL)
-           OR (idx.SuperorderTaxonId  IS NULL AND h.SuperorderTaxonId  IS NOT NULL)
-           OR (idx.OrderTaxonId       IS NULL AND h.OrderTaxonId       IS NOT NULL)
-           OR (idx.SuborderTaxonId    IS NULL AND h.SuborderTaxonId    IS NOT NULL)
-           OR (idx.InfraorderTaxonId  IS NULL AND h.InfraorderTaxonId  IS NOT NULL)
-           OR (idx.SuperfamilyTaxonId IS NULL AND h.SuperfamilyTaxonId IS NOT NULL)
-           OR (idx.FamilyTaxonId      IS NULL AND h.FamilyTaxonId      IS NOT NULL)
-           OR (idx.SubfamilyTaxonId   IS NULL AND h.SubfamilyTaxonId   IS NOT NULL)
-           OR (idx.TribeTaxonId       IS NULL AND h.TribeTaxonId       IS NOT NULL)
-           OR (idx.SubgenusTaxonId    IS NULL AND h.SubgenusTaxonId    IS NOT NULL)
-           OR (idx.GenusTaxonId       IS NULL AND h.GenusTaxonId       IS NOT NULL)
-           OR (idx.SectionTaxonId     IS NULL AND h.SectionTaxonId     IS NOT NULL)
-           OR (idx.SpeciesTaxonId     IS NULL AND h.SpeciesTaxonId     IS NOT NULL)
-           OR (idx.SubspeciesTaxonId  IS NULL AND h.SubspeciesTaxonId  IS NOT NULL)
-           OR (idx.VarietyTaxonId     IS NULL AND h.VarietyTaxonId     IS NOT NULL)
-           OR (idx.FormTaxonId        IS NULL AND h.FormTaxonId        IS NOT NULL))
+        WHERE (idx.SpeciesTaxonId IS NULL AND h.SpeciesTaxonId IS NOT NULL)
+           OR (idx.GenusTaxonId   IS NULL AND h.GenusTaxonId   IS NOT NULL)
+           OR (idx.FamilyTaxonId  IS NULL AND h.FamilyTaxonId  IS NOT NULL)
+           OR (idx.OrderTaxonId   IS NULL AND h.OrderTaxonId   IS NOT NULL))
 UNION ALL
 SELECT 3, 'E1: Observation.InstitutionOrgId',
        (SELECT COUNT_BIG(*) FROM dbo.Observation o

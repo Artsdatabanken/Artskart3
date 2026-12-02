@@ -293,7 +293,7 @@ adb-checkbox.select-all {
 }
 
 .facet-count-empty {
-  opacity: 0.45;
+  color: var(--adb-text-base-secondary);
 }
 
 /* Tallene gjelder et tidligere filter. Ikke bare dempet, for det betyr null treff. */

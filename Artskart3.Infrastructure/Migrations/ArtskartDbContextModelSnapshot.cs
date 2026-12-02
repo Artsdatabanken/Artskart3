@@ -1945,9 +1945,6 @@ namespace Artskart3.Infrastructure.Migrations
                     b.Property<bool>("ChangedByAnnotation")
                         .HasColumnType("bit");
 
-                    b.Property<int?>("ClassTaxonId")
-                        .HasColumnType("int");
-
                     b.Property<int?>("CoordinatePrecisionInMeters")
                         .HasColumnType("int");
 
@@ -1960,9 +1957,6 @@ namespace Artskart3.Infrastructure.Migrations
                     b.Property<int?>("FamilyTaxonId")
                         .HasColumnType("int");
 
-                    b.Property<int?>("FormTaxonId")
-                        .HasColumnType("int");
-
                     b.Property<int?>("GenusTaxonId")
                         .HasColumnType("int");
 
@@ -1972,20 +1966,11 @@ namespace Artskart3.Infrastructure.Migrations
                     b.Property<bool>("HiddenByAnnotation")
                         .HasColumnType("bit");
 
-                    b.Property<int?>("InfraclassTaxonId")
-                        .HasColumnType("int");
-
-                    b.Property<int?>("InfraorderTaxonId")
-                        .HasColumnType("int");
-
                     b.Property<int?>("InstitutionOrgId")
                         .HasColumnType("int");
 
                     b.Property<bool>("Introduced")
                         .HasColumnType("bit");
-
-                    b.Property<int?>("KingdomTaxonId")
-                        .HasColumnType("int");
 
                     b.Property<int?>("LocationId")
                         .HasColumnType("int");
@@ -1996,14 +1981,8 @@ namespace Artskart3.Infrastructure.Migrations
                     b.Property<int?>("OrderTaxonId")
                         .HasColumnType("int");
 
-                    b.Property<int?>("PhylumTaxonId")
-                        .HasColumnType("int");
-
                     b.Property<byte>("RegistrationStatusId")
                         .HasColumnType("tinyint");
-
-                    b.Property<int?>("SectionTaxonId")
-                        .HasColumnType("int");
 
                     b.Property<bool>("Sensitive")
                         .HasColumnType("bit");
@@ -2011,47 +1990,11 @@ namespace Artskart3.Infrastructure.Migrations
                     b.Property<int?>("SpeciesTaxonId")
                         .HasColumnType("int");
 
-                    b.Property<int?>("SubclassTaxonId")
-                        .HasColumnType("int");
-
-                    b.Property<int?>("SubfamilyTaxonId")
-                        .HasColumnType("int");
-
-                    b.Property<int?>("SubgenusTaxonId")
-                        .HasColumnType("int");
-
-                    b.Property<int?>("SubkingdomTaxonId")
-                        .HasColumnType("int");
-
-                    b.Property<int?>("SuborderTaxonId")
-                        .HasColumnType("int");
-
-                    b.Property<int?>("SubphylumTaxonId")
-                        .HasColumnType("int");
-
-                    b.Property<int?>("SubspeciesTaxonId")
-                        .HasColumnType("int");
-
-                    b.Property<int?>("SuperclassTaxonId")
-                        .HasColumnType("int");
-
-                    b.Property<int?>("SuperfamilyTaxonId")
-                        .HasColumnType("int");
-
-                    b.Property<int?>("SuperorderTaxonId")
-                        .HasColumnType("int");
-
                     b.Property<int>("TaxonGroupId")
-                        .HasColumnType("int");
-
-                    b.Property<int?>("TribeTaxonId")
                         .HasColumnType("int");
 
                     b.Property<bool>("UncertainIdentification")
                         .HasColumnType("bit");
-
-                    b.Property<int?>("VarietyTaxonId")
-                        .HasColumnType("int");
 
                     b.HasKey("ObservationId", "EntityTypeId", "EntityId");
 

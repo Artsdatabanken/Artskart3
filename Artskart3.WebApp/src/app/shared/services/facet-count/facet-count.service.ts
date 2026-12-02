@@ -1,5 +1,5 @@
 import { HttpClient } from '@angular/common/http';
-import { Injectable, computed, inject, signal } from '@angular/core';
+import { Service, computed, inject, signal } from '@angular/core';
 import { toObservable, toSignal } from '@angular/core/rxjs-interop';
 import { EMPTY, Observable, catchError, debounceTime, distinctUntilChanged, map, of, switchMap } from 'rxjs';
 import { SearchFilterService } from '../search-filter/search-filter.service';
@@ -94,9 +94,7 @@ const EMPTY_COUNTS: FacetCountMap = new Map<number, number>();
  * TALLENE FØLGER FILTERET, IKKE KARTUTSNITTET. Det er med vilje, og det er en
  * forutsetning for at serveren kan svare fra en forhåndsberegnet buffer.
  */
-@Injectable({
-  providedIn: 'root',
-})
+@Service()
 export class FacetCountService {
   private readonly http = inject(HttpClient);
   private readonly searchFilter = inject(SearchFilterService);

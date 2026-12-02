@@ -17,10 +17,9 @@ namespace Artskart3.Tests.Unit;
 /// skjemaet på annen måte enn med indekser.
 ///
 /// <c>Byggemigrasjonen</c> er et alias, så testen følger med når byggingen flyttes.
-/// Den har flyttet fem ganger: 20261007134334_BuildCountCaches →
+/// Den har flyttet fire ganger: 20261007134334_BuildCountCaches →
 /// 20261111112446_RebuildCountCaches → 20261116143428_RebuildCountCachesWithFacets
-/// (da fasett-tabellene kom bak den) → 20261117151539_RebuildCountCachesAfterTaxonRanks
-/// (da de 19 taksonrangkolonnene kom bak den) → 20261125185806_BuildFacetCountCache
+/// (da fasett-tabellene kom bak den) → 20261125185806_BuildFacetCountCache
 /// (sammenslåingen med develop) → 20261126114358_BuildFacetCountCacheAfterListViewIndex
 /// (da 20261126101554_CoverListViewSearchFilters la seg bak den).
 ///
@@ -107,7 +106,7 @@ public class CountCacheBuildMigrationTests
     /// feilen over tilbake — de ligger midt i rekken, før skjemaet skriptene trenger.
     ///
     /// 20261007134334 lå før kolonnene skriptene bruker, 20261116143428 før
-    /// fasett-tabellene, og 20261117151539 før develops migrasjoner fra 18. november.
+    /// fasett-tabellene og develops migrasjoner fra 18. november.
     ///
     /// MERK at develops 20261118131407_RebuildCountCaches med vilje IKKE står i listen.
     /// Den er ikke tom — den bygger fortsatt område- og lokasjonsbufferen, og er alt
@@ -116,7 +115,6 @@ public class CountCacheBuildMigrationTests
     [Theory]
     [InlineData("BuildCountCaches")]
     [InlineData("RebuildCountCachesWithFacets")]
-    [InlineData("RebuildCountCachesAfterTaxonRanks")]
     [InlineData("BuildFacetCountCache")]
     public void De_gamle_byggemigrasjonene_bygger_ingenting(string navn)
     {

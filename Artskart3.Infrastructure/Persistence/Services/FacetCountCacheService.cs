@@ -36,6 +36,9 @@ public class FacetCountCacheService : IFacetCountCacheService
     private readonly FacetCountCacheOptions _options;
     private readonly ILogger<FacetCountCacheService> _logger;
 
+    /// <summary>Resultatet av klar-sjekken, med og uten områdebufferen.</summary>
+    private readonly Dictionary<bool, CacheTilstand?> _klarTilstand = [];
+
     public FacetCountCacheService(
         IArtsKartDbContext context,
         ITaxonHierarchyService taxonHierarchy,
@@ -426,6 +429,19 @@ public class FacetCountCacheService : IFacetCountCacheService
     private async Task<CacheTilstand?> KlarTilstandAsync(FacetLookup lookup, CancellationToken cancellationToken)
     {
         var brukerMedlemmer = lookup.Constraints.Any(c => c.Dimension.Kind == CacheDimensionKind.MultiValue);
+
+        // Tjenesten lever én forespørsel, og den spør om opptil tolv grupper. Sjekken
+        // gjøres én gang; BekreftTilstandAsync fanger en ombygging underveis.
+        if (_klarTilstand.TryGetValue(brukerMedlemmer, out var kjent))
+            return kjent;
+
+        var klar = await SjekkTilstandAsync(brukerMedlemmer, cancellationToken);
+        _klarTilstand[brukerMedlemmer] = klar;
+        return klar;
+    }
+
+    private async Task<CacheTilstand?> SjekkTilstandAsync(bool brukerMedlemmer, CancellationToken cancellationToken)
+    {
         var state = await LesTilstandAsync(brukerMedlemmer, cancellationToken);
 
         if (state is null || state.Status != "Ready")

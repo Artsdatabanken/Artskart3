@@ -9,10 +9,9 @@ namespace Artskart3.Infrastructure.Migrations;
 /// Førstegangsbygget av fasett-bufferen — kjører Scripts/BuildFacetCountCache.sql,
 /// lest som innebygd ressurs.
 ///
-/// FEMTE FLYTTING AV SAMME BYGG
+/// FJERDE FLYTTING AV SAMME BYGG
 /// 20261007134334_BuildCountCaches → 20261111112446_RebuildCountCaches →
 /// 20261116143428_RebuildCountCachesWithFacets →
-/// 20261117151539_RebuildCountCachesAfterTaxonRanks →
 /// 20261125185806_BuildFacetCountCache → hit.
 ///
 /// Denne gangen var det 20261126101554_CoverListViewSearchFilters som la seg bak. Den
@@ -33,8 +32,8 @@ namespace Artskart3.Infrastructure.Migrations;
 ///
 /// REKKEFØLGEN ER ET KRAV
 /// Skriptet slår opp flerverdi-bøttene (dimensjon 12 geografi, 13 prosjekt) i
-/// AreaCountCacheBucketMember, som områdebufferen eier, og stopper med en tydelig feil
-/// hvis den er tom. Fasett-tabellene kommer fra 20261116135633_AddFacetCountCacheTables.
+/// AreaCountCacheBucketMember, som områdebufferen eier, og hopper over bygget med en
+/// melding hvis den er tom. Fasett-tabellene kommer fra 20261116135633_AddFacetCountCacheTables.
 /// Begge ligger foran denne.
 ///
 /// KJØRETID: under fire minutter, målt 23.10.2026 over 134 705 341 indeksrader. Krever
