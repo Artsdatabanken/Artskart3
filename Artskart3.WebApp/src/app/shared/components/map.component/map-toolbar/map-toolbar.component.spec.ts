@@ -46,6 +46,37 @@ describe('MapToolbarComponent', () => {
     expect(legendOpen()).toBe(false);
   });
 
+  it.each([
+    ['map', '#map-types-heading'],
+    ['layers', '#map-layers-heading'],
+    ['tune', '.clustering-setting'],
+  ])('closes the %s menu and legend when the mobile filter opens', (icon, selector) => {
+    fixture = TestBed.createComponent(MapToolbarComponent);
+    fixture.detectChanges();
+    const element: HTMLElement = fixture.nativeElement;
+    const buttonFor = (name: string) => element.querySelector(`adb-icon-button:has(adb-icon[name="${name}"])`)!;
+
+    buttonFor('list').dispatchEvent(new Event('click'));
+    buttonFor(icon).dispatchEvent(new Event('click'));
+    fixture.detectChanges();
+    expect(element.querySelector(selector)).not.toBeNull();
+    expect(element.querySelector('.map-legend-dropdown')).not.toBeNull();
+
+    fixture.componentRef.setInput('mobileFilterOpen', true);
+    fixture.detectChanges();
+    expect(element.querySelector(selector)).toBeNull();
+    expect(element.querySelector('.map-legend-dropdown')).toBeNull();
+
+    fixture.componentRef.setInput('mobileFilterOpen', false);
+    fixture.detectChanges();
+    expect(element.querySelector(selector)).toBeNull();
+    expect(element.querySelector('.map-legend-dropdown')).toBeNull();
+
+    buttonFor(icon).dispatchEvent(new Event('click'));
+    fixture.detectChanges();
+    expect(element.querySelector(selector)).not.toBeNull();
+  });
+
   it('gives each toolbar button a tooltip', () => {
     fixture = TestBed.createComponent(MapToolbarComponent);
     fixture.detectChanges();
