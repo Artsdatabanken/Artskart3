@@ -1,10 +1,11 @@
 using Artskart3.Core.Application.Import.Models;
+using NetTopologySuite.Geometries;
 
 namespace Artskart3.Core.Application.Import;
 
 /// <summary>
 /// Geografioppslagene importen gjør per post. Port av Artskart 2s
-/// <c>IGeographyService</c>, begrenset til de fire metodene importstien bruker —
+/// <c>IGeographyService</c>, begrenset til de fem metodene importstien bruker —
 /// resten av grensesnittet der er lasteverktøy for områdedata og hører ikke hit.
 /// </summary>
 public interface IGeographyService
@@ -22,6 +23,34 @@ public interface IGeographyService
     /// Rekkefølgen er områdetype, så <c>Fid</c>.
     /// </summary>
     IReadOnlyList<AreaGeometry> GetAreasForCoordinate(int east, int north);
+
+    /// <summary>
+    /// Områdene en lokalitets omriss berører, i ETRS89 / UTM 33N.
+    ///
+    /// HVORFOR OMRISSET OG IKKE BARE PUNKTET. Artskart 2 kobler områder til lokaliteter
+    /// på to måter, ikke én. Importen slår opp fra punktet, slik
+    /// <see cref="GetAreasForCoordinate"/> gjør. Men hver gang et område oppdateres,
+    /// kobler <c>AreasImporter.AttachAndDetachLocationsToAreas</c> om igjen alle
+    /// lokaliteter der <c>Location.Geometry</c> berører området — og den geometrien er
+    /// omrisset fra <c>footprintWKT</c> når kilden har et. Fordi områdene der hører til
+    /// lokaliteten og ikke til funnet, er det omrisskoblingene som står der til vanlig;
+    /// punktoppslaget fra importen blir overskrevet ved neste områdeoppdatering. Det er
+    /// grunnen til at Artskart 2 har områdekoblinger Artskart 3 manglet, enda polygonene
+    /// for områdene er like i begge baser.
+    ///
+    /// SAMME REGLER SOM PUNKTOPPSLAGET for øvrig: tom liste betyr «utenfor Norge», ingen
+    /// påkrevd områdetype blant treffene gir tom liste, og rekkefølgen er områdetype, så
+    /// <c>Fid</c>.
+    ///
+    /// ET STORT OMRISS GIR FLERE KOBLINGER ENN PUNKTET. En lang elvestrekning kan berøre
+    /// mange kommuner. Det er meningen — det er det Artskart 2 ender opp med — men det
+    /// slår ut i <c>ObservationEntityIndex</c> og i tellingene per område.
+    /// </summary>
+    /// <param name="geometri">
+    /// Omrisset, slik <see cref="TryValidateFootprint"/> leverte det. Må være i samme
+    /// koordinatsystem som områdene.
+    /// </param>
+    IReadOnlyList<AreaGeometry> GetAreasForGeometry(Geometry geometri);
 
     /// <summary>
     /// Om koordinaten ligger innenfor et grovt polygon rundt Norge med omliggende

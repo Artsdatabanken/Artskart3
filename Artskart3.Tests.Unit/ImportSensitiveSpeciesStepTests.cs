@@ -61,6 +61,15 @@ public class ImportSensitiveSpeciesStepTests
                 Fabrikk.CreatePoint(new Coordinate(east, north)))];
         }
 
+        /// <summary>
+        /// Maskeringssteget slår aldri opp fra omriss — det bygger sitt eget punkt i
+        /// midten av maskeringsruta. Kalles denne, er det en endring i steget som skal
+        /// avgjøres, ikke noe testdobbelen skal svare på.
+        /// </summary>
+        public IReadOnlyList<AreaGeometry> GetAreasForGeometry(Geometry geometri) =>
+            throw new NotSupportedException(
+                "ImportSensitiveSpeciesStep skal ikke slå opp områder fra omriss.");
+
         public bool CloseToNorway(int east, int north) => true;
 
         public bool TryValidateFootprint(

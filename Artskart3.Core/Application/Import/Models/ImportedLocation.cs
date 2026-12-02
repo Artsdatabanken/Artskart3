@@ -67,8 +67,9 @@ public class ImportedLocation
     public Geometry? Geometry { get; set; }
 
     /// <summary>
-    /// Områdene lokaliteten ligger i, fra <c>GeographyService.GetAreasForCoordinate</c>.
-    /// Ingen treff betyr at posten avvises med <c>NoHitOnRequiredAreadatasets</c>.
+    /// Områdene lokaliteten ligger i: fra <c>GeographyService.GetAreasForGeometry</c>
+    /// når kilden har et omriss, ellers fra <c>GetAreasForCoordinate</c>. Ingen treff
+    /// betyr at posten avvises med <c>NoHitOnRequiredAreadatasets</c>.
     ///
     /// Navnet er med fordi Jan Mayen-regelen i <c>ImportGeometryStep</c> slår opp på
     /// det. Geometrien er ikke med — den ville ligget på hver enkelt lokalitet i en

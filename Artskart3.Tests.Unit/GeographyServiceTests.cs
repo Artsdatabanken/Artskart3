@@ -29,8 +29,20 @@ public class GeographyServiceTests
         }
     }
 
-    private static Geometry Rute(double minX, double minY, double maxX, double maxY) =>
-        Leser.Read($"POLYGON (({minX} {minY}, {maxX} {minY}, {maxX} {maxY}, {minX} {maxY}, {minX} {minY}))");
+    /// <summary>
+    /// Rektangel merket 25833, som områdene i basen er etter
+    /// <c>RelabelGeometrySridTo25833</c>. Merkingen er ikke pynt: omrissoppslaget
+    /// kontrollerer at omrisset og områdene er i samme koordinatsystem.
+    /// </summary>
+    private static Geometry Rute(double minX, double minY, double maxX, double maxY)
+    {
+        var rute = Leser.Read(
+            $"POLYGON (({minX} {minY}, {maxX} {minY}, {maxX} {maxY}, {minX} {maxY}, {minX} {minY}))");
+
+        rute.SRID = CoordinateSystems.Etrs89UtmZone33N;
+
+        return rute;
+    }
 
     private static AreaGeometry Område(
         int id,
@@ -175,6 +187,108 @@ public class GeographyServiceTests
         tjeneste.TryGetMunicipalityCentroid("Oslo", "Oslo", out _);
 
         kilde.Lastinger.Should().Be(1);
+    }
+
+    // --- Områdeoppslag fra omriss -------------------------------------------
+
+    /// <summary>
+    /// KJERNEN I ENDRINGEN. Punktet ligger i Oslo kommune, men utenfor verneområdet.
+    /// Omrisset strekker seg inn i verneområdet, og da skal koblingen komme — det er
+    /// nettopp de koblingene Artskart 2 har fra
+    /// <c>AreasImporter.AttachAndDetachLocationsToAreas</c> og Artskart 3 manglet.
+    ///
+    /// Begge oppslagene kjøres i samme test, så forskjellen mellom dem er det som måles
+    /// og ikke bare at omrissoppslaget gir et svar.
+    /// </summary>
+    [Fact]
+    public void Kobler_omradet_omrisset_berorer_men_punktet_ligger_utenfor()
+    {
+        var tjeneste = Tjeneste(OsloKilde());
+
+        // Inne i kommune 0301 og fylke 03, utenfor verneområdet (255000–265000 x
+        // 6645000–6655000).
+        var fraPunktet = tjeneste.GetAreasForCoordinate(252000, 6635000);
+
+        fraPunktet.Select(x => x.Fid).Should().Equal(["0301", "03"]);
+
+        // Omriss fra samme punkt og inn i verneområdet.
+        var fraOmrisset = tjeneste.GetAreasForGeometry(Rute(252000, 6635000, 256000, 6646000));
+
+        fraOmrisset.Select(x => x.Fid).Should().Equal(["0301", "03", "Naturbase VV123"]);
+    }
+
+    /// <summary>
+    /// Regelen «ingen påkrevd områdetype betyr utenfor Norge» gjelder omrisset på samme
+    /// måte som punktet. Her berører omrisset bare et verneområde, og da skal listen være
+    /// tom — ikke inneholde verneområdet.
+    /// </summary>
+    [Fact]
+    public void Gir_tom_liste_for_omriss_uten_treff_paa_pakrevd_omradetype()
+    {
+        var kilde = new FakeKilde(
+            Område(1, "0301", "Oslo", 1, true, Rute(250000, 6630000, 275000, 6660000)),
+            Område(2, "Naturbase VV123", "Et verneområde", 3, false, Rute(0, 0, 100, 100)));
+
+        var tjeneste = Tjeneste(kilde);
+
+        tjeneste.GetAreasForGeometry(Rute(10, 10, 90, 90)).Should().BeEmpty();
+
+        // Og helt utenfor alt er også tomt.
+        tjeneste.GetAreasForGeometry(Rute(900000, 7900000, 910000, 7910000)).Should().BeEmpty();
+    }
+
+    /// <summary>
+    /// SRID-VAKTEN. <c>Intersects</c> i NTS ser ikke på koordinatsystem, så et omriss i
+    /// grader mot områder i meter ville gitt null treff — og null treff avviser posten
+    /// med <c>NoHitOnRequiredAreadatasets</c>, som om den lå utenfor Norge. Da er en
+    /// unntakstilstand riktigere enn stille avviste poster.
+    /// </summary>
+    [Fact]
+    public void Krever_samme_koordinatsystem_paa_omriss_og_omrader()
+    {
+        var omrissIGrader = Leser.Read(
+            "POLYGON ((10.70 59.90, 10.80 59.90, 10.80 59.95, 10.70 59.95, 10.70 59.90))");
+        omrissIGrader.SRID = CoordinateSystems.Wgs84LatLon;
+
+        var kall = () => Tjeneste(OsloKilde()).GetAreasForGeometry(omrissIGrader);
+
+        kall.Should().Throw<InvalidOperationException>()
+            .WithMessage("*4326*25833*");
+    }
+
+    /// <summary>Samme sortering som punktoppslaget: områdetype, så Fid.</summary>
+    [Fact]
+    public void Sorterer_omrisstreffene_som_punkttreffene()
+    {
+        var kilde = new FakeKilde(
+            Område(1, "0302", "B", 1, true, Rute(0, 0, 100, 100)),
+            Område(2, "0301", "A", 1, true, Rute(0, 0, 100, 100)),
+            Område(3, "03", "Fylke", 2, true, Rute(0, 0, 100, 100)));
+
+        var treff = Tjeneste(kilde).GetAreasForGeometry(Rute(10, 10, 20, 20));
+
+        treff.Select(x => x.Fid).Should().Equal(["0301", "0302", "03"]);
+    }
+
+    /// <summary>
+    /// <c>CurrentAreasOnly</c> virker likt på begge oppslagene. Standarden er av — se
+    /// <c>GeographyService.SlåOpp</c> for hvorfor — men slås den på, skal omrisset
+    /// filtreres på samme vis.
+    /// </summary>
+    [Fact]
+    public void Omrissoppslaget_folger_filteret_for_gjeldende_omrader()
+    {
+        var kilde = new FakeKilde(
+            Område(1, "0301", "Oslo", 1, true, Rute(0, 0, 100, 100)),
+            Område(2, "0101_2019", "Halden gammel", 1, true, Rute(0, 0, 100, 100), isCurrent: false));
+
+        var omriss = Rute(10, 10, 20, 20);
+
+        Tjeneste(kilde, bareGjeldende: false).GetAreasForGeometry(omriss)
+            .Select(x => x.Fid).Should().Equal(["0101_2019", "0301"]);
+
+        Tjeneste(kilde, bareGjeldende: true).GetAreasForGeometry(omriss)
+            .Select(x => x.Fid).Should().Equal(["0301"]);
     }
 
     // --- Nær Norge ----------------------------------------------------------

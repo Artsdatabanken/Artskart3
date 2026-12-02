@@ -39,8 +39,42 @@ public class ImportGeometryStepTests
                 Rute(-560000, 8000000, -300000, 8350000))
         ];
 
-        private static Geometry Rute(double minX, double minY, double maxX, double maxY) =>
-            Leser.Read($"POLYGON (({minX} {minY}, {maxX} {minY}, {maxX} {maxY}, {minX} {maxY}, {minX} {minY}))");
+        /// <summary>Rektangel merket 25833, som områdene i basen er.</summary>
+        private static Geometry Rute(double minX, double minY, double maxX, double maxY)
+        {
+            var rute = Leser.Read(
+                $"POLYGON (({minX} {minY}, {maxX} {minY}, {maxX} {maxY}, {minX} {maxY}, {minX} {minY}))");
+
+            rute.SRID = CoordinateSystems.Etrs89UtmZone33N;
+
+            return rute;
+        }
+    }
+
+    /// <summary>
+    /// Som <see cref="FakeOmrader"/>, men verneområdet er flyttet nordøst for
+    /// Oslo-punktet (som havner rundt 262 500, 6 649 000) slik at punktet IKKE ligger i
+    /// det. Da er det bare omrisset som kan gi koblingen, og testen måler noe.
+    /// </summary>
+    private sealed class OmrissOmrader : IAreaGeometrySource
+    {
+        public IReadOnlyList<AreaGeometry> LoadAll() =>
+        [
+            new(1, "0301", "Oslo", 1, true, true, "03", Rute(250000, 6630000, 275000, 6660000)),
+            new(2, "03", "Oslo", 2, true, true, null, Rute(240000, 6620000, 285000, 6670000)),
+            new(3, "Naturbase VV9", "Ostmarka", 3, false, true, null,
+                Rute(266000, 6652000, 272000, 6658000))
+        ];
+
+        private static Geometry Rute(double minX, double minY, double maxX, double maxY)
+        {
+            var rute = Leser.Read(
+                $"POLYGON (({minX} {minY}, {maxX} {minY}, {maxX} {maxY}, {minX} {maxY}, {minX} {minY}))");
+
+            rute.SRID = CoordinateSystems.Etrs89UtmZone33N;
+
+            return rute;
+        }
     }
 
     private static ImportGeometryStep NyttSteg(IAreaGeometrySource? områder = null)
@@ -679,6 +713,64 @@ public class ImportGeometryStepTests
         resultat.IsAccepted.Should().BeTrue();
         _observasjon.Longitude.Should().BeApproximately(10.75, 0.01);
         _observasjon.Latitude.Should().BeApproximately(59.925, 0.01);
+    }
+
+    /// <summary>
+    /// OMRÅDENE KOMMER FRA OMRISSET. Verneområdet «Naturbase VV9» ligger nordøst for
+    /// Oslo-punktet og dekker det ikke; omrisset strekker seg inn i det. Uten omriss
+    /// skal koblingen ikke finnes, med omriss skal den det.
+    ///
+    /// Begge kjøres i samme test, mot samme områdekilde, slik at forskjellen er det som
+    /// måles.
+    /// </summary>
+    [Fact]
+    public void Henter_omradene_fra_omrisset_naar_kilden_har_et()
+    {
+        var steg = NyttSteg(new OmrissOmrader());
+
+        var utenOmriss = new ImportedObservation { NodeId = 43 };
+        steg.ValidateAndImport(OsloPost(), utenOmriss, new ImportContext());
+
+        utenOmriss.Location!.Areas.Select(x => x.Fid)
+            .Should().BeEquivalentTo(["0301", "03"], "punktet ligger utenfor verneomradet");
+
+        var record = OsloPost();
+        record.FootprintWkt =
+            "POLYGON ((262000 6648000, 268000 6648000, 268000 6654000, 262000 6654000, 262000 6648000))";
+
+        Kjør(record, NyttSteg(new OmrissOmrader()));
+
+        _observasjon.Location!.Areas.Select(x => x.Fid)
+            .Should().BeEquivalentTo(["0301", "03", "Naturbase VV9"]);
+    }
+
+    /// <summary>
+    /// EN POST UTEN OMRISS SKAL GI NØYAKTIG DET SAMME SOM FØR. Punktoppslaget er den
+    /// grenen de aller fleste postene går i — 5,1 millioner lokaliteter — så det er den
+    /// som må være urørt.
+    /// </summary>
+    [Fact]
+    public void Post_uten_omriss_far_omradene_fra_punktet_som_for()
+    {
+        var steg = NyttSteg();
+
+        Kjør(OsloPost(), steg);
+
+        var fraSteget = _observasjon.Location!.Areas.Select(x => x.Fid).ToList();
+
+        // Samme oppslag gjort direkte mot geografitjenesten, med koordinaten steget kom
+        // fram til.
+        var geografi = new GeographyService(
+            new FakeOmrader(), new ProjNetCoordinateTransformer(),
+            NullLogger<GeographyService>.Instance);
+
+        var fraPunktet = geografi
+            .GetAreasForCoordinate(_observasjon.East, _observasjon.North)
+            .Select(x => x.Fid)
+            .ToList();
+
+        fraSteget.Should().Equal(fraPunktet);
+        _observasjon.Location.Geometry.Should().BeOfType<NetTopologySuite.Geometries.Point>();
     }
 
     [Fact]

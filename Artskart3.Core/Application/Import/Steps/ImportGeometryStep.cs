@@ -512,7 +512,26 @@ public class ImportGeometryStep : IImportStep
             return lokalitet;
         }
 
-        var områder = _geography.GetAreasForCoordinate(observation.East, observation.North);
+        // OMRÅDENE KOMMER FRA OMRISSET NÅR KILDEN HAR ET, ellers fra punktet.
+        //
+        // Artskart 2 gjør begge deler. Importen slår opp fra punktet med
+        // `TryAreasForCoordinate`, slik denne gjorde før. Men hver gang et område
+        // oppdateres, kobler `AreasImporter.AttachAndDetachLocationsToAreas` om igjen
+        // alle lokaliteter der `Location.Geometry` berører området, og fjerner de gamle
+        // koblingene. Den geometrien ER omrisset fra `footprintWKT`. Siden områdene i
+        // Artskart 2 henger på LOKALITETEN og ikke på funnet, er det omrisskoblingene som
+        // står der til vanlig — punktoppslaget fra importen varer bare til neste
+        // områdeoppdatering. Det er dette paritetsmålingen så som områdekoblinger
+        // Artskart 2 har og Artskart 3 manglet, enda områdepolygonene er like.
+        //
+        // UTEN OMRISS ER DE TO VEIENE SAMME SVAR: da er `Location.Geometry` punktet i
+        // begge løsninger, og grenen under gir nøyaktig det den ga før.
+        //
+        // PRESISJONEN BRUKES IKKE, heller ikke i Artskart 2 — en lokalitet med 10 km
+        // oppgitt usikkerhet kobles fra geometrien sin, ikke fra en sirkel rundt den.
+        var områder = omriss is not null
+            ? _geography.GetAreasForGeometry(omriss)
+            : _geography.GetAreasForCoordinate(observation.East, observation.North);
 
         // Tom liste betyr at ingen påkrevd områdetype traff — altså utenfor Norge.
         // Artskart 2 har i tillegg en gren for at områdeoppslaget feilet med SQL-feil,

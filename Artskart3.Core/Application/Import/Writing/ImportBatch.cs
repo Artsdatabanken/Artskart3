@@ -97,12 +97,19 @@ public class ImportBatch
     /// NØKKELEN ER GROVERE ENN DATAENE. En lokalitet nøkles på node, øst, nord og
     /// presisjon — øst og nord som hele meter — så poster som ligger centimetere fra
     /// hverandre deler én rad. Men raden bærer <c>Locality</c>, <c>LocationId</c>,
-    /// lat/lon og <c>Geometry</c>, som ikke følger av nøkkelen og kan være ulike på de
-    /// postene. Uten en regel her avgjør rekkefølgen, og rekkefølgen er ikke en egenskap
-    /// ved dataene: den avhenger av cache-lesingen og av <c>BatchSize</c>. En reimport
-    /// kunne bytte navn, id og omriss på en lokalitet uten at kilden hadde endret seg.
-    /// Målt på gullsett medium: 251 lokaliteter med ulik id, 101 med ulikt navn, 11 med
-    /// ulikt omriss.
+    /// lat/lon, <c>Geometry</c> og <c>Areas</c>, som ikke følger av nøkkelen og kan være
+    /// ulike på de postene. Uten en regel her avgjør rekkefølgen, og rekkefølgen er ikke
+    /// en egenskap ved dataene: den avhenger av cache-lesingen og av <c>BatchSize</c>. En
+    /// reimport kunne bytte navn, id og omriss på en lokalitet uten at kilden hadde
+    /// endret seg. Målt på gullsett medium: 251 lokaliteter med ulik id, 101 med ulikt
+    /// navn, 11 med ulikt omriss.
+    ///
+    /// OMRISSET SOM VINNER BESTEMMER OGSÅ OMRÅDENE. <c>ImportGeometryStep</c> slår opp
+    /// områdene fra omrisset når kilden har et, så to poster med samme nøkkel og ulike
+    /// omriss har ulike områdelister — og lokaliteten får listen fra den raden som
+    /// vinner her, ikke en union av dem. Det er ikke nødvendigvis riktig svar, men det er
+    /// det samme svaret hver gang, og det er egenskapen denne regelen finnes for. Å
+    /// flette områdelistene er et eget spørsmål.
     ///
     /// REGELEN ER «MEST INFORMASJON VINNER», og rekkefølgen avgjør aldri. Kriteriene
     /// under er ordnet, og første som skiller avgjør.

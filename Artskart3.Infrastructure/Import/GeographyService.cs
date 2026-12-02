@@ -75,6 +75,13 @@ public class GeographyService : IGeographyService
     private Dictionary<(string Municipality, string County), CentroidHit>? _sentroider;
 
     /// <summary>
+    /// Koordinatsystemet områdene i treet er merket med, lest av det første området som
+    /// ble lagt inn. <c>null</c> når ingen områder har geometri — da finnes det ingen
+    /// treff å feilmerke heller.
+    /// </summary>
+    private int? _treSrid;
+
+    /// <summary>
     /// <c>ImportOptions.CurrentAreasOnly</c>. Se den for hvorfor standarden er å IKKE
     /// filtrere, altså samme oppførsel som Artskart 2.
     /// </summary>
@@ -95,9 +102,40 @@ public class GeographyService : IGeographyService
         _norge.SRID = CoordinateSystems.Etrs89UtmZone33N;
     }
 
-    public IReadOnlyList<AreaGeometry> GetAreasForCoordinate(int east, int north)
+    public IReadOnlyList<AreaGeometry> GetAreasForCoordinate(int east, int north) =>
+        SlåOpp(Punkt(east, north));
+
+    public IReadOnlyList<AreaGeometry> GetAreasForGeometry(Geometry geometri)
     {
-        var punkt = Punkt(east, north);
+        ArgumentNullException.ThrowIfNull(geometri);
+
+        // Treet må lastes før SRID-en kan leses av det.
+        var treSrid = HentTreSrid();
+
+        // OMRISSET OG OMRÅDENE MÅ VÆRE I SAMME KOORDINATSYSTEM, og det er ikke noe NTS
+        // håndhever: `Intersects` sammenligner tall og ser aldri på SRID. Et omriss i
+        // grader mot områder i meter gir derfor ikke en feil — det gir NULL TREFF, og da
+        // avviser `ImportGeometryStep` hele posten med `NoHitOnRequiredAreadatasets` som
+        // om den lå utenfor Norge. `TryValidateFootprint` leverer alltid 25833, så dette
+        // kan bare slå til om en av de to sidene endres; da skal det stoppe høylytt
+        // framfor å avvise poster i stillhet.
+        if (treSrid is int srid && geometri.SRID != srid)
+        {
+            throw new InvalidOperationException(
+                $"Omrisset er merket SRID {geometri.SRID}, mens områdene i søketreet er "
+                + $"merket {srid}. Områdeoppslag fra omriss krever samme koordinatsystem.");
+        }
+
+        return SlåOpp(geometri);
+    }
+
+    /// <summary>
+    /// Områdene en geometri berører. Felles for punktoppslaget og omrissoppslaget —
+    /// Artskart 2 bruker samme romlige predikat (<c>STIntersects</c>) i begge, og
+    /// forskjellen er bare hvilken geometri som sendes inn.
+    /// </summary>
+    private IReadOnlyList<AreaGeometry> SlåOpp(Geometry geometri)
+    {
         var tre = HentTre();
 
         // Søketreet gir kandidater ut fra omsluttende rektangler; omrisset må testes
@@ -105,7 +143,7 @@ public class GeographyService : IGeographyService
         //
         // FILTRERER IKKE SOM STANDARD, slik Artskart 2 ikke gjør: verken
         // `TryAreasForCoordinate`, `ImportGeometry` eller `StoreLocation` filtrerer der.
-        // En lokalitet kobles til hvert område som dekker koordinaten, gjeldende eller
+        // En lokalitet kobles til hvert område geometrien berører, gjeldende eller
         // utgått.
         //
         // FILTERET VAR PÅ FOR Å LETTE PARITETSMÅLINGEN, og det kostet poster. Et punkt
@@ -121,18 +159,18 @@ public class GeographyService : IGeographyService
         //
         // Sentroidtabellen under laster historiske områder uansett: en post som navngir
         // en kommune som ikke finnes lenger skal fortsatt kunne plasseres.
-        var treff = tre.Query(punkt.EnvelopeInternal)
-            .Where(x => x.Inneholder(punkt))
+        var treff = tre.Query(geometri.EnvelopeInternal)
+            .Where(x => x.Berører(geometri))
             .Select(x => x.Område)
             .Where(x => !_bareGjeldende || x.IsCurrent)
             .ToList();
 
         // Ingen påkrevd områdetype blant treffene betyr utenfor Norge, og da skal
-        // ingenting returneres — heller ikke verneområdet koordinaten tilfeldigvis
-        // ligger i.
+        // ingenting returneres — heller ikke verneområdet geometrien tilfeldigvis
+        // berører.
         //
         // EN HISTORISK KOMMUNE TELLER SOM PÅKREVD TREFF når filteret er av. Det er
-        // meningen: koordinaten ligger i Norge, registeret har bare ikke en gjeldende
+        // meningen: geometrien ligger i Norge, registeret har bare ikke en gjeldende
         // polygon som dekker den. Slås `CurrentAreasOnly` på, må treffet være gjeldende,
         // og da forsvinner posten — se kommentaren over.
         if (!treff.Any(x => x.IsRequired)) return [];
@@ -397,6 +435,13 @@ public class GeographyService : IGeographyService
         }
     }
 
+    private int? HentTreSrid()
+    {
+        HentTre();
+
+        return _treSrid;
+    }
+
     private Dictionary<(string Municipality, string County), CentroidHit> HentSentroider()
     {
         if (_sentroider is not null) return _sentroider;
@@ -421,9 +466,13 @@ public class GeographyService : IGeographyService
 
         var tre = new STRtree<IndeksertOmrade>();
 
+        int? treSrid = null;
+
         foreach (var område in områder)
         {
             if (område.Geometry.IsEmpty) continue;
+
+            treSrid ??= område.Geometry.SRID;
 
             tre.Insert(område.Geometry.EnvelopeInternal, new IndeksertOmrade(område));
         }
@@ -446,6 +495,9 @@ public class GeographyService : IGeographyService
                 + "som bare har disse stedsnavnene far ingen posisjon.",
                 manglendeØygruppefider.Count, string.Join(", ", manglendeØygruppefider));
         }
+        // SRID-en settes FØR treet. HentTreSrid leser den rett etter at HentTre har gitt
+        // et ikke-null tre, og rekkefølgen her er det som gjør at den da er satt.
+        _treSrid = treSrid;
         _tre = tre;
 
         klokke.Stop();
@@ -577,6 +629,10 @@ public class GeographyService : IGeographyService
     /// gang, og gjør testene etterpå logaritmiske. Målt på 10 000 oppslag spredt over
     /// Norge: 1,58 ms per oppslag uten, se klassekommentaren for tallet med.
     ///
+    /// Kantindeksen er det samme som gjør omrissoppslaget overkommelig: der testes
+    /// polygon mot polygon, og uten indeksen ville hver kant i omrisset vært prøvd mot
+    /// hver kant i fylket.
+    ///
     /// HVORFOR LAT: forberedelsen koster både tid og minne per område, og 3 394 av de
     /// 4 224 områdene er verneområder som de færreste koordinatene er i nærheten av.
     /// Lat bygging betyr at bare de områdene som faktisk testes mot betaler.
@@ -590,11 +646,11 @@ public class GeographyService : IGeographyService
 
         public AreaGeometry Område { get; } = område;
 
-        public bool Inneholder(Geometry punkt)
+        public bool Berører(Geometry geometri)
         {
             _forberedt ??= PreparedGeometryFactory.Prepare(Område.Geometry);
 
-            return _forberedt.Intersects(punkt);
+            return _forberedt.Intersects(geometri);
         }
     }
 
