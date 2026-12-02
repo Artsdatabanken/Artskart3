@@ -1,3 +1,4 @@
+using System.Text.RegularExpressions;
 using Microsoft.EntityFrameworkCore.Migrations;
 using Microsoft.EntityFrameworkCore.Migrations.Operations;
 using FluentAssertions;
@@ -127,6 +128,42 @@ public class CountCacheBuildMigrationTests
         migrasjon.UpOperations.Should().BeEmpty(
             $"{navn} ligger før skjemaet byggeskriptene trenger. Skal bufferne bygges av " +
             "en migrasjon, hører det i den nyeste byggemigrasjonen.");
+    }
+
+    /// <summary>
+    /// Migrasjonene kjører på samme tilkobling, og en batch kompileres mot temptabellene som
+    /// alt finnes. En temptabell med samme navn og andre kolonner, latt igjen av en tidligere
+    /// migrasjon, stopper et byggeskript med «Invalid column name» før skriptets egen
+    /// opprydding kjører.
+    /// </summary>
+    [Fact]
+    public void Foer_byggeskriptene_kommer_en_egen_batch_som_sletter_temptabellene_deres()
+    {
+        var batcher = ((Migration)Activator.CreateInstance(typeof(Byggemigrasjonen))!).UpOperations
+            .OfType<SqlOperation>()
+            .Select(o => o.Sql)
+            .ToList();
+
+        var temptabeller = batcher.SelectMany(TemptabellerSomLages).ToHashSet();
+        temptabeller.Should().NotBeEmpty("byggemigrasjonen kjører byggeskriptene");
+
+        var foersteSkript = batcher.FindIndex(b => TemptabellerSomLages(b).Count > 0);
+        foersteSkript.Should().BePositive("byggeskriptene må ha en oppryddingsbatch foran seg");
+        TemptabellerSomSlettes(batcher[foersteSkript - 1]).Should().Contain(temptabeller);
+    }
+
+    private static HashSet<string> TemptabellerSomLages(string sql) =>
+        Regex.Matches(sql, @"\b(?:INTO|CREATE\s+TABLE)\s+(#\w+)", RegexOptions.IgnoreCase)
+            .Select(m => m.Groups[1].Value.ToLowerInvariant())
+            .ToHashSet();
+
+    private static HashSet<string> TemptabellerSomSlettes(string sql)
+    {
+        var drop = Regex.Match(sql, @"^\s*DROP\s+TABLE\s+IF\s+EXISTS\s+([^;]+);\s*$", RegexOptions.IgnoreCase);
+
+        return drop.Success
+            ? drop.Groups[1].Value.Split(',').Select(t => t.Trim().ToLowerInvariant()).ToHashSet()
+            : [];
     }
 
     private static IEnumerable<string> AndreEndringerEnnIndekser(Type migrasjon) =>

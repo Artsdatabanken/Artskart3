@@ -27,6 +27,13 @@ public partial class FillOrderTaxonIdWithHigherTaxa : Migration
     protected override void Up(MigrationBuilder migrationBuilder)
     {
         migrationBuilder.Sql(ReadScript(FillScript), suppressTransaction: true);
+
+        // Egen batch: en tidligere migrasjon kan ha latt temptabeller med samme navn ligge
+        // på tilkoblingen, og en batch kompileres mot dem før skriptets egen opprydding kjører.
+        migrationBuilder.Sql(
+            "DROP TABLE IF EXISTS #dim, #par, #obs, #vern, #vernsig, #vernbucket, #proj, #projsig, #projbucket;",
+            suppressTransaction: true);
+
         migrationBuilder.Sql(ReadScript(AreaScript), suppressTransaction: true);
         migrationBuilder.Sql(ReadScript(LocationScript), suppressTransaction: true);
         migrationBuilder.Sql(ReadScript(FacetScript), suppressTransaction: true);
