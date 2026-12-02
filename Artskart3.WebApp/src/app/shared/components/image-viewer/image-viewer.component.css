@@ -16,22 +16,38 @@ dialog {
 dialog[open] {
   display: flex;
   align-items: center;
-  gap: var(--adb-spacing-md);
-
-  @media (max-width: 480px) {
-    gap: var(--adb-spacing-xsm);
-  }
 }
 
 /* Full width while browsing, so the step buttons stay put as image sizes change. */
-dialog.browsing {
+dialog[open].browsing {
+  display: grid;
+  grid-template: 'previous panel next' / auto minmax(0, 1fr) auto;
+  gap: var(--adb-spacing-md);
   width: min(100%, 72rem);
+
+  @media (max-width: 480px) {
+    grid-template: 'panel panel' minmax(0, 1fr) 'previous next' auto / 1fr 1fr;
+    gap: var(--adb-spacing-xsm);
+
+    .panel {
+      align-self: stretch;
+    }
+
+    .previous {
+      justify-self: start;
+    }
+
+    .next {
+      justify-self: end;
+    }
+  }
 }
 
 dialog::backdrop {
   background: #0009;
 }
 .panel {
+  grid-area: panel;
   min-width: 0;
   margin-inline: auto;
   max-height: calc(100dvh - 2rem);
@@ -44,6 +60,12 @@ dialog::backdrop {
 }
 .step {
   flex-shrink: 0;
+}
+.previous {
+  grid-area: previous;
+}
+.next {
+  grid-area: next;
 }
 .previous adb-icon {
   transform: rotate(90deg);
