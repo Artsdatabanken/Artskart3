@@ -1,7 +1,7 @@
 using Microsoft.EntityFrameworkCore.Migrations;
 using Microsoft.EntityFrameworkCore.Migrations.Operations;
 using FluentAssertions;
-using Byggemigrasjonen = Artskart3.Infrastructure.Migrations.BuildFacetCountCacheAfterListViewIndex;
+using Byggemigrasjonen = Artskart3.Infrastructure.Migrations.FillOrderTaxonIdWithHigherTaxa;
 
 namespace Artskart3.Tests.Unit;
 

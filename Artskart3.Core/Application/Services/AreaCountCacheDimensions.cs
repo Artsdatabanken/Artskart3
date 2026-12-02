@@ -285,8 +285,8 @@ public static class AreaCountCacheDimensions
     {
         // UTEN UNDERLIGGENDE TAKSA KAN BUFFEREN IKKE SVARE
         //
-        // Bøtta er OrderTaxonId, altså ordenen observasjonen ligger under — den
-        // teller alltid etterkommerne med. Ber filteret om BARE de valgte taksa,
+        // Bøtta er OrderTaxonId, altså ordenen observasjonen ligger under (eller
+        // nærmeste høyere takson) — den teller alltid etterkommerne med. Ber filteret om BARE de valgte taksa,
         // finnes det ingen bøtte som uttrykker det, og et oppslag ville gitt
         // ordenens tall: raskt og for høyt. Spørringen regner det riktig.
         if (c.Filter.TaxonIds?.Length > 0 && !c.Filter.IncludeDescendantTaxa)
@@ -314,11 +314,9 @@ public static class AreaCountCacheDimensions
             if (rankId > TaxonRankOrder)
                 return DimensionSelection.NotCacheable;
 
-            var descendants = c.TaxonHierarchy.GetDescendantIdsAtRank(taxonId, TaxonRankOrder);
-            if (descendants.Count == 0)
-                return DimensionSelection.NotCacheable;
-
-            orderIds.UnionWith(descendants);
+            // Over orden: observasjoner uten orden har bøtta til nærmeste høyere
+            // takson, så taksonet selv og alt under det ned til orden dekker alle.
+            orderIds.UnionWith(c.TaxonHierarchy.GetTaxonIdsDownToRank(taxonId, TaxonRankOrder));
         }
 
         return DimensionSelection.Of(new BucketSet(orderIds.ToArray()));
@@ -414,8 +412,10 @@ public static class AreaCountCacheDimensions
     /// LocationCountCacheLevel1.
     /// 3: HiddenByAnnotation i Mask. I en eldre buffer er biten alltid 0, så skjulte
     /// funn ville blitt talt med i standardfilteret.
+    /// 4: Takson-bøtta er nærmeste høyere takson når ordenen mangler. En eldre buffer
+    /// har dem i NULL-bøtta, og klasser og høyere ville blitt talt for lavt.
     /// </summary>
-    private const uint RowLayoutVersion = 3;
+    private const uint RowLayoutVersion = 4;
 
     private static int ComputeSchemaVersion()
     {

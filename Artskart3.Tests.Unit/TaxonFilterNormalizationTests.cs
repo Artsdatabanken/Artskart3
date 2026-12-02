@@ -31,7 +31,7 @@ public class TaxonFilterNormalizationTests
         public int? GetTaxonRankId(int taxonId) => 22;
         public List<TaxonTreeNodeDto> GetChildren(int? parentTaxonId) => [];
         public List<int> GetDescendantSpeciesIds(int taxonId) => [];
-        public List<int> GetDescendantIdsAtRank(int taxonId, int targetRankId) => [];
+        public List<int> GetTaxonIdsDownToRank(int taxonId, int lowestRankId) => [];
 
         public List<TaxonAncestryDto> GetAncestries(IEnumerable<int> taxonIds) =>
             taxonIds.Select(id => new TaxonAncestryDto

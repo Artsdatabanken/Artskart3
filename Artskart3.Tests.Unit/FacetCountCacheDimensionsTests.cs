@@ -19,8 +19,11 @@ public class FacetCountCacheDimensionsTests
         public List<TaxonTreeNodeDto> GetChildren(int? parentTaxonId) => [];
         public List<int> GetDescendantSpeciesIds(int taxonId) => [];
 
-        public List<int> GetDescendantIdsAtRank(int taxonId, int targetRankId) =>
-            ordersUnder?.TryGetValue(taxonId, out var o) == true ? o : [];
+        // Taksonet selv (på orden eller høyere) og det som ligger under det ned til orden.
+        public List<int> GetTaxonIdsDownToRank(int taxonId, int lowestRankId) =>
+            (ranks.TryGetValue(taxonId, out var r) && r <= lowestRankId ? [taxonId] : new List<int>())
+                .Concat(ordersUnder?.TryGetValue(taxonId, out var o) == true ? o : [])
+                .ToList();
 
         public List<TaxonAncestryDto> GetAncestries(IEnumerable<int> taxonIds) =>
             taxonIds.Select(id => new TaxonAncestryDto { Id = id, ParentIds = [] }).ToList();
@@ -103,7 +106,7 @@ public class FacetCountCacheDimensionsTests
         // Endret fra 229709519 da HiddenByAnnotation ble maskens sjette bit og
         // RowLayoutVersion gikk fra 2 til 3. Scripts/BuildFacetCountCache.sql er
         // oppdatert i samme slengen.
-        FacetCountCacheDimensions.SchemaVersion.Should().Be(1472700304);
+        FacetCountCacheDimensions.SchemaVersion.Should().Be(1096299021);
     }
 
     [Fact]
@@ -114,7 +117,7 @@ public class FacetCountCacheDimensionsTests
         // påminnelse om koblingen; selve verdien dekkes av testen over.
         // Endret fra 723897205 av samme grunn: RowLayoutVersion 3 bærer den nye
         // maskebiten, og en eldre buffer har den alltid 0 — altså skjulte funn tellt med.
-        AreaCountCacheDimensions.SchemaVersion.Should().Be(945914384);
+        AreaCountCacheDimensions.SchemaVersion.Should().Be(1176128919);
     }
 
     public static TheoryData<ObservationSearchFilterDto> FiltreMedLokasjoner => new()

@@ -386,10 +386,11 @@ public class SearchRepositoryIntegrationTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task GetAreaCountsAsync_HierarchyFallbackTaxon_ReturnsNonZeroCount()
+    public async Task GetAreaCountsAsync_TaxonAboveOrder_CountsObservationWithoutOrder()
     {
-        // Bekrefter at en kollapset forelder-id (phylum, ingen orden-etterkommere) som går via
-        // ObservationTaxonHierarchy-fallback faktisk gir treff — ikke et stille tomt resultat.
+        // En observasjon som bare er bestemt til rekke, har ingen orden. Fylleskriptet gir
+        // den rekken som OrderTaxonId, og filteret på rekken skal da treffe den — ikke gi
+        // et stille tomt resultat.
         const int phylumTaxonId = 980002;
         const int areaEntityId = 980010;
         var areaFid = $"980010";
@@ -438,13 +439,21 @@ public class SearchRepositoryIntegrationTests : IAsyncLifetime
         });
         await _context.SaveChangesAsync();
 
+        await _context.Database.ExecuteSqlRawAsync(ReadInfrastructureScript("FillOrderTaxonIdWithHigherTaxa.sql"));
+
+        (await _context.Set<ObservationEntityIndex>().AsNoTracking()
+                .Where(i => i.ObservationId == syntheticObservationId)
+                .Select(i => i.OrderTaxonId)
+                .SingleAsync())
+            .Should().Be(phylumTaxonId, "observasjonen mangler orden, og rekken er nærmeste høyere takson");
+
         var result = await repository.GetAreaCountsAsync(2, new LocationSearchFilterDto
         {
             TaxonIds = [phylumTaxonId]
         });
 
         var area = result.SingleOrDefault(a => a.Fid == areaFid);
-        area.Should().NotBeNull("området har en matchende observasjon via hierarki-fallback");
+        area.Should().NotBeNull("observasjonen ligger under rekken selv om den mangler orden");
         area!.ObservationCount.Should().Be(1);
     }
 
@@ -2772,9 +2781,18 @@ public class SearchRepositoryIntegrationTests : IAsyncLifetime
 
     /// <summary>
     /// ITaxonHierarchyService med konfigurerbare rangnivåer. Taxa uten oppføring
-    /// håndteres som ukjente. Ingen taxa har etterkommere på annet rangnivå,
-    /// slik at høyere-rangs taxa faller tilbake til ObservationTaxonHierarchy.
+    /// håndteres som ukjente. Ingen taxa har etterkommere, så et takson over orden
+    /// løses bare til seg selv.
     /// </summary>
+    private static string ReadInfrastructureScript(string fileName)
+    {
+        var ressurs = $"Artskart3.Infrastructure.Scripts.{fileName}";
+        using var stream = typeof(SearchRepository).Assembly.GetManifestResourceStream(ressurs)
+            ?? throw new InvalidOperationException($"Fant ikke {ressurs}.");
+        using var reader = new StreamReader(stream);
+        return reader.ReadToEnd();
+    }
+
     private sealed class ConfigurableTaxonHierarchyService(Dictionary<int, int> ranks)
         : Artskart3.Core.Application.Services.Interfaces.ITaxonHierarchyService
     {
@@ -2787,7 +2805,8 @@ public class SearchRepositoryIntegrationTests : IAsyncLifetime
 
         public List<int> GetDescendantSpeciesIds(int taxonId) => [];
 
-        public List<int> GetDescendantIdsAtRank(int taxonId, int targetRankId) => [];
+        public List<int> GetTaxonIdsDownToRank(int taxonId, int lowestRankId) =>
+            ranks.TryGetValue(taxonId, out var rank) && rank <= lowestRankId ? [taxonId] : [];
     }
 
     private async Task SeedTestDataAsync()

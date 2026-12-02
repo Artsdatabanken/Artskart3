@@ -62,7 +62,7 @@ DROP TABLE IF EXISTS #dim, #par, #obs, #vernsig, #vernbucket, #vern, #projsig, #
 
 -- Hentet fra FacetCountCacheDimensions.SchemaVersion. Stemmer ikke denne med koden,
 -- ignoreres bufferen — med vilje.
-DECLARE @SchemaVersion INT = 1472700304;
+DECLARE @SchemaVersion INT = 1096299021;
 
 DECLARE @Start DATETIME2 = SYSUTCDATETIME();
 DECLARE @T DATETIME2, @Msg NVARCHAR(400), @Rows BIGINT, @Sql NVARCHAR(MAX);

@@ -3469,7 +3469,8 @@ public class SearchRepository : ISearchRepository
         foreach (var taxonId in taxonIds)
         {
             // MERK: De denormaliserte kolonnene i ObservationEntityIndex inneholder kun
-            // eksakte rangnivåer (22 art, 19 slekt, 15 familie, 11 orden) — se
+            // eksakte rangnivåer (22 art, 19 slekt, 15 familie, 11 orden — eller
+            // nærmeste høyere takson når ordenen mangler) — se
             // Scripts/BackfillAll.sql seksjon D. Mellomnivåer (f.eks. underart 23,
             // underslekt 20, underfamilie 16, underorden 12) ville gitt null treff via
             // kolonnen og må derfor slås opp i ObservationTaxonHierarchy, som har egen
@@ -3496,15 +3497,10 @@ public class SearchRepository : ISearchRepository
                     FallBackToHierarchy(taxonId);
                     break;
 
-                case not null: // Klasse og høyere — konverter til underliggende ordener
-                    var descendantOrders = _taxonHierarchy.GetDescendantIdsAtRank(taxonId, 11);
-                    if (descendantOrders.Count > 0)
-                        orderIds.AddRange(descendantOrders);
-                    else
-                        // Ingen ordener under dette taksonet (f.eks. et lite rekke uten
-                        // videre inndeling). Uten dette falt filteret stille bort og
-                        // spørringen returnerte ALT — se testen for Cephalorhyncha.
-                        FallBackToHierarchy(taxonId);
+                // Over orden: OrderTaxonId har nærmeste høyere takson når ordenen
+                // mangler, så taksonet selv og alt under det ned til orden dekker alle.
+                case not null:
+                    orderIds.AddRange(_taxonHierarchy.GetTaxonIdsDownToRank(taxonId, 11));
                     break;
 
                 default: // Ukjent taxonId — skal gi tomt resultat, ikke ufiltrert
