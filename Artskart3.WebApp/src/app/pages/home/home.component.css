@@ -75,6 +75,11 @@
     transition: none;
   }
 
+  .sidebar:not(.open):not(.dragging) app-resizable-panel {
+    visibility: hidden;
+    transition: visibility 0s 0.25s;
+  }
+
   .sheet-handle {
     display: flex;
     flex-direction: column;
