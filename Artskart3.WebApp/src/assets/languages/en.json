@@ -589,6 +589,10 @@
     "loading": "Loading observations …",
     "error": "Could not load the observations.",
     "retry": "Try again",
+    "categorySummary": {
+      "redList": "Species with red-list category {{codes}}.",
+      "alienSpecies": "Species with alien-species category {{codes}}."
+    },
     "categories": {
       "NE": "Not evaluated",
       "NA": "Not applicable",
