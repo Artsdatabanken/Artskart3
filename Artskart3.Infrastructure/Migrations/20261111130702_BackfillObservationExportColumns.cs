@@ -5,19 +5,18 @@ using Microsoft.EntityFrameworkCore.Migrations;
 namespace Artskart3.Infrastructure.Migrations;
 
 /// <summary>
-/// Fyller Validated, Blocked, QualityIssue og GbifId.
+/// Fyller Validated, QualityIssue og GbifId.
 ///
 /// Målt på Artskart3IndexProdLikeTestMigrations (61 052 216 rader):
 ///
 ///   Validated     fra taggen 3        3 550 778 rader
 ///   QualityIssue  fra taggen 8        2 062 022 rader
-///   Blocked       fra taggen 7            7 267 rader
 ///   GbifId        parset fra Notes    4 726 043 rader
 ///
-/// De tre store kjøres batchvis med vannmerke per batch, etter mønsteret i
+/// Alle tre kjøres batchvis med vannmerke per batch, etter mønsteret i
 /// BackfillObservationEntityIndexLocationIdAndMonth — ikke det eldre i
 /// BackfillObservationDenormalisedFilterColumns, der vannmerket bare skrives når
-/// hele løkken er ferdig. Blocked er 7 267 rader og trenger ingen av delene.
+/// hele løkken er ferdig.
 ///
 /// GBIF-NØKKELEN PARSES UT AV Notes, OG DET ER DEN ENESTE KILDEN VI HAR
 /// Gamle Artskart skriver lenken inn i notatfeltet ved høsting:
@@ -43,7 +42,7 @@ namespace Artskart3.Infrastructure.Migrations;
 /// konvergert. Hver batch committer for seg, så et avbrudd koster bare den
 /// batchen som var i gang.
 ///
-/// STATISTIKKOPPDATERINGEN ER PÅKREVD. Fire nye kolonner har ingen histogrammer,
+/// STATISTIKKOPPDATERINGEN ER PÅKREVD. Tre nye kolonner har ingen histogrammer,
 /// og Validated treffer 5,8 % av tabellen — nok til at optimalisereren vil
 /// planlegge mot dem hvis noe senere filtrerer på dem.
 /// </summary>
@@ -126,16 +125,6 @@ BEGIN
 END
 ", suppressTransaction: true);
 
-        // --- Blocked (7 267 rader, én setning) -------------------------------
-        migrationBuilder.Sql(@"
-SET NOCOUNT ON;
-
-UPDATE o SET o.Blocked = 1
-FROM dbo.Observation o
-INNER JOIN dbo.ObservationTags ot ON ot.ObservationId = o.Id
-WHERE ot.TagId = 7 AND o.Blocked = 0;
-");
-
         // --- GbifId (4,7M rader, batchvis) -----------------------------------
         migrationBuilder.Sql(@"
 SET NOCOUNT ON;
@@ -209,8 +198,7 @@ UPDATE STATISTICS dbo.Observation WITH FULLSCAN;
 
 -- «Det kjoerte» er ikke det samme som «det er riktig». Sammenligningen gaar mot
 -- kildene, ikke mot vannmerkene: en rad kan vaere traversert uten aa vaere fylt.
-DECLARE @ValidatedMangler BIGINT, @QualityMangler BIGINT,
-        @BlockedMangler BIGINT, @GbifMangler BIGINT;
+DECLARE @ValidatedMangler BIGINT, @QualityMangler BIGINT, @GbifMangler BIGINT;
 
 SELECT @ValidatedMangler = COUNT_BIG(*)
 FROM dbo.Observation o
@@ -223,12 +211,6 @@ FROM dbo.Observation o
 WHERE o.QualityIssue = 0
   AND EXISTS (SELECT 1 FROM dbo.ObservationTags ot
               WHERE ot.ObservationId = o.Id AND ot.TagId = 8);
-
-SELECT @BlockedMangler = COUNT_BIG(*)
-FROM dbo.Observation o
-WHERE o.Blocked = 0
-  AND EXISTS (SELECT 1 FROM dbo.ObservationTags ot
-              WHERE ot.ObservationId = o.Id AND ot.TagId = 7);
 
 SELECT @GbifMangler = COUNT_BIG(*)
 FROM dbo.Observation o
@@ -243,7 +225,7 @@ WHERE o.GbifId IS NULL
   AND d.Notes LIKE '%gbif.org/occurrence/%'
   AND x.GbifId > 0;
 
-IF @ValidatedMangler > 0 OR @QualityMangler > 0 OR @BlockedMangler > 0 OR @GbifMangler > 0
+IF @ValidatedMangler > 0 OR @QualityMangler > 0 OR @GbifMangler > 0
 BEGIN
     -- Vannmerkene nullstilles slik at en ny kjoering gjoer arbeidet om igjen i
     -- stedet for aa hoppe over det.
@@ -252,7 +234,7 @@ BEGIN
 
     DECLARE @Feil NVARCHAR(400) = CONCAT(
         'Backfill av eksportkolonner er ufullstendig: Validated ', @ValidatedMangler,
-        ', QualityIssue ', @QualityMangler, ', Blocked ', @BlockedMangler,
+        ', QualityIssue ', @QualityMangler,
         ', GbifId ', @GbifMangler,
         ' rader mangler. Vannmerkene er nullstilt - kjoer migrasjonen paa nytt.');
     THROW 50000, @Feil, 1;

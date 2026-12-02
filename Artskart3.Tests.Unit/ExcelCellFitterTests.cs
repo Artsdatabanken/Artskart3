@@ -92,6 +92,53 @@ public class ExcelCellFitterTests
         resultat.Should().EndWith("[avkortet, se CSV-filen]");
     }
 
+    [Fact]
+    public void Avkorting_DelerIkkeSurrogatpar()
+    {
+        var kuttpunkt = Grense - "… [avkortet, se CSV-filen]".Length;
+        // Emojien starter på siste tegn før kuttet, så et naivt kutt ville tatt bare det høye surrogatet.
+        var tekst = new string('x', kuttpunkt - 1) + "🐟" + new string('x', 5000);
+
+        var resultat = ExcelCellFitter.Truncate(tekst);
+
+        resultat.Length.Should().BeLessThanOrEqualTo(Grense);
+        resultat.Should().NotContain("\uD83D", "et ensomt høyt surrogat er ugyldig tekst");
+        resultat.Should().EndWith("[avkortet, se CSV-filen]");
+    }
+
+    [Fact]
+    public void Lokalitet_GirFullWktTilCsvOgForenkletTilExcel()
+    {
+        var geometry = Elv(punkter: 30000);
+
+        var lokalitet = ExportLocationData.Create(null, null, null, geometry);
+
+        lokalitet.GeometryWkt.Should().Be(geometry.AsText(), "CSV-en skal alltid få den fulle geometrien");
+        lokalitet.ExcelGeometryWkt!.Length.Should().BeLessThanOrEqualTo(Grense);
+        lokalitet.ExcelGeometryNote.Should().Contain("Forenklet");
+    }
+
+    [Fact]
+    public void LokalitetSomFarPlass_HarIngenMerknad()
+    {
+        var geometry = GeometryFactory.CreatePoint(new Coordinate(500000, 7000000));
+
+        var lokalitet = ExportLocationData.Create(null, null, null, geometry);
+
+        lokalitet.ExcelGeometryWkt.Should().Be(lokalitet.GeometryWkt);
+        lokalitet.ExcelGeometryNote.Should().BeNull();
+    }
+
+    [Fact]
+    public void LokalitetUtenGeometri_HarTommeGeometrifelt()
+    {
+        var lokalitet = ExportLocationData.Create("Bodø", null, null, null);
+
+        lokalitet.GeometryWkt.Should().BeNull();
+        lokalitet.ExcelGeometryWkt.Should().BeNull();
+        lokalitet.ExcelGeometryNote.Should().BeNull();
+    }
+
     /// <summary>Lang, buktende linje — en elvestrekning i miniatyr.</summary>
     private static Geometry Elv(int punkter)
     {

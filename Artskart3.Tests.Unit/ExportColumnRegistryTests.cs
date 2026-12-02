@@ -123,11 +123,11 @@ public class ExportColumnRegistryTests
     [InlineData(false, true, "Endret")]
     [InlineData(true, false, "Skjult")]
     [InlineData(true, true, "Skjult og endret")]
-    public void Annotering_SkillerMellomSkjultOgEndret(bool blocked, bool endret, string forventet)
+    public void Annotering_SkillerMellomSkjultOgEndret(bool skjult, bool endret, string forventet)
     {
         var observation = Observasjon(o =>
         {
-            o.Blocked = blocked;
+            o.HiddenByAnnotation = skjult;
             o.ChangedByAnnotation = endret;
         });
 
@@ -189,6 +189,38 @@ public class ExportColumnRegistryTests
     }
 
     [Fact]
+    public void TaksonUtenEksternId_FallerTilbakePaTaxonId()
+    {
+        // ExternalTaxonId er 0 for alle taksa til den blir fylt.
+        var taxon = ExportTaxon.Create(taxonId: 87820, externalTaxonId: 0, validScientificNameId: 131371,
+            validScientificName: "Lepisma saccharinum", authorship: null, taxonRankId: 22);
+
+        taxon.ExternalTaxonId.Should().Be(87820);
+    }
+
+    [Fact]
+    public void TaksonMedEksternId_BeholderDen()
+    {
+        var taxon = ExportTaxon.Create(taxonId: 7, externalTaxonId: 4321, validScientificNameId: 99,
+            validScientificName: "Parus major", authorship: null, taxonRankId: 22);
+
+        taxon.ExternalTaxonId.Should().Be(4321);
+    }
+
+    [Theory]
+    [InlineData("<i>Lepisma saccharinum</i>", "Lepisma saccharinum")]
+    [InlineData("<i>Pediculus humanus</i> <i>capitis</i>", "Pediculus humanus capitis")]
+    [InlineData("Lepismatidae", "Lepismatidae")]
+    [InlineData(null, null)]
+    public void VitenskapeligNavn_FarIkkeHtmlTagger(string? lagret, string? forventet)
+    {
+        var taxon = ExportTaxon.Create(taxonId: 1, externalTaxonId: 0, validScientificNameId: 1,
+            validScientificName: lagret, authorship: null, taxonRankId: 22);
+
+        taxon.ValidScientificName.Should().Be(forventet);
+    }
+
+    [Fact]
     public void UkjentTakson_GirTommeCellerIStedetForFeil()
     {
         var observation = Observasjon(o => o.TaxonId = 404);
@@ -240,7 +272,7 @@ public class ExportColumnRegistryTests
         {
             Locations = new Dictionary<int, ExportLocationData>
             {
-                [50] = new("Bodø, Beiarn", "Nordland", "Saltfjellet, Junkerdal", null)
+                [50] = new("Bodø, Beiarn", "Nordland", "Saltfjellet, Junkerdal")
             }
         };
 
@@ -271,7 +303,8 @@ public class ExportColumnRegistryTests
         {
             Locations = new Dictionary<int, ExportLocationData>
             {
-                [50] = new(null, null, null, GeometryFactory.CreatePoint(new Coordinate(500000, 7000000)))
+                [50] = ExportLocationData.Create(
+                    null, null, null, GeometryFactory.CreatePoint(new Coordinate(500000, 7000000)))
             }
         };
 

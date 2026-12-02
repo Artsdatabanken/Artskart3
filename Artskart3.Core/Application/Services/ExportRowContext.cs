@@ -93,12 +93,33 @@ public sealed class ExportBatch
 /// krysse en kommunegrense, og et funn kan ligge i flere verneområder samtidig —
 /// målt 4 176 distinkte verneområdekombinasjoner. Gamle Artskart tok TOP(1) og
 /// skjulte dermed resten.
+///
+/// WKT-en beregnes én gang per lokalitet, ikke per rad: mange funn deler samme
+/// store polygon, og forenklingen for Excel er dyr. <see cref="GeometryWkt"/> er
+/// den fulle verdien CSV-en får; <see cref="ExcelGeometryWkt"/> og
+/// <see cref="ExcelGeometryNote"/> gjelder bare xlsx-utgaven.
 /// </summary>
 public sealed record ExportLocationData(
     string? Municipalities,
     string? Counties,
     string? RestrictedAreas,
-    Geometry? Geometry);
+    string? GeometryWkt = null,
+    string? ExcelGeometryWkt = null,
+    string? ExcelGeometryNote = null)
+{
+    public static ExportLocationData Create(
+        string? municipalities, string? counties, string? restrictedAreas, Geometry? geometry)
+    {
+        if (geometry is null)
+        {
+            return new ExportLocationData(municipalities, counties, restrictedAreas);
+        }
+
+        var fullWkt = geometry.AsText();
+        var (excelWkt, excelNote) = ExcelCellFitter.FitGeometry(geometry, fullWkt);
+        return new ExportLocationData(municipalities, counties, restrictedAreas, fullWkt, excelWkt, excelNote);
+    }
+}
 
 public sealed record ExportOrganization(string Name, string? Code, string? ExternalId);
 
@@ -107,7 +128,27 @@ public sealed record ExportTaxon(
     int ValidScientificNameId,
     string? ValidScientificName,
     string? Authorship,
-    int TaxonRankId);
+    int TaxonRankId)
+{
+    /// <summary>
+    /// Som i observasjonsdetaljene: importerte taksonnøkler er Artsdatabankens
+    /// offentlige ID-er så lenge ExternalTaxonId ikke er fylt (0), og navnet er
+    /// lagret med &lt;i&gt;-tagger for visning.
+    /// </summary>
+    public static ExportTaxon Create(
+        int taxonId,
+        int externalTaxonId,
+        int validScientificNameId,
+        string? validScientificName,
+        string? authorship,
+        int taxonRankId) =>
+        new(
+            externalTaxonId > 0 ? externalTaxonId : taxonId,
+            validScientificNameId,
+            validScientificName?.Replace("<i>", "").Replace("</i>", ""),
+            authorship,
+            taxonRankId);
+}
 
 /// <summary>
 /// Slår opp rekke, orden og familie for et takson, og husker svaret.

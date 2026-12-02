@@ -1479,11 +1479,6 @@ namespace Artskart3.Infrastructure.Migrations
                     b.Property<byte?>("BehaviorId")
                         .HasColumnType("tinyint");
 
-                    b.Property<bool>("Blocked")
-                        .ValueGeneratedOnAdd()
-                        .HasColumnType("bit")
-                        .HasDefaultValue(false);
-
                     b.Property<string>("CatalogNumber")
                         .HasMaxLength(200)
                         .HasColumnType("nvarchar(200)");

@@ -447,7 +447,8 @@ public class ExportService
                 })
                 .ToDictionaryAsync(
                     t => t.Id,
-                    t => new ExportTaxon(
+                    t => ExportTaxon.Create(
+                        t.Id,
                         t.ExternalTaxonId,
                         t.ValidScientificNameId,
                         t.ValidScientificName,
@@ -609,7 +610,7 @@ public class ExportService
         var locations = new Dictionary<int, ExportLocationData>(locationIds.Length);
         foreach (var locationId in locationIds)
         {
-            locations[locationId] = new ExportLocationData(
+            locations[locationId] = ExportLocationData.Create(
                 Join(municipalities.GetValueOrDefault(locationId)),
                 Join(counties.GetValueOrDefault(locationId)),
                 Join(restrictedAreas.GetValueOrDefault(locationId)),
@@ -651,17 +652,16 @@ public class ExportService
 
             if (columns[col] == ExportColumnRegistry.GeometryColumn)
             {
-                var geometry = observation.LocationId is { } locationId
-                    ? context.Batch.Locations.GetValueOrDefault(locationId)?.Geometry
+                var location = observation.LocationId is { } locationId
+                    ? context.Batch.Locations.GetValueOrDefault(locationId)
                     : null;
 
-                var (wkt, note) = ExcelCellFitter.FitGeometry(geometry, text);
-                row[displayNames[col]] = wkt;
+                row[displayNames[col]] = location?.ExcelGeometryWkt ?? "";
 
                 var noteIndex = columns.IndexOf(ExportColumnRegistry.GeometryNoteColumn);
                 if (noteIndex >= 0)
                 {
-                    row[displayNames[noteIndex]] = note;
+                    row[displayNames[noteIndex]] = location?.ExcelGeometryNote;
                 }
             }
             else

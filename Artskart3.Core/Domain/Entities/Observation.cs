@@ -145,19 +145,6 @@ public partial class Observation : BaseEntity
     public bool Validated { get; set; }
 
     /// <summary>
-    /// Denormalisert fra taggen Blocked (7) — «skjult av annotering» i gamle
-    /// Artskart. Ikke det samme som <see cref="ChangedByAnnotation"/>: der er
-    /// funnet endret, her er det skjult.
-    ///
-    /// Bare for eksporten, som <see cref="Validated"/>. 7 267 rader målt på 61M.
-    ///
-    /// MERK at AK3 ikke filtrerer på den. ObservationFacetType.Blocked finnes i
-    /// enumen, men ingen kodesti bruker den, så skjulte funn kommer alltid med i
-    /// søkeresultatet. Gamle Artskart har filteret. Egen sak.
-    /// </summary>
-    public bool Blocked { get; set; }
-
-    /// <summary>
     /// Denormalisert fra taggen QualityIssue (8). 2 062 022 rader målt på 61M.
     ///
     /// IKKE FORVEKSLE MED <see cref="ObservationQualityTypeId"/>, som ser ut som

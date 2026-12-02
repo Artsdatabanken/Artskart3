@@ -724,7 +724,7 @@ public partial class ArtskartDbContext : DbContext, IArtsKartDbContext
 
             // EKSPORTKOLONNER — DEFAULT, MEN INGEN INDEKS
             //
-            // Validated og Blocked er denormalisert fra taggene 3 og 7 på samme måte
+            // Validated og QualityIssue er denormalisert fra taggene 3 og 8 på samme måte
             // som flaggene over, men de har ingen filterdimensjon og skal derfor ikke
             // ha indeks. Defaultene må likevel stå i modellen: integrasjonstestene
             // bygger skjemaet med EnsureCreated(), og uten default feiler enhver INSERT
@@ -732,7 +732,6 @@ public partial class ArtskartDbContext : DbContext, IArtsKartDbContext
             //
             // GbifId er nullable og trenger ingen default.
             entity.Property(e => e.Validated).HasDefaultValue(false);
-            entity.Property(e => e.Blocked).HasDefaultValue(false);
             entity.Property(e => e.QualityIssue).HasDefaultValue(false);
 
             // FILTRERT INDEKS PÅ FUNN MED MEDIEFILER

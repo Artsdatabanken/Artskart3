@@ -5,14 +5,14 @@ using Microsoft.EntityFrameworkCore.Migrations;
 namespace Artskart3.Infrastructure.Migrations;
 
 /// <summary>
-/// Fire kolonner på Observation som bare eksporten bruker: Validated, Blocked,
-/// QualityIssue og GbifId.
+/// Tre kolonner på Observation som bare eksporten bruker: Validated, QualityIssue
+/// og GbifId.
 ///
 /// INGEN INDEKSER, OG DET ER MED VILJE
 /// De fire eksisterende taggkolonnene (ChangedByAnnotation, Sensitive,
 /// UncertainIdentification, Introduced) fikk filtrerte indekser fordi de er
 /// FILTRE i listevisningen, og fordi de er sjeldne nok til at en filtrert indeks
-/// dekker nesten ingenting. Ingen av de fire her er et filter — de leses én gang
+/// dekker nesten ingenting. Ingen av de tre her er et filter — de leses én gang
 /// per rad i en eksport som uansett skanner tabellen i Id-rekkefølge. En indeks
 /// ville kostet diskplass og importtid uten å bli brukt.
 ///
@@ -43,13 +43,6 @@ public partial class AddObservationExportColumns : Migration
     /// <inheritdoc />
     protected override void Up(MigrationBuilder migrationBuilder)
     {
-        migrationBuilder.AddColumn<bool>(
-            name: "Blocked",
-            table: "Observation",
-            type: "bit",
-            nullable: false,
-            defaultValue: false);
-
         migrationBuilder.AddColumn<long>(
             name: "GbifId",
             table: "Observation",
@@ -74,10 +67,6 @@ public partial class AddObservationExportColumns : Migration
     /// <inheritdoc />
     protected override void Down(MigrationBuilder migrationBuilder)
     {
-        migrationBuilder.DropColumn(
-            name: "Blocked",
-            table: "Observation");
-
         migrationBuilder.DropColumn(
             name: "GbifId",
             table: "Observation");

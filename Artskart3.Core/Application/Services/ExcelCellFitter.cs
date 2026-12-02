@@ -87,7 +87,14 @@ public static class ExcelCellFitter
         }
 
         const string marker = "… [avkortet, se CSV-filen]";
-        return string.Concat(
-            text.AsSpan(0, ExportColumnRegistry.ExcelMaxCellLength - marker.Length), marker);
+        var cut = ExportColumnRegistry.ExcelMaxCellLength - marker.Length;
+
+        // Ikke del et surrogatpar; et ensomt høyt surrogat blir ugyldig tekst i xlsx-en.
+        if (char.IsHighSurrogate(text[cut - 1]))
+        {
+            cut--;
+        }
+
+        return string.Concat(text.AsSpan(0, cut), marker);
     }
 }

@@ -243,7 +243,7 @@ public class ExportColumnRegistry
             "Latitude" => observation.Latitude,
             "East" => observation.East,
             "North" => observation.North,
-            GeometryColumn => Location(context, observation)?.Geometry?.AsText(),
+            GeometryColumn => Location(context, observation)?.GeometryWkt,
 
             // Fylles av eksporten, ikke herfra: merknaden gjelder bare Excel-utgaven
             // av raden, og CSV-en får full geometri. Se ExportService i workeren.
@@ -276,7 +276,7 @@ public class ExportColumnRegistry
             "Annotation" => AnnotationText(observation),
             "HasAnnotations" => YesNo(observation.HasAnnotations),
             "ChangedByAnnotation" => YesNo(observation.ChangedByAnnotation),
-            "Blocked" => YesNo(observation.Blocked),
+            "Blocked" => YesNo(observation.HiddenByAnnotation),
 
             // Lenker
             "DetailsUrl" => DetailsUrl(lookups.WebAppBaseUrl, observation.Id),
@@ -354,9 +354,9 @@ public class ExportColumnRegistry
         };
 
     /// <summary>
-    /// «Skjult» er taggen Blocked, «endret» er AnnotatedChanges. Begrepene er
-    /// hentet fra gamle Artskart, der etikettene er «Funnet skjult av annotering»
-    /// og «Skjult av annoteringer» (resource.js / config.js).
+    /// «Skjult» er HiddenByAnnotation (taggen Blocked), «endret» er AnnotatedChanges.
+    /// Begrepene er hentet fra gamle Artskart, der etikettene er «Funnet skjult av
+    /// annotering» og «Skjult av annoteringer» (resource.js / config.js).
     ///
     /// HasAnnotations brukes IKKE her. Den er sann også for annoteringer som ikke
     /// endret eller skjulte noe — 135 462 rader mot 133 357 for AnnotatedChanges —
@@ -364,7 +364,7 @@ public class ExportColumnRegistry
     /// egen valgbar kolonne for den som vil ha den.
     /// </summary>
     private static string AnnotationText(Observation observation) =>
-        (observation.Blocked, observation.ChangedByAnnotation) switch
+        (observation.HiddenByAnnotation, observation.ChangedByAnnotation) switch
         {
             (true, true) => "Skjult og endret",
             (true, false) => "Skjult",
