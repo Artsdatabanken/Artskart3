@@ -35,9 +35,20 @@
   }
 }
 
+.link-cell {
+  display: flex;
+  gap: var(--adb-spacing-xsm);
+  align-items: center;
+}
+
 .delete-column {
   width: 1%;
   text-align: center;
+}
+
+/* Larger than the 16px the sm icon button gives its icon */
+.delete-icon {
+  --adb-icon-size: 20px;
 }
 
 .delete-message {

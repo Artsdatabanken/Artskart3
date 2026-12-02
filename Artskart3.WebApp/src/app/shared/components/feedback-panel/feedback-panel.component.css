@@ -8,6 +8,11 @@
   z-index: 150;
 }
 
+/* The open form goes above the observation panel */
+:host(.open) {
+  z-index: 170;
+}
+
 .feedback-slider {
   position: absolute;
   inset-block: 0;
@@ -99,6 +104,10 @@
   border-radius: var(--adb-border-radius-sm);
   color: var(--adb-text-base-primary);
   transition: background-color 0.15s;
+}
+
+.feedback-close-icon {
+  --adb-icon-size: 20px;
 }
 
 .feedback-close-btn:hover {

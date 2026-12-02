@@ -1,11 +1,19 @@
+@let indicatorLabel = 'sidebar.activeSelections' | translate;
 <div class="sidebar-content">
-  @if (authService.isAuthenticated()) {
-    <div class="sidebar-actions">
+  <div class="sidebar-actions">
+    @if (authService.isAuthenticated()) {
       <adb-button variant="secondary" size="sm" (click)="saveFilterRequested.emit()">{{ 'savedFilters.saveButton' | translate }}</adb-button>
+    }
+    <div appMapControlTooltip>
+      <adb-icon-button variant="secondary" size="sm" [attr.aria-label]="'shareFilter.button' | translate" (click)="shareFilterRequested.emit()">
+        <adb-icon name="share" aria-hidden="true" />
+      </adb-icon-button>
+      <!-- aria-hidden: aria-describedby cannot reach the <button> in adb-icon-button's shadow DOM -->
+      <span class="map-control-tooltip map-control-tooltip--right" aria-hidden="true">{{ 'shareFilter.tooltip' | translate }}</span>
     </div>
-  }
+  </div>
   <app-species-search />
-  <app-filter-chips />
+  <app-filter-chips [showScientificNames]="showScientificNames()" (openFilter)="onOpenFilter($event)" />
   <div class="sidebar-header">
     <h5 class="sidebar-heading">{{ 'sidebar.heading' | translate }}</h5>
     @if (showUseDefaultFilter()) {
@@ -16,10 +24,26 @@
   </div>
 
   <adb-accordion>
-    <adb-accordion-item [attr.heading]="'sidebar.taxonGroups' | translate">
+    <adb-accordion-item
+      data-filter-section="taxonGroups"
+      [open]="openFilterSections().has('taxonGroups')"
+      (toggle)="onFilterSectionToggle('taxonGroups', $event)"
+      [attr.indicator]="sectionsWithSelection().has('taxonGroups') ? '' : null"
+      [attr.indicator-label]="indicatorLabel"
+    >
+      <span slot="heading" class="section-title">{{ 'sidebar.taxonGroups' | translate }}</span>
       @if (taxonGroups(); as taxonGroupList) {
         @if (taxonGroupList.length > 0) {
           <div class="checkbox-accordion-children">
+            <adb-checkbox
+              class="select-all"
+              [attr.checked]="taxonGroupsSelectAll() === 'all' ? '' : null"
+              [attr.indeterminate]="taxonGroupsSelectAll() === 'some' ? '' : null"
+              [attr.aria-label]="'sidebar.selectAllIn' | translate: { list: 'sidebar.taxonGroups' | translate }"
+              (change)="onSelectAllTaxonGroups()"
+            >
+              {{ 'sidebar.selectAll' | translate }}
+            </adb-checkbox>
             @for (taxonGroup of taxonGroupList; track taxonGroup.id ?? $index) {
               @if (taxonGroup.id !== undefined && taxonGroup.id !== null) {
                 <adb-checkbox [attr.checked]="isTaxonGroupSelected(taxonGroup.id) ? '' : null" (change)="onTaxonGroupToggle(taxonGroup.id)">
@@ -37,7 +61,14 @@
   </adb-accordion>
 
   <adb-accordion>
-    <adb-accordion-item [attr.heading]="'sidebar.taxonTree' | translate" (toggle)="onTaxonTreeToggle()">
+    <adb-accordion-item
+      data-filter-section="taxonTree"
+      [open]="openFilterSections().has('taxonTree')"
+      (toggle)="onFilterSectionToggle('taxonTree', $event)"
+      [attr.indicator]="sectionsWithSelection().has('taxonTree') ? '' : null"
+      [attr.indicator-label]="indicatorLabel"
+    >
+      <span slot="heading" class="section-title">{{ 'sidebar.taxonTree' | translate }}</span>
       @if (taxonTreeOpened()) {
         <div class="taxon-tree-options">
           <adb-switch
@@ -51,18 +82,36 @@
             {{ 'sidebar.scientificNames' | translate }}
           </adb-switch>
         </div>
-        <app-taxon-tree [showScientificNames]="showScientificNames()" />
+        <app-taxon-tree [showScientificNames]="showScientificNames()" [revealSelection]="taxonTreeReveal()" />
       }
     </adb-accordion-item>
   </adb-accordion>
 
   <adb-accordion>
-    <adb-accordion-item [attr.heading]="'sidebar.categories' | translate">
+    <adb-accordion-item
+      data-filter-section="categories"
+      [open]="openFilterSections().has('categories')"
+      (toggle)="onFilterSectionToggle('categories', $event)"
+      [attr.indicator]="sectionsWithSelection().has('categories') ? '' : null"
+      [attr.indicator-label]="indicatorLabel"
+    >
+      <span slot="heading" class="section-title">{{ 'sidebar.categories' | translate }}</span>
       @if (categoryTypes(); as types) {
         @for (type of types; track type.id ?? $index) {
-          <h6 class="category-section-heading">{{ 'sidebar.categoryType.' + type.name | translate }}</h6>
+          <h6 class="section-subheading">{{ 'sidebar.categoryType.' + type.name | translate }}</h6>
           <div class="category-flat">
-            @for (category of getSortedCategories(type.categories); track category.id ?? $index) {
+            @if (type.categories?.length) {
+              <adb-checkbox
+                class="select-all"
+                [attr.checked]="categoryTypesSelectAll().get(type) === 'all' ? '' : null"
+                [attr.indeterminate]="categoryTypesSelectAll().get(type) === 'some' ? '' : null"
+                [attr.aria-label]="'sidebar.selectAllIn' | translate: { list: 'sidebar.categoryType.' + type.name | translate }"
+                (change)="onSelectAllCategories(type)"
+              >
+                {{ 'sidebar.selectAll' | translate }}
+              </adb-checkbox>
+            }
+            @for (category of sortCategories(type.categories); track category.id ?? $index) {
               @if (category.id !== undefined) {
                 <adb-checkbox [attr.checked]="isCategorySelected(category.id) ? '' : null" (change)="onCategoryToggle(category.id)">
                   <span class="category-content">
@@ -82,22 +131,83 @@
   </adb-accordion>
 
   <adb-accordion>
-    <adb-accordion-item [attr.heading]="'sidebar.areas' | translate">
-      <h6 class="area-section-heading cadastral-unit-heading">{{ 'sidebar.cadastralUnit' | translate }}</h6>
+    <adb-accordion-item
+      data-filter-section="areas"
+      [open]="openFilterSections().has('areas')"
+      (toggle)="onFilterSectionToggle('areas', $event)"
+      [attr.indicator]="sectionsWithSelection().has('areas') ? '' : null"
+      [attr.indicator-label]="indicatorLabel"
+    >
+      <span slot="heading" class="section-title">{{ 'sidebar.areas' | translate }}</span>
+      <h6 class="section-subheading">{{ 'sidebar.customArea.heading' | translate }}</h6>
+      <app-custom-area-control class="custom-area-control" />
+      <h6 class="section-subheading">{{ 'sidebar.restrictedArea' | translate }}</h6>
+      <app-autocomplete
+        class="area-search restricted-area-search"
+        [search]="searchRestrictedAreas"
+        [fitContent]="true"
+        [label]="'sidebar.restrictedArea' | translate"
+        placeholder=""
+        noResultsKey="sidebar.noSearchResultsRestrictedArea"
+        [trackBy]="trackByFid"
+        (selected)="onRestrictedAreaSelected($event)"
+      >
+        <ng-template [appAutocompleteOption]="searchRestrictedAreas" let-area let-term="term">
+          <span>
+            <app-highlight-text [text]="area.name" [term]="term" />
+            @if (area.observationCount !== null && area.observationCount !== undefined) {
+              <span class="suggestion-count"> ({{ area.observationCount | formatNumber: translate.currentLang }})</span>
+            }
+          </span>
+        </ng-template>
+      </app-autocomplete>
+      <h6 class="section-subheading">{{ 'sidebar.cadastralUnit' | translate }}</h6>
       <app-cadastral-unit-search
         class="cadastral-unit-search"
         [label]="'sidebar.cadastralUnit' | translate"
         [selectedIds]="selectedCadastralUnitIds()"
         (selected)="onCadastralUnitSelected($event)"
       />
+      <h6 class="section-subheading">{{ 'sidebar.areaSearch' | translate }}</h6>
+      <app-autocomplete
+        class="area-search"
+        [search]="searchAreas"
+        [fitContent]="true"
+        [label]="'sidebar.areaSearch' | translate"
+        placeholder=""
+        noResultsKey="sidebar.noSearchResultsArea"
+        [trackBy]="trackByAreaId"
+        (selected)="onAreaSelected($event)"
+      >
+        <ng-template [appAutocompleteOption]="searchAreas" let-suggestion let-term="term">
+          <span>
+            <app-highlight-text [text]="suggestion.area.name" [term]="term" />
+            @if (suggestion.detail) {
+              <span class="suggestion-detail"> {{ suggestion.detail }}</span>
+            }
+            @if (suggestion.area.observationCount !== null && suggestion.area.observationCount !== undefined) {
+              <span class="suggestion-count"> ({{ suggestion.area.observationCount | formatNumber: translate.currentLang }})</span>
+            }
+          </span>
+        </ng-template>
+      </app-autocomplete>
+      <p class="area-search-hint" [class.area-search-hint--error]="historicalAreaLimitReached()">
+        {{ (historicalAreaLimitReached() ? 'sidebar.areaSearchLimitReached' : 'sidebar.areaSearchHint') | translate: { max: maxHistoricalAreas } }}
+      </p>
+      <!-- Live region must exist in the DOM before a message arrives, or it isn't announced. -->
+      <div class="sr-only" role="status" aria-atomic="true">
+        @if (historicalAreaLimitReached()) {
+          {{ 'sidebar.areaSearchLimitReached' | translate: { max: maxHistoricalAreas } }}
+        }
+      </div>
       @if (countyGroups(); as groups) {
         @if (groups.length > 0) {
-          <h6 class="area-section-heading">
+          <h6 class="section-subheading">
             {{ 'sidebar.areaSection.fastlandsNorge' | translate }}
           </h6>
           <adb-accordion>
             @for (group of groups; track group.county.fid) {
-              <adb-accordion-item>
+              <adb-accordion-item [attr.data-partly-selected]="isSomeInCountySelected(group) ? '' : null">
                 <adb-checkbox
                   slot="heading"
                   [attr.checked]="isAllInCountySelected(group) ? '' : null"
@@ -130,7 +240,7 @@
           </adb-accordion>
           @if (svalbardBjornoyaAndJanMayenAreas(); as sbjmAreas) {
             @if (sbjmAreas.length > 0) {
-              <h6 class="area-section-heading">{{ 'sidebar.areaSection.svalbardBjørnøyaAndJanMayen' | translate }}</h6>
+              <h6 class="section-subheading">{{ 'sidebar.areaSection.svalbardBjørnøyaAndJanMayen' | translate }}</h6>
               <div class="category-flat">
                 @for (area of sbjmAreas; track area.fid) {
                   <adb-checkbox [attr.checked]="isCountySelected(area.fid) ? '' : null" (change)="onCountyCheckboxToggle(area.fid)">
@@ -144,7 +254,7 @@
             }
           }
           @if (oceanAreaGroup(); as oceanAreas) {
-            <h6 class="area-section-heading">{{ 'sidebar.areaSection.oceanAreas' | translate }}</h6>
+            <h6 class="section-subheading">{{ 'sidebar.areaSection.oceanAreas' | translate }}</h6>
             <div class="category-flat">
               @for (area of oceanAreas.municipalities; track area.fid) {
                 @if (area.fid) {
@@ -164,7 +274,14 @@
   </adb-accordion>
 
   <adb-accordion>
-    <adb-accordion-item [attr.heading]="'sidebar.coordinatePrecision' | translate">
+    <adb-accordion-item
+      data-filter-section="coordinatePrecision"
+      [open]="openFilterSections().has('coordinatePrecision')"
+      (toggle)="onFilterSectionToggle('coordinatePrecision', $event)"
+      [attr.indicator]="sectionsWithSelection().has('coordinatePrecision') ? '' : null"
+      [attr.indicator-label]="indicatorLabel"
+    >
+      <span slot="heading" class="section-title">{{ 'sidebar.coordinatePrecision' | translate }}</span>
       <div class="coordinate-precision-filter">
         <div class="coordinate-precision-inputs">
           <label class="coordinate-precision-label">
@@ -197,7 +314,14 @@
     </adb-accordion-item>
   </adb-accordion>
   <adb-accordion>
-    <adb-accordion-item [attr.heading]="'sidebar.period' | translate">
+    <adb-accordion-item
+      data-filter-section="period"
+      [open]="openFilterSections().has('period')"
+      (toggle)="onFilterSectionToggle('period', $event)"
+      [attr.indicator]="sectionsWithSelection().has('period') ? '' : null"
+      [attr.indicator-label]="indicatorLabel"
+    >
+      <span slot="heading" class="section-title">{{ 'sidebar.period' | translate }}</span>
       <div class="coordinate-precision-filter">
         <div class="coordinate-precision-inputs">
           <label class="coordinate-precision-label">
@@ -229,7 +353,7 @@
           {{ 'sidebar.periodSearch' | translate }}
         </adb-button>
       </div>
-      <h6 class="area-section-heading">{{ 'sidebar.periodMonths' | translate }}</h6>
+      <h6 class="section-subheading">{{ 'sidebar.periodMonths' | translate }}</h6>
       <div class="checkbox-accordion-children">
         @for (month of months; track month.value) {
           <adb-checkbox [attr.checked]="isMonthSelected(month.value) ? '' : null" (change)="onMonthToggle(month.value)">
@@ -241,10 +365,26 @@
   </adb-accordion>
 
   <adb-accordion>
-    <adb-accordion-item [attr.heading]="'sidebar.behaviors' | translate">
+    <adb-accordion-item
+      data-filter-section="behaviors"
+      [open]="openFilterSections().has('behaviors')"
+      (toggle)="onFilterSectionToggle('behaviors', $event)"
+      [attr.indicator]="sectionsWithSelection().has('behaviors') ? '' : null"
+      [attr.indicator-label]="indicatorLabel"
+    >
+      <span slot="heading" class="section-title">{{ 'sidebar.behaviors' | translate }}</span>
       @if (behaviors(); as behaviorList) {
         @if (behaviorList.length > 0) {
           <div class="checkbox-accordion-children">
+            <adb-checkbox
+              class="select-all"
+              [attr.checked]="behaviorsSelectAll() === 'all' ? '' : null"
+              [attr.indeterminate]="behaviorsSelectAll() === 'some' ? '' : null"
+              [attr.aria-label]="'sidebar.selectAllIn' | translate: { list: 'sidebar.behaviors' | translate }"
+              (change)="onSelectAllBehaviors()"
+            >
+              {{ 'sidebar.selectAll' | translate }}
+            </adb-checkbox>
             @for (behavior of behaviorList; track behavior.id ?? $index) {
               @if (behavior.id !== undefined && behavior.id !== null) {
                 <adb-checkbox [attr.checked]="isBehaviorSelected(behavior.id) ? '' : null" (change)="onBehaviorToggle(behavior.id)">
@@ -262,10 +402,26 @@
   </adb-accordion>
 
   <adb-accordion>
-    <adb-accordion-item [attr.heading]="'sidebar.basisOfRecords' | translate">
+    <adb-accordion-item
+      data-filter-section="basisOfRecords"
+      [open]="openFilterSections().has('basisOfRecords')"
+      (toggle)="onFilterSectionToggle('basisOfRecords', $event)"
+      [attr.indicator]="sectionsWithSelection().has('basisOfRecords') ? '' : null"
+      [attr.indicator-label]="indicatorLabel"
+    >
+      <span slot="heading" class="section-title">{{ 'sidebar.basisOfRecords' | translate }}</span>
       @if (basisOfRecords(); as basisOfRecordList) {
         @if (basisOfRecordList.length > 0) {
           <div class="checkbox-accordion-children">
+            <adb-checkbox
+              class="select-all"
+              [attr.checked]="basisOfRecordsSelectAll() === 'all' ? '' : null"
+              [attr.indeterminate]="basisOfRecordsSelectAll() === 'some' ? '' : null"
+              [attr.aria-label]="'sidebar.selectAllIn' | translate: { list: 'sidebar.basisOfRecords' | translate }"
+              (change)="onSelectAllBasisOfRecords()"
+            >
+              {{ 'sidebar.selectAll' | translate }}
+            </adb-checkbox>
             @for (basisOfRecord of basisOfRecordList; track basisOfRecord.id ?? $index) {
               @if (basisOfRecord.id !== undefined && basisOfRecord.id !== null) {
                 <adb-checkbox
@@ -303,7 +459,14 @@
   </adb-accordion>
 
   <adb-accordion>
-    <adb-accordion-item [attr.heading]="'sidebar.institutions' | translate">
+    <adb-accordion-item
+      data-filter-section="institutions"
+      [open]="openFilterSections().has('institutions')"
+      (toggle)="onFilterSectionToggle('institutions', $event)"
+      [attr.indicator]="sectionsWithSelection().has('institutions') ? '' : null"
+      [attr.indicator-label]="indicatorLabel"
+    >
+      <span slot="heading" class="section-title">{{ 'sidebar.institutions' | translate }}</span>
       @if (institutions(); as institutionList) {
         @if (institutionList.length > 0) {
           <div class="checkbox-accordion-children">
@@ -327,7 +490,14 @@
   </adb-accordion>
 
   <adb-accordion>
-    <adb-accordion-item [attr.heading]="'sidebar.otherProperties' | translate">
+    <adb-accordion-item
+      data-filter-section="otherProperties"
+      [open]="openFilterSections().has('otherProperties')"
+      (toggle)="onFilterSectionToggle('otherProperties', $event)"
+      [attr.indicator]="sectionsWithSelection().has('otherProperties') ? '' : null"
+      [attr.indicator-label]="indicatorLabel"
+    >
+      <span slot="heading" class="section-title">{{ 'sidebar.otherProperties' | translate }}</span>
       <div class="other-properties-filter">
         <div class="other-properties-label">
           {{ 'sidebar.project' | translate }}
@@ -427,8 +597,9 @@
           (change)="onAnnotationFilterChange($event)"
         >
           <adb-radio value="all">{{ 'sidebar.annotationAll' | translate }}</adb-radio>
-          <adb-radio value="changed">{{ 'sidebar.annotationChanged' | translate }}</adb-radio>
-          <adb-radio value="notChanged">{{ 'sidebar.annotationNotChanged' | translate }}</adb-radio>
+          <adb-radio value="excludeHidden">{{ 'sidebar.annotationExcludeHidden' | translate }}</adb-radio>
+          <adb-radio value="hidden">{{ 'sidebar.annotationHidden' | translate }}</adb-radio>
+          <adb-radio value="annotated">{{ 'sidebar.annotationAnnotated' | translate }}</adb-radio>
         </adb-radio-group>
       </div>
     </adb-accordion-item>

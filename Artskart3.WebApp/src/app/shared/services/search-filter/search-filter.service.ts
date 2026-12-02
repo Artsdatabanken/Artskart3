@@ -3,7 +3,7 @@ import { firstValueFrom } from 'rxjs';
 import { AreaService } from '../area/area.service';
 import {
   annotationFilterToChangedByAnnotation,
-  changedByAnnotationToAnnotationFilter,
+  annotationFilterToHiddenObservations,
   FilterStateService,
   identificationFilterToUncertainIdentification,
   imageFilterToWithImages,
@@ -12,6 +12,7 @@ import {
   sameIds,
   sensitiveFilterToSensitive,
   sensitiveToSensitiveFilter,
+  toAnnotationFilter,
   uncertainIdentificationToIdentificationFilter,
   withImagesToImageFilter,
 } from '../filter-state/filter-state.service';
@@ -58,9 +59,12 @@ export class SearchFilterService {
       const hasPeriod = periodFrom != null || periodTo != null || periodMonths.length > 0;
       const datasetOrgIds = this.filterState.selectedDatasetIds();
       const projectOrgIds = this.filterState.selectedProjectIds();
+      const restrictedAreaIds = this.filterState.selectedRestrictedAreaIds();
+      const historicalAreaIds = this.filterState.selectedHistoricalAreaIds();
       const catalogObservationIds = this.filterState.catalogObservationIds();
       const withImages = imageFilterToWithImages(this.filterState.imageFilter());
       const changedByAnnotation = annotationFilterToChangedByAnnotation(this.filterState.annotationFilter());
+      const hiddenObservations = annotationFilterToHiddenObservations(this.filterState.annotationFilter());
       const sensitive = sensitiveFilterToSensitive(this.filterState.sensitiveFilter());
       const uncertainIdentification = identificationFilterToUncertainIdentification(this.filterState.identificationFilter());
       const introduced = originFilterToIntroduced(this.filterState.originFilter());
@@ -77,13 +81,17 @@ export class SearchFilterService {
         countyIds: countyIds.length ? countyIds : undefined,
         municipalityIds: municipalityIds.length ? municipalityIds : undefined,
         oceanAreaIds: this.filterState.selectedOceanAreaIds().length ? this.filterState.selectedOceanAreaIds() : undefined,
+        restrictedAreaIds: restrictedAreaIds.length ? restrictedAreaIds : undefined,
         cadastralUnitIds: this.filterState.selectedCadastralUnitIds().length ? this.filterState.selectedCadastralUnitIds() : undefined,
+        historicalAreaIds: historicalAreaIds.length ? historicalAreaIds : undefined,
+        customAreaWkt: this.filterState.customAreaWkt() ?? undefined,
         coordinatePrecision: hasCoordinatePrecision ? { from: coordinatePrecisionFrom, to: coordinatePrecisionTo } : undefined,
         datasetOrgIds: datasetOrgIds.length ? datasetOrgIds : undefined,
         projectOrgIds: projectOrgIds.length ? projectOrgIds : undefined,
         observationIds: catalogObservationIds.length ? catalogObservationIds : undefined,
         withImages: withImages,
         changedByAnnotation,
+        hiddenObservations,
         sensitive,
         uncertainIdentification,
         introduced,
@@ -100,8 +108,8 @@ export class SearchFilterService {
   /**
    * Det motsatte av `observationFilter`: setter filterpanelet fra et lagret filter.
    *
-   * Navnene på datasett, prosjekt og katalognummer ligger ikke i filteret, bare
-   * ID-ene. De slås opp etterpå uten å vente — filteret virker uansett, det er bare
+   * Navnene på datasett, prosjekt, historiske områder og katalognummer ligger ikke i
+   * filteret, bare ID-ene. De slås opp etterpå uten å vente — filteret virker uansett, det er bare
    * teksten i panelet og filterbrikkene som kommer litt senere.
    */
   async applyFilter(filter: ObservationSearchFilter): Promise<void> {
@@ -114,7 +122,10 @@ export class SearchFilterService {
     state.selectedCountyIds.set(areas.countyIds);
     state.selectedMunicipalityIds.set(areas.municipalityIds);
     state.selectedOceanAreaIds.set(filter.oceanAreaIds ?? []);
+    state.selectedRestrictedAreaIds.set(filter.restrictedAreaIds ?? []);
     state.selectedCadastralUnitIds.set(filter.cadastralUnitIds ?? []);
+    state.selectedHistoricalAreas.set((filter.historicalAreaIds ?? []).map((id) => ({ id, isCurrent: false })));
+    state.setCustomArea(filter.customAreaWkt ?? null);
     state.selectedCategoryIds.set(filter.categoryIds ?? []);
     state.selectedInstitutionIds.set(filter.organizationIds ?? []);
     state.selectedBehaviorIds.set(filter.behaviorIds ?? []);
@@ -130,7 +141,7 @@ export class SearchFilterService {
     state.selectedProjects.set((filter.projectOrgIds ?? []).map((id) => ({ id, name: '' })));
     state.setCatalogObservationIds(filter.observationIds ?? []);
     state.setImageFilter(withImagesToImageFilter(filter.withImages));
-    state.setAnnotationFilter(changedByAnnotationToAnnotationFilter(filter.changedByAnnotation));
+    state.setAnnotationFilter(toAnnotationFilter(filter.hiddenObservations, filter.changedByAnnotation));
     state.setSensitiveFilter(sensitiveToSensitiveFilter(filter.sensitive));
     state.setIdentificationFilter(uncertainIdentificationToIdentificationFilter(filter.uncertainIdentification));
     state.setOriginFilter(introducedToOriginFilter(filter.introduced));
@@ -154,6 +165,13 @@ export class SearchFilterService {
     for (const { id } of state.selectedProjects()) {
       this.organizationService.getOrganization(id).subscribe({
         next: (organization) => organization.name && state.setProjectName(id, organization.name),
+        error: () => undefined,
+      });
+    }
+
+    for (const { id } of state.selectedHistoricalAreas()) {
+      this.areaService.getArea(id!).subscribe({
+        next: (area) => state.setHistoricalArea(area),
         error: () => undefined,
       });
     }

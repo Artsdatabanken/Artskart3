@@ -24,6 +24,10 @@
   background-color: var(--adb-surface-base-primary);
 }
 
+.tabs adb-button[slot='actions'] {
+  margin-inline-end: var(--adb-spacing-2xsm);
+}
+
 .tab-panels {
   flex: 1;
   overflow: hidden;
@@ -39,10 +43,6 @@
   display: none;
 }
 
-.mobile-tab-toggle {
-  display: none;
-}
-
 .sheet-handle {
   display: none;
 }
@@ -55,28 +55,24 @@
     left: 0;
     right: 0;
     top: 80px;
-    height: calc(100vh - 80px);
+    height: calc(100dvh - 80px);
     width: 100%;
     z-index: 200;
     border-right: none;
     border-radius: var(--adb-border-radius-xl) var(--adb-border-radius-xl) 0 0;
     box-shadow: 0 -4px 16px rgba(0, 0, 0, 0.25);
+    transform: translateY(calc(100% - var(--home-handle-height)));
     transition: transform 0.25s ease;
     touch-action: none;
     will-change: transform;
   }
 
-  .sidebar.dragging {
-    transition: none;
+  .sidebar.open {
+    transform: translateY(var(--home-open-gap));
   }
 
-  .mobile-tab-toggle {
-    display: block;
-    position: absolute;
-    left: 12px;
-    bottom: calc(var(--home-handle-height, 56px) + 16px);
-    z-index: 250;
-    pointer-events: auto;
+  .sidebar.dragging {
+    transition: none;
   }
 
   .sheet-handle {

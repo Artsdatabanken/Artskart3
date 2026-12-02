@@ -1,22 +1,24 @@
-import { Component, computed, CUSTOM_ELEMENTS_SCHEMA, effect, inject, input, output, signal } from '@angular/core';
+import { Component, computed, CUSTOM_ELEMENTS_SCHEMA, effect, inject, input, output } from '@angular/core';
 import { toSignal } from '@angular/core/rxjs-interop';
 import { TranslateModule, TranslateService } from '@ngx-translate/core';
 import { LoggingService } from '@shared/logging.service';
 import { LocaleDatePipe } from '@shared/pipes/locale-date.pipe';
+import { ViewPreferencesService } from '@shared/services/view-preferences/view-preferences.service';
 import { ObservationListInfoDto } from '@shared/types/api.types';
 import { ObservationTreeComponent } from '../observation-tree/observation-tree.component';
+import { LoadingIndicatorComponent } from '../loading-indicator/loading-indicator.component';
 import {
   buildObservationTree,
   hasUnknownCategory,
+  OBSERVATION_GROUPINGS,
   observationTreeIds,
-  ObservationGrouping,
   ObservationRequestState,
   ObservationSelection,
 } from './observation-list.model';
 
 @Component({
   selector: 'app-observation-list',
-  imports: [TranslateModule, ObservationTreeComponent],
+  imports: [TranslateModule, ObservationTreeComponent, LoadingIndicatorComponent],
   schemas: [CUSTOM_ELEMENTS_SCHEMA],
   templateUrl: './observation-list.component.html',
   styleUrl: './observation-list.component.css',
@@ -28,9 +30,10 @@ export class ObservationListComponent {
   readonly retry = output<void>();
   readonly dismiss = output<void>();
   readonly observationActivated = output<number>();
-  readonly filters: ObservationGrouping[] = ['taxonGroup', 'location', 'redList', 'alienSpecies'];
-  readonly currentFilter = signal<ObservationGrouping>('taxonGroup');
+  readonly filters = OBSERVATION_GROUPINGS;
 
+  private readonly preferences = inject(ViewPreferencesService);
+  readonly currentFilter = this.preferences.observationGrouping;
   private readonly translate = inject(TranslateService);
   private readonly logger = inject(LoggingService);
   private readonly languageChange = toSignal(this.translate.onLangChange);
@@ -77,6 +80,7 @@ export class ObservationListComponent {
       this.logger.error('Invalid observation grouping', 'ObservationList', value);
       return;
     }
-    this.currentFilter.set(grouping);
+
+    this.preferences.setObservationGrouping(grouping);
   }
 }

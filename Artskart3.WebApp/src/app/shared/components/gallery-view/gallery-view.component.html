@@ -41,6 +41,7 @@
                   (click)="toggleInfo(item)"
                 >
                   <adb-icon [attr.name]="isExpanded(item) ? 'unfold-less' : 'unfold-more'" size="sm" aria-hidden="true" />
+                  <adb-icon class="image-icon" name="image" size="sm" aria-hidden="true" />
                   <span class="species">
                     @if (item.popularName) {
                       <span class="popular-name" lang="no">{{ item.popularName }}</span>&ngsp;

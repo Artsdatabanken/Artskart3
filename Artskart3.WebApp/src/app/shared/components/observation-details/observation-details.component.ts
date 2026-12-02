@@ -7,24 +7,36 @@ import {
   inject,
   input,
   linkedSignal,
+  model,
   output,
-  signal,
   viewChild,
 } from '@angular/core';
-import { toSignal } from '@angular/core/rxjs-interop';
+import { rxResource, toSignal } from '@angular/core/rxjs-interop';
 import { TranslateModule, TranslateService } from '@ngx-translate/core';
-import { ObservationDetailDto } from '@shared/types/api.types';
+import { tap } from 'rxjs';
+import { ObservationAnnotationChangeDto, ObservationDetailDto } from '@shared/types/api.types';
+import { ObservationService } from '@shared/services/observation/observation.service';
 import { LocaleDatePipe } from '@shared/pipes/locale-date.pipe';
 import { LoggingService } from '@shared/logging.service';
+import { ViewPreferencesService } from '@shared/services/view-preferences/view-preferences.service';
 import { RegistrationStatus, registrationStatusFromTags } from '@shared/helpers/registration-status/registration-status';
+import { formatCollectors } from '@shared/helpers/collector/format-collectors';
+import { originalLinkKey } from '@shared/helpers/original-site/original-site';
 import { RegistrationMarkerComponent } from '../registration-marker/registration-marker.component';
 import { RiskCategoryBadgeComponent } from '../risk-category-badge/risk-category-badge.component';
 import { ObservationGalleryComponent } from '../observation-gallery/observation-gallery.component';
 import { ImageViewerComponent } from '../image-viewer/image-viewer.component';
-import { ViewerImage } from '../image-viewer/image-source';
+import { MapSource, ViewerImage } from '../image-viewer/image-source';
 
 export type DetailState = 'loading' | 'ready' | 'notFound' | 'error';
 type MapView = 'local' | 'overview';
+
+interface AnnotationView {
+  author: string;
+  date: string;
+  comment: string;
+  changes: ObservationAnnotationChangeDto[];
+}
 
 interface DetailRow {
   label: string;
@@ -32,6 +44,7 @@ interface DetailRow {
   empty: boolean;
   status?: RegistrationStatus;
   note?: string;
+  positionMasked?: boolean;
 }
 
 const NOT_FOUND_DESCRIPTION_KEYS: Record<Exclude<RegistrationStatus, 'found'>, string> = {
@@ -39,10 +52,18 @@ const NOT_FOUND_DESCRIPTION_KEYS: Record<Exclude<RegistrationStatus, 'found'>, s
   notRecovered: 'sidebar.registreringStatus.notrefoundDescription',
 };
 
+// Kartverket's terms ask for a link to their site where possible; the images can't carry one.
+const MAP_SOURCES: readonly MapSource[] = [
+  { name: 'Kartverket', url: 'https://www.kartverket.no/' },
+  { name: 'GEBCO', url: 'https://www.gebco.net/' },
+  { name: 'Norsk Polarinstitutt', url: 'https://www.npolar.no/' },
+];
+
 @Component({
   imports: [TranslateModule, RegistrationMarkerComponent, RiskCategoryBadgeComponent, ObservationGalleryComponent, ImageViewerComponent],
   schemas: [CUSTOM_ELEMENTS_SCHEMA],
   selector: 'app-observation-details',
+  host: { '[class.fill-height]': 'fillHeight()' },
   styleUrl: './observation-details.component.css',
   templateUrl: './observation-details.component.html',
 })
@@ -54,12 +75,15 @@ export class ObservationDetailsComponent {
   readonly position = input(1);
   readonly navigationError = input(false);
   readonly hasList = input(false);
+  /** Fills the host's height instead of growing with the content, for a panel docked beside other content. */
+  readonly fillHeight = input(false);
   readonly previous = output<void>();
   readonly next = output<void>();
   readonly dismiss = output<void>();
   readonly retry = output<void>();
-  readonly expanded = signal(false);
-  readonly sectionsOpen = signal<Record<string, boolean>>({ observation: true, place: false, dataset: false });
+  readonly expanded = model(false);
+  private readonly preferences = inject(ViewPreferencesService);
+  readonly openSections = this.preferences.openDetailSections;
   readonly dialog = viewChild.required<ElementRef<HTMLDialogElement>>('dialog');
   readonly body = viewChild.required<ElementRef<HTMLElement>>('body');
   private readonly backButton = viewChild.required<ElementRef<HTMLElement>>('backButton');
@@ -79,12 +103,34 @@ export class ObservationDetailsComponent {
   readonly mapViews: MapView[] = ['local', 'overview'];
   private readonly translate = inject(TranslateService);
   private readonly logger = inject(LoggingService);
+  private readonly api = inject(ObservationService);
   private readonly language = toSignal(this.translate.onLangChange);
+  // Separate from the details so a slow or unavailable annotation service never holds them back.
+  // Keyed on the loaded details, which both hosts clear while loading, so retrying the details retries this too.
+  private readonly annotationLoad = rxResource({
+    params: () => this.detail()?.id,
+    stream: ({ params }) =>
+      this.api
+        .getAnnotations(params)
+        .pipe(tap({ error: (error: unknown) => this.logger.warn('Annotations unavailable', 'ObservationDetails', { id: params, error }) })),
+  });
+  readonly annotationsFailed = computed(() => this.annotationLoad.status() === 'error');
+  readonly annotations = computed<AnnotationView[]>(() => {
+    const language = this.language()?.lang ?? this.translate.getCurrentLang();
+    const annotations = this.annotationLoad.hasValue() ? this.annotationLoad.value() : [];
+    return annotations.map((annotation) => ({
+      author: annotation.author || this.translate.instant('observationDetails.annotations.unknownAuthor'),
+      date: new LocaleDatePipe().transform(annotation.created, language),
+      comment: annotation.comment ?? '',
+      changes: annotation.changes ?? [],
+    }));
+  });
   private modal = false;
   readonly title = computed(() => {
     this.language();
     return this.detail()?.popularName || this.detail()?.scientificName || this.translate.instant('observationDetails.title');
   });
+  readonly originalLinkKey = computed(() => originalLinkKey(this.detail()?.originalUrl ?? ''));
   readonly sections = computed(() => {
     const d = this.detail();
     const language = this.language()?.lang ?? this.translate.getCurrentLang();
@@ -100,6 +146,7 @@ export class ObservationDetailsComponent {
         ? this.translate.instant('observationDetails.qualityWarning')
         : '';
     const status = registrationStatusFromTags(d?.tags);
+    const sensitive = d?.tags?.includes('Sensitive') ?? false;
     return [
       {
         id: 'observation',
@@ -110,7 +157,7 @@ export class ObservationDetailsComponent {
             note: status === 'found' ? '' : this.translate.instant(NOT_FOUND_DESCRIPTION_KEYS[status]).toLocaleLowerCase(language),
           },
           row('date', new LocaleDatePipe().transform(d?.collected, language)),
-          row('collector', d?.collector),
+          row('collector', formatCollectors(d?.collector)),
           row('basis', this.lookup('basisOfRecordName', d?.basisOfRecord)),
           row('activity', d?.behaviors?.map((name) => this.lookup('behaviorName', name)).join(', ')),
           row(
@@ -126,7 +173,7 @@ export class ObservationDetailsComponent {
           row('municipality', d?.municipalities?.join(', ')),
           row('county', d?.counties?.join(', ')),
           row('latitude', d?.point?.latitude),
-          row('longitude', d?.point?.longitude),
+          { ...row('longitude', d?.point?.longitude), positionMasked: sensitive },
           row('precision', d?.coordinatePrecision != null ? `${d.coordinatePrecision} m` : null),
         ],
       },
@@ -168,7 +215,18 @@ export class ObservationDetailsComponent {
     afterRenderEffect(() => {
       this.observationId();
       this.body().nativeElement.scrollTop = 0;
+      // The list and gallery switch the observation from a tab that is then hidden, taking focus with it.
+      // Reopening lets the dialog move focus into itself.
+      const dialog = this.dialog().nativeElement;
+      if (dialog.open && !this.modal && !dialog.contains(dialog.ownerDocument.activeElement)) {
+        dialog.close();
+        dialog.show();
+      }
     });
+  }
+
+  retryAnnotations(): void {
+    this.annotationLoad.reload();
   }
 
   setSection(id: string, event: Event): void {
@@ -177,8 +235,7 @@ export class ObservationDetailsComponent {
       this.logger.error('Invalid accordion toggle event', 'ObservationDetails', id);
       return;
     }
-    const open = item.open;
-    this.sectionsOpen.update((sections) => ({ ...sections, [id]: open }));
+    this.preferences.setDetailSectionOpen(id, item.open);
   }
 
   cancel(event: Event): void {
@@ -210,7 +267,7 @@ export class ObservationDetailsComponent {
   }
 
   enlargeMap(view: MapView): void {
-    this.viewer.set({ src: this.mapUrl(view), alt: this.translate.instant(`observationDetails.maps.${view}`) });
+    this.viewer.set({ src: this.mapUrl(view), alt: this.translate.instant(`observationDetails.maps.${view}`), mapSources: MAP_SOURCES });
   }
 
   viewerFailed(): void {

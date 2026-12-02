@@ -12,8 +12,8 @@ export type MapFeatureState = 'default' | 'hover' | 'selected';
 export type MapMarkerKind = 'location' | 'unclusteredLocation' | 'cluster' | 'area' | 'observation';
 export type PolygonMarkerKind = Extract<MapMarkerKind, 'location' | 'unclusteredLocation'>;
 
-const BORDER_WIDTH = 1.5;
-const LABEL_FONT = '600 10px "Chivo", sans-serif';
+export const BORDER_WIDTH = 1.5;
+export const LABEL_FONT = '600 10px "Chivo", sans-serif';
 export const UNCLUSTERED_LOCATION_RADIUS = 6.4;
 const MARKERS = {
   location: { radius: 8, font: undefined },
@@ -22,18 +22,40 @@ const MARKERS = {
   area: { radius: 20, font: LABEL_FONT },
   observation: { radius: 11, font: undefined },
 } satisfies Record<MapMarkerKind, { radius: number; font: string | undefined }>;
+export const CLUSTER_MARKER_RADIUS = MARKERS.cluster.radius;
 
 const POLYGON_MARKER_SIZES = {
   location: markerSize(MARKERS.cluster.radius),
   unclusteredLocation: 20,
 } satisfies Record<PolygonMarkerKind, number>;
-const POLYGON_ICON_VIEWBOX_SIZE = 46;
-const POLYGON_ICON_CORNERS: Coordinate[] = [
+/** Width and height of the polygon marker with a count inside. */
+export const POLYGON_MARKER_SIZE = POLYGON_MARKER_SIZES.location;
+export const POLYGON_ICON_VIEWBOX_SIZE = 46;
+export const POLYGON_ICON_CORNERS: Coordinate[] = [
   [0, 5],
   [0, 34.5],
   [46, 46],
   [41, 0],
 ];
+
+export function polygonIconPath(): string {
+  return `M${POLYGON_ICON_CORNERS.map(([x, y]) => `${x} ${y}`).join('L')}Z`;
+}
+
+/** The border width in icon units that draws as BORDER_WIDTH pixels inside the outline at the given size. */
+export function polygonIconBorderWidth(size: number): number {
+  // Half of the stroke falls outside the outline and is clipped away.
+  return (2 * BORDER_WIDTH * POLYGON_ICON_VIEWBOX_SIZE) / size;
+}
+
+/** The minus or X drawn in the middle of a not found marker. */
+export function negativeGlyphPath(status: Exclude<RegistrationStatus, 'found'>, radius: number, [cx, cy]: Coordinate): string {
+  const arm = radius * 0.45;
+  const [left, right, top, bottom] = [cx - arm, cx + arm, cy - arm, cy + arm];
+  return status === 'absent' ? `M${left} ${top}L${right} ${bottom}M${left} ${bottom}L${right} ${top}` : `M${left} ${cy}H${right}`;
+}
+export const SENSITIVE_BORDER_WIDTH = 2;
+export const SENSITIVE_BORDER_DASH = [10, 6];
 
 const SELECTED_RING_WIDTH = 5;
 /** The space between a popped out marker's selected ring and its cluster, bridged by a line. */
@@ -47,6 +69,8 @@ const COLOR_TOKENS = {
   selectedRing: '--adb-color-brand-sun-70',
   negativeBorder: '--adb-color-special-100',
   negativeGlyph: '--adb-color-special-110',
+  customArea: '--adb-color-brand-evergreen-70',
+  customAreaRejected: '--adb-color-functional-red-70',
 } as const;
 
 // Rasterized larger than drawn, so icons stay sharp on high-DPI screens.
@@ -74,7 +98,13 @@ function tracePolygon(context: CanvasRenderingContext2D, rings: Coordinate[][]):
 }
 
 /** Strokes the outlines of the polygons, given in pixels, leaving out everything inside them. */
-function strokeOutside(context: CanvasRenderingContext2D, polygons: Coordinate[][][], color: Color, lineWidth: number): void {
+function strokeOutside(
+  context: CanvasRenderingContext2D,
+  polygons: Coordinate[][][],
+  color: Color,
+  lineWidth: number,
+  lineDash: number[] = [],
+): void {
   context.save();
   // Intersect the complements of all parts, retaining holes but excluding the
   // entire filled union (also when MultiPolygon parts overlap).
@@ -89,16 +119,24 @@ function strokeOutside(context: CanvasRenderingContext2D, polygons: Coordinate[]
   context.strokeStyle = asString(color);
   context.lineWidth = lineWidth;
   context.lineJoin = 'round';
-  context.lineCap = 'round';
+  context.lineCap = lineDash.length ? 'butt' : 'round';
+  if (lineDash.length) context.setLineDash(lineDash);
   context.stroke();
   context.restore();
 }
 
-function exteriorRingRenderer(color: Color, width: number): RenderFunction {
+/** A ring the given width outside the polygon's border, dashed when lineDash is given. */
+function exteriorRingRenderer(color: Color, width: number, borderWidth = BORDER_WIDTH, lineDash: number[] = []): RenderFunction {
   return (coordinates, { context, geometry, pixelRatio }) => {
     // OL supplies pixel coordinates with the same nesting as the source geometry.
     const polygons = geometry.getType() === 'MultiPolygon' ? (coordinates as Coordinate[][][]) : [coordinates as Coordinate[][]];
-    strokeOutside(context, polygons, color, (BORDER_WIDTH + width * 2) * pixelRatio);
+    strokeOutside(
+      context,
+      polygons,
+      color,
+      (borderWidth + width * 2) * pixelRatio,
+      lineDash.map((length) => length * pixelRatio),
+    );
   };
 }
 
@@ -141,6 +179,11 @@ function lineRenderer(color: Color): RenderFunction {
 export function registrationStatusOf(feature: FeatureLike): RegistrationStatus {
   const status: unknown = feature.get('registrationStatus');
   return status === 'absent' || status === 'notRecovered' ? status : 'found';
+}
+
+/** The polygon is the masking square of sensitive observations, not their real extent. */
+export function isSensitivePolygon(feature: FeatureLike): boolean {
+  return feature.get('isSensitive') === true;
 }
 
 /** Locations drawn as polygons get the polygon marker, unless nothing was found there. */
@@ -262,8 +305,8 @@ function spreadApart(angles: number[], minAngle: number): number[] {
 export class MapFeatureStyles {
   private readonly palette: MapPalette;
   private readonly markers = new Map<string, Style[]>();
-  private basePolygon?: Style[];
-  private readonly polygonHighlights = new Map<MapFeatureState, Style[]>();
+  private readonly basePolygons = new Map<boolean, Style[]>();
+  private readonly polygonHighlights = new Map<string, Style[]>();
 
   constructor(styles: CSSStyleDeclaration) {
     this.palette = {
@@ -274,7 +317,16 @@ export class MapFeatureStyles {
       selectedRing: readColor(styles, COLOR_TOKENS.selectedRing),
       negativeBorder: readColor(styles, COLOR_TOKENS.negativeBorder),
       negativeGlyph: readColor(styles, COLOR_TOKENS.negativeGlyph),
+      customArea: readColor(styles, COLOR_TOKENS.customArea),
+      customAreaRejected: readColor(styles, COLOR_TOKENS.customAreaRejected),
     };
+  }
+
+  /** The polygon drawn as a custom area, in nbic-map-component's draw style format. */
+  customArea(rejected = false): { strokeColor: string; strokeWidth: number; fillColor: string } {
+    const color = rejected ? this.palette.customAreaRejected : this.palette.customArea;
+    const [r, g, b] = color;
+    return { strokeColor: asString(color), strokeWidth: 3, fillColor: asString([r, g, b, 0.15]) };
   }
 
   marker(kind: MapMarkerKind, state: MapFeatureState, label = '', status: RegistrationStatus = 'found'): Style[] {
@@ -358,42 +410,54 @@ export class MapFeatureStyles {
     ];
   }
 
-  polygon(): Style[] {
+  polygon(sensitive = false): Style[] {
+    const cached = this.basePolygons.get(sensitive);
+    if (cached) return cached;
+
     const [r, g, b] = this.palette.primary;
-    this.basePolygon ??= [
+    const styles = [
       new Style({
         fill: new Fill({ color: [r, g, b, 0.06] }),
-        stroke: new Stroke({ color: this.palette.primary, width: BORDER_WIDTH }),
+        stroke: sensitive ? this.sensitiveBorder(this.palette.primary) : new Stroke({ color: this.palette.primary, width: BORDER_WIDTH }),
       }),
     ];
-    return this.basePolygon;
+    this.basePolygons.set(sensitive, styles);
+    return styles;
   }
 
   /** Drawn over the base polygon, which supplies the fill. */
-  polygonHighlight(state: MapFeatureState): Style[] {
-    const cached = this.polygonHighlights.get(state);
+  polygonHighlight(state: MapFeatureState, sensitive = false): Style[] {
+    const key = `${state}/${sensitive}`;
+    const cached = this.polygonHighlights.get(key);
     if (cached) return cached;
 
     const ring = this.ring(state);
+    // Sensitive polygons show their state in the colour of their dashed border and ring.
+    const sensitiveColor = state === 'selected' ? this.palette.selectedRing : this.palette.primary;
     const styles: Style[] = [];
     if (ring) {
       styles.push(
         new Style({
           zIndex: 0,
-          renderer: exteriorRingRenderer(ring.color, ring.width),
+          renderer: sensitive
+            ? // Together with the border, as wide as the ring alone of other polygons.
+              exteriorRingRenderer(sensitiveColor, ring.width - SENSITIVE_BORDER_WIDTH, SENSITIVE_BORDER_WIDTH, SENSITIVE_BORDER_DASH)
+            : exteriorRingRenderer(ring.color, ring.width),
           hitDetectionRenderer: () => undefined,
         }),
       );
     }
     // A higher style z-index draws the border after the custom renderer,
-    // covering the inner 0.75px of its outward stroke.
+    // covering the inner half of its outward stroke.
     styles.push(
       new Style({
         zIndex: 1,
-        stroke: new Stroke({ color: state === 'selected' ? this.palette.border : this.palette.primary, width: BORDER_WIDTH }),
+        stroke: sensitive
+          ? this.sensitiveBorder(sensitiveColor)
+          : new Stroke({ color: state === 'selected' ? this.palette.border : this.palette.primary, width: BORDER_WIDTH }),
       }),
     );
-    this.polygonHighlights.set(state, styles);
+    this.polygonHighlights.set(key, styles);
     return styles;
   }
 
@@ -432,9 +496,8 @@ export class MapFeatureStyles {
 
   /** The polygon icon, with a border on the inside of its outline, kept at the same width whatever the size. */
   private polygonIconSrc(size: number, fill: Color): string {
-    // Half of the stroke falls outside the outline and is clipped away.
-    const borderWidth = (2 * BORDER_WIDTH * POLYGON_ICON_VIEWBOX_SIZE) / size;
-    const path = `M${POLYGON_ICON_CORNERS.map(([x, y]) => `${x} ${y}`).join('L')}Z`;
+    const borderWidth = polygonIconBorderWidth(size);
+    const path = polygonIconPath();
     const svg =
       `<svg xmlns="http://www.w3.org/2000/svg" width="${size * ICON_RASTER_SCALE}" height="${size * ICON_RASTER_SCALE}" viewBox="0 0 ${POLYGON_ICON_VIEWBOX_SIZE} ${POLYGON_ICON_VIEWBOX_SIZE}">` +
       `<clipPath id="outline"><path d="${path}"/></clipPath>` +
@@ -447,15 +510,18 @@ export class MapFeatureStyles {
   private negativeMarkerSrc(radius: number, status: Exclude<RegistrationStatus, 'found'>): string {
     const size = markerSize(radius);
     const center = size / 2;
-    const arm = radius * 0.45;
-    const [start, end] = [center - arm, center + arm];
-    const glyph = status === 'absent' ? `M${start} ${start}L${end} ${end}M${start} ${end}L${end} ${start}` : `M${start} ${center}H${end}`;
+    const glyph = negativeGlyphPath(status, radius, [center, center]);
     const svg =
       `<svg xmlns="http://www.w3.org/2000/svg" width="${size * ICON_RASTER_SCALE}" height="${size * ICON_RASTER_SCALE}" viewBox="0 0 ${size} ${size}">` +
       `<circle cx="${center}" cy="${center}" r="${radius}" fill="${asString(this.palette.border)}" stroke="${asString(this.palette.negativeBorder)}" stroke-width="${BORDER_WIDTH}"/>` +
       `<path d="${glyph}" stroke="${asString(this.palette.negativeGlyph)}" stroke-width="${BORDER_WIDTH}"/>` +
       `</svg>`;
     return `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`;
+  }
+
+  /** A highlight's dashes line up with the base polygon's, so they cover them. */
+  private sensitiveBorder(color: Color): Stroke {
+    return new Stroke({ color, width: SENSITIVE_BORDER_WIDTH, lineDash: SENSITIVE_BORDER_DASH, lineCap: 'butt' });
   }
 
   private fill(state: MapFeatureState): Color {

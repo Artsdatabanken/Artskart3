@@ -1,7 +1,10 @@
+using System.Linq.Expressions;
 using System.Text.RegularExpressions;
 using Artskart3.Core.Application.DTOs;
 using Artskart3.Core.Application.Persistence;
+using Artskart3.Core.Application.Validation;
 using Artskart3.Core.Domain.Entities;
+using Artskart3.Core.Domain.Enums;
 using Artskart3.Core.Domain.RepositoryInterfaces;
 using Artskart3.Infrastructure.Persistence.Extensions;
 using Microsoft.EntityFrameworkCore;
@@ -35,6 +38,7 @@ public sealed partial class ObservationDetailsRepository(
             Quality = o.ObservationQualityTypeId,
             Tags = o.Tags.Where(t => !t.IsDeleted).OrderBy(t => t.Id).Select(t => t.Name).ToList(),
             HasErrors = o.HasErrors,
+            LocationId = o.LocationId,
             Locality = o.Location != null ? o.Location.Locality : null,
             Counties = o.Location != null
                 ? o.Location.Areas.Where(a => !a.IsDeleted && a.IsCurrent && a.AreaTypeId == 2)
@@ -49,6 +53,7 @@ public sealed partial class ObservationDetailsRepository(
             Dataset = context.Set<Organization>().Where(org => org.Id == o.DatasetOrgId && !org.IsDeleted)
                 .Select(org => org.Name).FirstOrDefault(),
             CatalogNumber = o.CatalogNumber,
+            OriginalUrl = OriginalObservationUrl.FromAssociatedReferences(o.ObservationDetail != null ? o.ObservationDetail.AssociatedReferences : null),
         }).AsSplitQuery().SingleOrDefaultAsync(cancellationToken);
         if (detail is null) return null;
 
@@ -93,6 +98,45 @@ public sealed partial class ObservationDetailsRepository(
         }
         return detail;
     }
+
+    public Task<ObservationMapLocation?> GetMapLocationAsync(int id, CancellationToken cancellationToken) =>
+        // Samme offentlige data som GetAsync; aldri SensitiveObservationData.
+        context.Set<Observation>().AsNoTracking()
+            .Where(o => o.Id == id && !o.IsDeleted)
+            .Select(o => new ObservationMapLocation(
+                new ObservationPointDto(o.Latitude, o.Longitude, o.East, o.North),
+                o.CoordinatePrecisionInMeters,
+                o.Location != null ? o.Location.GeometryTypeId : null,
+                o.Location != null ? o.Location.Geometry : null,
+                o.Location != null ? o.Location.LookupId : null,
+                (RegistrationStatus)o.RegistrationStatusId))
+            .SingleOrDefaultAsync(cancellationToken);
+
+    /// <summary>
+    /// Slår opp intern ID for eksterne lenker, som bare kjenner det de kaller occurrenceId.
+    /// For noen kilder er det vår ProxyId: NINA har nina/skandobs/&lt;guid&gt; i ProxyId og bare
+    /// GUID-en i OccurrenceId. Derfor prøves OccurrenceId først og ProxyId etterpå, begge
+    /// som seek på egen indeks.
+    ///
+    /// Ingen av kolonnene er garantert unike, så ved flere treff velges laveste ID, slik at
+    /// samme lenke alltid åpner samme observasjon.
+    /// </summary>
+    public async Task<int?> FindIdByOccurrenceIdAsync(string occurrenceId, CancellationToken cancellationToken)
+    {
+        // Lengre verdier kan ikke finnes i kolonnene, begge nvarchar(255).
+        if (occurrenceId.Length > 255) return null;
+
+        return await FindLowestLiveIdAsync(o => o.OccurrenceId == occurrenceId, cancellationToken)
+            ?? await FindLowestLiveIdAsync(o => o.ProxyId == occurrenceId, cancellationToken);
+    }
+
+    private Task<int?> FindLowestLiveIdAsync(Expression<Func<Observation, bool>> match, CancellationToken cancellationToken) =>
+        context.Set<Observation>().AsNoTracking()
+            .Where(match)
+            .Where(o => !o.IsDeleted)
+            .OrderBy(o => o.Id)
+            .Select(o => (int?)o.Id)
+            .FirstOrDefaultAsync(cancellationToken);
 
     public async Task<ObservationImageFile?> GetImageAsync(int observationId, int mediaId, CancellationToken cancellationToken)
     {

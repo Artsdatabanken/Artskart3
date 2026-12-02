@@ -12,7 +12,7 @@ import { Injectable, inject } from '@angular/core';
 import { Observable } from 'rxjs';
 import { map } from 'rxjs/operators';
 import { AreaMarkerFeature, LocationPolygonDto } from '@shared/models/area/area-marker.model';
-import { AreaMarkerDto, CadastralUnitDto, LocationCountResult } from '@shared/types/api.types';
+import { AreaMarkerDto, CadastralUnitDto, HiddenObservationFilter, LocationCountResult } from '@shared/types/api.types';
 import { AbbreviateNumberHelper } from '@shared/helpers/number/abbreviate-number.helper';
 import { ZoomConfig } from '@shared/helpers/zoom/zoom-config';
 import { RegistrationStatus, registrationStatusFromId } from '@shared/helpers/registration-status/registration-status';
@@ -293,6 +293,8 @@ export interface LocationSearchFilter {
   restrictedAreaIds?: string[];
   oceanAreaIds?: string[];
   cadastralUnitIds?: string[];
+  historicalAreaIds?: number[];
+  customAreaWkt?: string;
   coordinatePrecisionFrom?: number | null;
   coordinatePrecisionTo?: number | null;
   periodFrom?: number | null;
@@ -303,6 +305,7 @@ export interface LocationSearchFilter {
   observationIds?: number[] | null;
   withImages?: boolean | null;
   changedByAnnotation?: boolean | null;
+  hiddenObservations?: HiddenObservationFilter;
   sensitive?: boolean | null;
   // true = usikker artsbestemmelse, true = innfoert forekomst. Backend stoetter
   // begge; sidebaren har ennaa ingen kontroll som setter dem.
@@ -430,6 +433,7 @@ export class AreasService {
         observationCount: count,
         observationCountDisplay: count > 0 ? AbbreviateNumberHelper.format(count, this.languageService.getLanguage()) : '',
         isPolygon: true,
+        isSensitive: dto.isSensitive === true,
       },
     };
   }
@@ -462,15 +466,11 @@ export class AreasService {
     const fidSet = new Set(selectedFids);
     return areas
       .filter((area) => area.fid && fidSet.has(area.fid))
-      .flatMap((area) => this.buildOutlineFeature(area.wktsPolygon, { id: area.id, name: area.name, fid: area.fid }, 1.5) ?? []);
+      .flatMap((area) => this.buildOutlineFeature(area.wktsPolygon, { id: area.id, name: area.name, fid: area.fid }, 4) ?? []);
   }
 
-  /**
-   * Bredere strek enn for områdene, siden en eiendom er liten og omrisset ellers forsvinner
-   * i kartbakgrunnen.
-   */
   buildCadastralUnitOverlayFeatures(cadastralUnits: CadastralUnitDto[]): unknown[] {
-    return cadastralUnits.flatMap((unit) => this.buildOutlineFeature(unit.wktPolygon, { name: unit.id, fid: unit.id }, 3) ?? []);
+    return cadastralUnits.flatMap((unit) => this.buildOutlineFeature(unit.wktPolygon, { name: unit.id, fid: unit.id }, 4) ?? []);
   }
 
   private buildOutlineFeature(wkt: string | null | undefined, properties: Record<string, unknown>, strokeWidth: number): unknown {
@@ -508,6 +508,8 @@ export class AreasService {
       if (filter.restrictedAreaIds?.length) body['restrictedAreaIds'] = filter.restrictedAreaIds;
       if (filter.oceanAreaIds?.length) body['oceanAreaIds'] = filter.oceanAreaIds;
       if (filter.cadastralUnitIds?.length) body['cadastralUnitIds'] = filter.cadastralUnitIds;
+      if (filter.historicalAreaIds?.length) body['historicalAreaIds'] = filter.historicalAreaIds;
+      if (filter.customAreaWkt) body['customAreaWkt'] = filter.customAreaWkt;
       if (filter.coordinatePrecisionFrom != null || filter.coordinatePrecisionTo != null) {
         body['coordinatePrecision'] = { from: filter.coordinatePrecisionFrom, to: filter.coordinatePrecisionTo };
       }
@@ -523,6 +525,7 @@ export class AreasService {
       if (filter.observationIds?.length) body['observationIds'] = filter.observationIds;
       if (filter.withImages != null) body['withImages'] = filter.withImages;
       if (filter.changedByAnnotation != null) body['changedByAnnotation'] = filter.changedByAnnotation;
+      if (filter.hiddenObservations != null) body['hiddenObservations'] = filter.hiddenObservations;
       if (filter.sensitive != null) body['sensitive'] = filter.sensitive;
       if (filter.uncertainIdentification != null) body['uncertainIdentification'] = filter.uncertainIdentification;
       if (filter.introduced != null) body['introduced'] = filter.introduced;

@@ -5,6 +5,8 @@ import { TranslateModule } from '@ngx-translate/core';
 import { Subject, of } from 'rxjs';
 import { SavedFiltersTableComponent } from './saved-filters-table.component';
 import { SavedFilterService } from '../../../shared/services/saved-filter/saved-filter.service';
+import { ShareFilterService } from '../../../shared/services/share-filter/share-filter.service';
+import { AuthService } from '../../../shared/services/auth/auth.service';
 import { SavedFilterDto } from '../../../shared/types/api.types';
 
 describe('SavedFiltersTableComponent', () => {
@@ -34,7 +36,12 @@ describe('SavedFiltersTableComponent', () => {
 
     await TestBed.configureTestingModule({
       imports: [SavedFiltersTableComponent, TranslateModule.forRoot()],
-      providers: [provideRouter([]), { provide: SavedFilterService, useValue: savedFilterService }],
+      providers: [
+        provideRouter([]),
+        { provide: SavedFilterService, useValue: savedFilterService },
+        { provide: ShareFilterService, useValue: { savedFilterLink: (id: string) => `https://artskart.test/?savedFilter=${id}` } },
+        { provide: AuthService, useValue: { isAuthenticated: signal(true) } },
+      ],
     }).compileComponents();
 
     fixture = TestBed.createComponent(SavedFiltersTableComponent);
@@ -53,7 +60,20 @@ describe('SavedFiltersTableComponent', () => {
   it('lenker til kartet med filter-ID-en', () => {
     const link = rows()[0].querySelector('a[href^="/"]') as HTMLAnchorElement;
 
-    expect(link.getAttribute('href')).toBe('/?filter=a');
+    expect(link.getAttribute('href')).toBe('/?savedFilter=a');
+  });
+
+  it('deler filteret med lenken til filter-ID-en', () => {
+    const share = rows()[1].querySelector('.link-cell adb-icon-button') as HTMLElement;
+    expect(share.getAttribute('aria-label')).toBe('shareFilter.buttonAriaLabel');
+    expect(share.parentElement!.querySelector('.map-control-tooltip')?.textContent?.trim()).toBe('shareFilter.tooltip');
+
+    share.click();
+    fixture.detectChanges();
+
+    const link = el().querySelector('#share-filter-link') as HTMLInputElement;
+    expect(link.value).toBe('https://artskart.test/?savedFilter=b');
+    expect(el().querySelector('.hint')?.textContent?.trim()).toBe('shareFilter.savedHint');
   });
 
   it('viser en tom-melding uten filtre', () => {
@@ -64,7 +84,7 @@ describe('SavedFiltersTableComponent', () => {
   });
 
   it('sletter først når brukeren bekrefter', () => {
-    (rows()[0].querySelector('adb-icon-button') as HTMLElement).click();
+    (rows()[0].querySelector('.delete-column adb-icon-button') as HTMLElement).click();
     fixture.detectChanges();
 
     expect(el().querySelector('[role="dialog"]')).toBeTruthy();

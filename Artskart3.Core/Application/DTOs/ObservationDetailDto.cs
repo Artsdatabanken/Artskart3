@@ -17,6 +17,7 @@ public class ObservationDetailDto
     public int? Quality { get; init; }
     public List<string> Tags { get; init; } = [];
     public bool HasErrors { get; init; }
+    public int? LocationId { get; init; }
     public string? Locality { get; init; }
     public List<string> Counties { get; init; } = [];
     public List<string> Municipalities { get; init; } = [];
@@ -26,6 +27,7 @@ public class ObservationDetailDto
     public string? Dataset { get; init; }
     public List<string> Projects { get; set; } = [];
     public string? CatalogNumber { get; init; }
+    public string? OriginalUrl { get; init; }
     public List<ObservationMediaDto> Images { get; set; } = [];
 }
 

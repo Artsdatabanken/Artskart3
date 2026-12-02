@@ -61,7 +61,7 @@ toppnivå-endepunkt i API-et, må det inn der.
 | --- | --- | --- |
 | `API_ORIGIN` | API-ets interne adresse. Bare opphav, ingen sti: `http://<api-intern>:8080` | Nei |
 | `TLS_ENABLED` | `0` i Azure. Gateway/ingress terminerer TLS; containeren skal ikke gjøre det igjen | Nei |
-| `APP_ENVIRONMENT_NAME` | Miljømerket i headeren: `test`, `staging`, `beta` eller `local`. Tom gir `beta`, verdien fra Angular-bygget | Nei |
+| `APP_ENVIRONMENT_NAME` | `test`, `staging` eller `local` gir miljømerket i headeren og tilbakemeldingsknappen. Alle andre verdier regnes som produksjon, og da vises ingen av dem. Tom gir `production`, verdien fra Angular-bygget | Nei |
 
 `APP_`-variablene sendes til nettleseren via `/env.js`, så de må aldri inneholde hemmeligheter.
 
@@ -300,8 +300,8 @@ eksportjobb mot testbasen. Sett flyktig lagring på `workers` romslig i stedet. 
 er kjent, og som kan brukes til å anslå:
 
 - `CsvExport:Limits:HardRowLimit` = 500 000 rader er den øvre grensen for én eksport.
-- `CsvExport:Limits:MaxConcurrentPerUser` = 3, så flere filer kan være under bygging
-  samtidig, også fra samme bruker.
+- `CsvExport:Limits:MaxConcurrentPerUser` = 3 for innloggede brukere.
+- `CsvExport:Limits:MaxConcurrentAnonymousPerUser` = 1 per anonym ID.
 - Filene slettes etter opplasting, men en jobb som feiler midt i kan etterlate en fil
   til neste opprydding.
 

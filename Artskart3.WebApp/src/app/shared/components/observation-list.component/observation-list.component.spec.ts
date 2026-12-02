@@ -4,8 +4,10 @@ import { ObservationListComponent } from './observation-list.component';
 import { ObservationListInfoDto } from '@shared/types/api.types';
 import { buildObservationTree, ObservationGrouping, registrationStatus } from './observation-list.model';
 import { LocaleDatePipe } from '@shared/pipes/locale-date.pipe';
+import { ViewPreferencesService } from '@shared/services/view-preferences/view-preferences.service';
 import { By } from '@angular/platform-browser';
 import { ObservationTreeComponent } from '../observation-tree/observation-tree.component';
+import { LoadingIndicatorComponent } from '../loading-indicator/loading-indicator.component';
 
 const record = (id: number, overrides: Partial<ObservationListInfoDto> = {}): ObservationListInfoDto => ({
   id,
@@ -162,10 +164,12 @@ describe('ObservationList', () => {
     await fixture.whenStable();
   });
 
+  afterEach(() => localStorage.clear());
+
   it('renders the tree and changes grouping without fetching data', async () => {
     const root = fixture.nativeElement.querySelector('[role="tree"]');
     expect(fixture.nativeElement.querySelector('adb-accordion')).toBeNull();
-    component.currentFilter.set('location');
+    TestBed.inject(ViewPreferencesService).setObservationGrouping('location');
     await fixture.whenStable();
     expect(component.groups()[0].label).toBe('Åsen');
     expect(fixture.nativeElement.querySelector('[role="tree"]')).toBe(root);
@@ -178,6 +182,19 @@ describe('ObservationList', () => {
     expect(component.currentFilter()).toBe('redList');
     const selected = [...fixture.nativeElement.querySelectorAll('adb-dropdown-item[selected]')];
     expect(selected.map((item) => item.getAttribute('value'))).toEqual(['redList']);
+  });
+
+  it('groups the next summary box the way the user last chose', async () => {
+    const dropdown: HTMLElement = fixture.nativeElement.querySelector('adb-dropdown');
+    dropdown.dispatchEvent(new CustomEvent('adb-dropdown-select', { detail: { value: 'location' } }));
+    fixture.destroy();
+
+    const next = TestBed.createComponent(ObservationListComponent);
+    next.componentRef.setInput('selection', { key: 2, kind: 'point', locationIds: [5], geometryLabel: 'UTM33 1, 2' });
+    next.componentRef.setInput('observationList', [record(1)]);
+    await next.whenStable();
+    expect(next.componentInstance.currentFilter()).toBe('location');
+    expect(next.componentInstance.groups()[0].label).toBe('Åsen');
   });
 
   it('opens the first section of each group when a fetched list appears', async () => {
@@ -205,12 +222,18 @@ describe('ObservationList', () => {
   });
 
   it('shows explicit loading and error states and emits retry', async () => {
+    const loadingIndicator = fixture.debugElement.query(By.directive(LoadingIndicatorComponent))
+      .componentInstance as LoadingIndicatorComponent;
+    expect(loadingIndicator.active()).toBe(false);
+
     fixture.componentRef.setInput('requestState', 'loading');
     await fixture.whenStable();
-    expect(fixture.nativeElement.querySelector('[role="status"]')).not.toBeNull();
+    expect(loadingIndicator.active()).toBe(true);
     expect(fixture.nativeElement.querySelector('[role="tree"]')).toBeNull();
+
     fixture.componentRef.setInput('requestState', 'error');
     await fixture.whenStable();
+    expect(loadingIndicator.active()).toBe(false);
     const retry = vi.fn();
     component.retry.subscribe(retry);
     fixture.nativeElement.querySelector('button.retry').click();

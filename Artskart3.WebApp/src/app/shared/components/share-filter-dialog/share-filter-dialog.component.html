@@ -1,0 +1,64 @@
+<app-modal
+  [open]="open()"
+  [title]="'shareFilter.title' | translate"
+  variant="prompt"
+  [confirmLabel]="confirmLabel() | translate"
+  [cancelLabel]="(step() === 'link' ? 'common.close' : 'common.cancel') | translate"
+  [confirmDisabled]="step() === 'save' && !name().trim()"
+  [loading]="saving()"
+  (modalConfirm)="onConfirm()"
+  (modalCancel)="close()"
+>
+  @if (open()) {
+    @switch (step()) {
+      @case ('link') {
+        <label class="name-label" for="share-filter-link">{{ 'shareFilter.linkLabel' | translate }}</label>
+        <input
+          #linkInput
+          id="share-filter-link"
+          type="text"
+          class="link-input"
+          readonly
+          [value]="link()"
+          (focus)="selectLink()"
+          (click)="selectLink()"
+        />
+        <p class="hint">
+          @if (sharedSavedFilter(); as saved) {
+            {{ 'shareFilter.savedHint' | translate: { name: saved.name } }}
+          } @else {
+            {{ 'shareFilter.snapshotHint' | translate }}
+          }
+        </p>
+        @if (copyFailed()) {
+          <p class="hint copy-failed" role="alert">{{ 'shareFilter.copyFailed' | translate }}</p>
+        }
+        @if (canShareNatively) {
+          <adb-button class="native-share" variant="secondary" size="sm" (click)="shareNatively()">
+            {{ 'shareFilter.shareVia' | translate }}
+          </adb-button>
+        }
+        <span class="sr-only" aria-live="polite">{{ copied() ? ('shareFilter.copiedAnnouncement' | translate) : '' }}</span>
+      }
+      @case ('save') {
+        <p class="hint intro">{{ 'shareFilter.tooLong' | translate }}</p>
+        <label class="name-label" for="share-filter-name-input">
+          <span class="name-label-text">{{ 'savedFilters.nameLabel' | translate }}</span>
+          <span class="name-required">{{ 'common.required' | translate }}</span>
+        </label>
+        <input
+          id="share-filter-name-input"
+          type="text"
+          class="name-input"
+          maxlength="200"
+          [value]="name()"
+          (input)="name.set($any($event.target).value)"
+          (keydown.enter)="onConfirm()"
+        />
+      }
+      @case ('login') {
+        <p class="hint">{{ 'shareFilter.tooLongLogin' | translate }}</p>
+      }
+    }
+  }
+</app-modal>

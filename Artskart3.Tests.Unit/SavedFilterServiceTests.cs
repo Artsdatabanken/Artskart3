@@ -96,6 +96,36 @@ public class SavedFilterServiceTests
     }
 
     [Fact]
+    public async Task GetSharedAsync_ReturnsAnyUsersFilterWithExtent()
+    {
+        var extent = new MapExtentDto { MinX = 1, MinY = 2, MaxX = 3, MaxY = 4 };
+        var created = await _sut.CreateAsync(OtherUserId, Request("Andres fugler", extent: extent));
+
+        var shared = await _sut.GetSharedAsync(created.Id);
+
+        shared.Should().NotBeNull();
+        shared!.Id.Should().Be(created.Id);
+        shared.Name.Should().Be("Andres fugler");
+        shared.Filter.TaxonGroupIds.Should().Equal(7);
+        shared.Extent.Should().BeEquivalentTo(extent);
+    }
+
+    [Fact]
+    public async Task GetSharedAsync_DeletedFilter_ReturnsNull()
+    {
+        var created = await _sut.CreateAsync(UserId, Request("Fugler"));
+        await _sut.DeleteAsync(created.Id, UserId);
+
+        (await _sut.GetSharedAsync(created.Id)).Should().BeNull();
+    }
+
+    [Fact]
+    public async Task GetSharedAsync_UnknownId_ReturnsNull()
+    {
+        (await _sut.GetSharedAsync(Guid.NewGuid())).Should().BeNull();
+    }
+
+    [Fact]
     public async Task DeleteAsync_SoftDeletesAndClearsDefault()
     {
         var created = await _sut.CreateAsync(UserId, Request("Fugler", isDefault: true));
@@ -218,6 +248,8 @@ public class SavedFilterServiceTests
               "RestrictedAreaIds": ["r1"],
               "OceanAreaIds": ["o1"],
               "CadastralUnitIds": ["1101-1/2"],
+              "HistoricalAreaIds": [669],
+              "CustomAreaWkt": "POLYGON ((0 0, 10 0, 10 10, 0 0))",
               "BehaviorIds": [6],
               "BasisOfRecordIds": [7],
               "RegistrationStatusId": 1,
@@ -283,6 +315,8 @@ public class SavedFilterServiceTests
         RestrictedAreaIds = ["r1"],
         OceanAreaIds = ["o1"],
         CadastralUnitIds = ["1101-1/2"],
+        HistoricalAreaIds = [669],
+        CustomAreaWkt = "POLYGON ((0 0, 10 0, 10 10, 0 0))",
         BehaviorIds = [6],
         BasisOfRecordIds = [7],
         RegistrationStatusId = 1,
