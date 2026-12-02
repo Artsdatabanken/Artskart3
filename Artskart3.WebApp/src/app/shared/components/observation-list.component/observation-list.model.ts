@@ -1,4 +1,4 @@
-import { CATEGORY_ORDER } from '@shared/constants/category-order.const';
+import { ALIEN_SPECIES_CATEGORY_ORDER, CATEGORY_ORDER, RED_LIST_CATEGORY_ORDER } from '@shared/constants/category-order.const';
 import { RegistrationStatus, registrationStatusFromTags } from '@shared/helpers/registration-status/registration-status';
 import { localeFromLanguage } from '@shared/helpers/locale/locale';
 import { ObservationListInfoDto } from '@shared/types/api.types';
@@ -29,6 +29,7 @@ export interface ObservationTreeNode {
   readonly badges: readonly CategoryBadge[];
   readonly status?: RegistrationStatus;
   readonly statusSummary?: string;
+  readonly categorySummary?: readonly string[];
   readonly children: readonly ObservationTreeNode[];
   readonly observationId?: number;
 }
@@ -41,7 +42,7 @@ export function observationTreeIds(nodes: readonly ObservationTreeNode[]): numbe
 
 const STATUS_ORDER: RegistrationStatus[] = ['found', 'notRecovered', 'absent'];
 const CATEGORY_TYPES = { redList: 1, alienSpecies: 2 } as const;
-type TranslateLabel = (key: string) => string;
+type TranslateLabel = (key: string, params?: Record<string, string>) => string;
 
 export function registrationStatus(observation: ObservationListInfoDto): RegistrationStatus {
   return registrationStatusFromTags(observation.registrationType);
@@ -61,18 +62,29 @@ export function buildObservationTree(
   translate: TranslateLabel,
   formatDate: (value: string | null | undefined) => string,
 ): ObservationTreeNode[] {
-  const t = (key: string) => translate(`observationList.${key}`);
+  const t = (key: string, params?: Record<string, string>) => translate(`observationList.${key}`, params);
   const locale = localeFromLanguage(language);
   const collator = new Intl.Collator(locale);
   const categoryLabel = (code: string) => t(`categories.${code}`);
   const categoryRank = (code: string) => CATEGORY_ORDER.indexOf(code);
   const badges = (records: readonly ObservationListInfoDto[]): CategoryBadge[] =>
     [...new Set(records.map((o) => o.categoryCode).filter((code): code is string => !!code))]
-      .sort((a, b) => categoryRank(a) - categoryRank(b) || collator.compare(a, b))
+      .sort((a, b) => categoryRank(b) - categoryRank(a) || collator.compare(a, b))
       .map((code) => ({
         code,
         label: CATEGORY_ORDER.includes(code) ? categoryLabel(code) : `${t('unknownCategory')} (${code})`,
       }));
+  const categorySummary = (categoryBadges: readonly CategoryBadge[]): string[] => {
+    const codes = categoryBadges.map((badge) => badge.code);
+    const redList = codes.filter((code) => RED_LIST_CATEGORY_ORDER.includes(code));
+    const alienSpecies = codes.filter((code) => ALIEN_SPECIES_CATEGORY_ORDER.includes(code));
+    const unknown = codes.filter((code) => !CATEGORY_ORDER.includes(code));
+    return [
+      ...(redList.length ? [t('categorySummary.redList', { codes: redList.join(', ') })] : []),
+      ...(alienSpecies.length ? [t('categorySummary.alienSpecies', { codes: alienSpecies.join(', ') })] : []),
+      ...(unknown.length ? [`${t('unknownCategory')} (${unknown.join(', ')})`] : []),
+    ];
+  };
   const groupBy = (records: readonly ObservationListInfoDto[], key: (o: ObservationListInfoDto) => string) => {
     const groups = new Map<string, ObservationListInfoDto[]>();
     for (const record of records) {
@@ -124,6 +136,7 @@ export function buildObservationTree(
         children: STATUS_ORDER.filter((status) => statuses.has(status)).map((status) => {
           const statusRecords = statuses.get(status)!;
           const statusId = `${id}/${status}`;
+          const statusBadges = badges(statusRecords);
           return {
             id: statusId,
             kind: 'status',
@@ -131,7 +144,8 @@ export function buildObservationTree(
             label: t(status),
             count: statusRecords.length,
             scientific: false,
-            badges: badges(statusRecords),
+            badges: statusBadges,
+            categorySummary: categorySummary(statusBadges),
             children: [...groupBy(statusRecords, (o) => String(o.taxonId ?? `unknown-${o.id}`))]
               .map(([taxonId, speciesRecords]): ObservationTreeNode => {
                 const species = speciesRecords[0];

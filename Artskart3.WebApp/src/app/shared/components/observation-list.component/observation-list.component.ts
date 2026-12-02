@@ -45,7 +45,7 @@ export class ObservationListComponent {
       this.observationList(),
       this.currentFilter(),
       language,
-      (key) => this.translate.instant(key),
+      (key, params) => this.translate.instant(key, params),
       (date) => this.datePipe.transform(date, language),
     );
   });
