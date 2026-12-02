@@ -7,19 +7,6 @@
   [class.browsing]="hasPrevious() || hasNext()"
   [attr.aria-label]="'observationDetails.imageViewer' | translate"
 >
-  @if (hasPrevious() || hasNext()) {
-    <adb-icon-button
-      class="step previous"
-      variant="secondary"
-      size="lg"
-      (click)="showPrevious()"
-      [disabled]="!hasPrevious()"
-      [attr.aria-label]="'observationDetails.previousImage' | translate"
-    >
-      <adb-icon name="keyboard-arrow-down" aria-hidden="true" />
-      <span class="adb-sr-only">{{ 'observationDetails.previousImage' | translate }}</span>
-    </adb-icon-button>
-  }
   <div class="panel">
     <adb-minimal-button #closeButton class="close" size="md" (click)="closed.emit()" [attr.aria-label]="'common.close' | translate">
       <adb-icon name="close" aria-hidden="true" />
@@ -47,6 +34,17 @@
     }
   </div>
   @if (hasPrevious() || hasNext()) {
+    <adb-icon-button
+      class="step previous"
+      variant="secondary"
+      size="lg"
+      (click)="showPrevious()"
+      [disabled]="!hasPrevious()"
+      [attr.aria-label]="'observationDetails.previousImage' | translate"
+    >
+      <adb-icon name="keyboard-arrow-down" aria-hidden="true" />
+      <span class="adb-sr-only">{{ 'observationDetails.previousImage' | translate }}</span>
+    </adb-icon-button>
     <adb-icon-button
       class="step next"
       variant="secondary"

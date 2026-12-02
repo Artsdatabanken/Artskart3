@@ -165,6 +165,18 @@
   ::ng-deep .artskart-geolocation {
     bottom: calc(var(--home-handle-height, 56px) + 160px);
   }
+
+  /* Clear of the legend button (map-toolbar) and the zoom buttons */
+  ::ng-deep .ol-scale-line {
+    left: var(--adb-spacing-md);
+    bottom: calc(var(--home-handle-height, 56px) + 64px);
+  }
+
+  ::ng-deep .ol-attribution {
+    right: 60px;
+    bottom: calc(var(--home-handle-height, 56px) + 24px);
+    max-width: calc(100% - 124px);
+  }
 }
 
 ::ng-deep button.artskart-geolocation-btn[aria-disabled='true'] {
