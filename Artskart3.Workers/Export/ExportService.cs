@@ -14,6 +14,13 @@ using MiniExcelLibs;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Options;
 
+using AreaType = Artskart3.Core.Domain.Enums.AreaType;
+using BasisOfRecord = Artskart3.Core.Domain.Entities.BasisOfRecord;
+using Behavior = Artskart3.Core.Domain.Entities.Behavior;
+using Category = Artskart3.Core.Domain.Entities.Category;
+using Geometry = NetTopologySuite.Geometries.Geometry;
+using Location = Artskart3.Core.Domain.Entities.Location;
+
 namespace Artskart3.Workers.Export;
 
 /// <summary>
@@ -24,6 +31,23 @@ namespace Artskart3.Workers.Export;
 /// på lokal disk før den lastes opp. Databasen leses kun én gang — MiniExcel
 /// trekker rader fra <c>StreamRowsAsync</c>, som skriver CSV-linjen for hver rad
 /// den gir fra seg.
+///
+/// KOLONNER SOM IKKE LIGGER PÅ OBSERVASJONEN
+/// Rapportsettet trenger takson, artsgruppe, kategori, funntype, aktivitet,
+/// organisasjon, populærnavn, kommune, fylke, verneområde og geometri. De
+/// oppslagene som er små nok lastes én gang per jobb i
+/// <see cref="BuildLookupsAsync"/> — Taxon er den største med 180 087 rader — mens
+/// kommune, fylke, verneområde og geometri henger på lokaliteten og hentes per
+/// batch i <see cref="LoadBatchAsync"/>. Begge styres av
+/// <see cref="ExportColumnRegistry.GetRequirements"/>, så en eksport som ikke har
+/// bedt om geometri drar den ikke gjennom nettverket.
+///
+/// CSV OG EXCEL ER IKKE HELT LIKE
+/// Excel tar 32 767 tegn i en celle. Geometrier går over den grensen — største
+/// målte er 693 600 tegn — og to rader har en AssociatedReferences som også gjør
+/// det. CSV-en får alltid den fulle verdien; Excel-utgaven av raden forenkles, og
+/// kolonnen «Geometri forenklet» sier hva som skjedde. Se
+/// <see cref="ExcelCellFitter"/>.
 /// </summary>
 public class ExportService
 {
@@ -85,20 +109,13 @@ public class ExportService
             columns = _columnRegistry.GetDefaultColumnNames();
         }
 
-        var needsDetail = columns.Any(c => c.StartsWith("Detail."));
-
-        // Institusjons- og samlingskode utledes fra Organization via
-        // InstitutionOrgId/DatasetOrgId. Hele tabellen lastes én gang — 25 943
-        // rader — i stedet for en join per observasjonsbatch.
-        Dictionary<int, string?>? organizationCodes = null;
-        if (columns.Contains("InstitutionCode") || columns.Contains("CollectionCode"))
+        var requirements = ExportColumnRegistry.GetRequirements(columns);
+        var context = new ExportRowContext
         {
-            organizationCodes = await _context.Set<Organization>()
-                .AsNoTracking()
-                .ToDictionaryAsync(o => o.Id, o => o.Code, cancellationToken);
-        }
+            Lookups = await BuildLookupsAsync(requirements, cancellationToken)
+        };
 
-        var query = await BuildQueryAsync(filter, needsDetail, cancellationToken);
+        var query = await BuildQueryAsync(filter, requirements.Detail, cancellationToken);
 
         // Tell totalt antall rader og lagre på jobben med én gang
         var totalRows = await query.CountAsync(cancellationToken);
@@ -175,12 +192,16 @@ public class ExportService
                         if (batch.Count == 0)
                             yield break;
 
+                        context.Batch = await LoadBatchAsync(batch, requirements, ct);
+
                         foreach (var observation in batch)
                         {
                             var values = columns
-                                .Select(c => ExportColumnRegistry.GetValue(observation, c, organizationCodes))
+                                .Select(c => ExportColumnRegistry.GetValue(observation, c, context))
                                 .ToList();
 
+                            // CSV skrives først, med de fulle verdiene. Excel-raden
+                            // bygges etterpå og kan avvike der en celle er for lang.
                             await _csvWriter.WriteRowAsync(writer, values);
 
                             var row = new Dictionary<string, object?>(displayNames.Count);
@@ -188,6 +209,8 @@ public class ExportService
                             {
                                 row[displayNames[col]] = FormatExcelValue(values[col]);
                             }
+
+                            ApplyExcelCellLimits(row, columns, displayNames, values, context, observation);
 
                             yield return row;
                         }
@@ -349,6 +372,276 @@ public class ExportService
         }
 
         return query;
+    }
+
+    /// <summary>
+    /// Laster oppslagstabellene én gang per jobb — bare de kolonnene faktisk ber om.
+    ///
+    /// Taxon er den store: 180 087 rader. Alternativet er en join per batch, altså
+    /// rundt 12 200 joiner for en full eksport, så én innlasting er klart billigere.
+    /// Projeksjonen tar bare de fem feltene eksporten bruker; hele entiteten ville
+    /// dratt med seg hierarkistrengene og seks tellekolonner per rad.
+    ///
+    /// SLETTEDE RADER TAS MED, I MOTSETNING TIL ELLERS I LØSNINGEN
+    /// Oppslagene er rene ID-til-navn-tabeller, og en observasjon som peker på et
+    /// soft-deleted takson eller en nedlagt organisasjon peker fortsatt på DET
+    /// navnet. Et tomt felt ville skjult opplysningen i stedet for å gjengi den.
+    /// Unntaket er populærnavn: der kan flere rader peke på samme takson, og et
+    /// slettet navn skal ikke kunne vinne oppslaget.
+    /// </summary>
+    private async Task<ExportLookups> BuildLookupsAsync(
+        ExportDataRequirements requirements, CancellationToken cancellationToken)
+    {
+        var organizations = new Dictionary<int, ExportOrganization>();
+        if (requirements.Organization)
+        {
+            organizations = await _context.Set<Organization>()
+                .AsNoTracking()
+                .Select(o => new { o.Id, o.Name, o.Code, o.ExternalId })
+                .ToDictionaryAsync(
+                    o => o.Id,
+                    o => new ExportOrganization(o.Name, o.Code, o.ExternalId),
+                    cancellationToken);
+        }
+
+        var taxa = new Dictionary<int, ExportTaxon>();
+        if (requirements.Taxon)
+        {
+            taxa = await _context.Set<Taxon>()
+                .AsNoTracking()
+                .Select(t => new
+                {
+                    t.Id,
+                    t.ExternalTaxonId,
+                    t.ValidScientificNameId,
+                    t.ValidScientificName,
+                    t.ValidScientificNameAuthorship,
+                    t.TaxonRankId
+                })
+                .ToDictionaryAsync(
+                    t => t.Id,
+                    t => new ExportTaxon(
+                        t.ExternalTaxonId,
+                        t.ValidScientificNameId,
+                        t.ValidScientificName,
+                        t.ValidScientificNameAuthorship,
+                        t.TaxonRankId),
+                    cancellationToken);
+        }
+
+        var taxonGroups = new Dictionary<int, string>();
+        if (requirements.TaxonGroup)
+        {
+            taxonGroups = await _context.Set<TaxonGroup>()
+                .AsNoTracking()
+                .ToDictionaryAsync(g => g.Id, g => g.Name, cancellationToken);
+        }
+
+        var categoryCodes = new Dictionary<int, string>();
+        var categoryNames = new Dictionary<int, string>();
+        if (requirements.Category)
+        {
+            var categories = await _context.Set<Category>()
+                .AsNoTracking()
+                .Select(c => new { c.Id, c.Code, c.Name })
+                .ToListAsync(cancellationToken);
+
+            categoryCodes = categories.ToDictionary(c => c.Id, c => c.Code);
+            categoryNames = categories.ToDictionary(c => c.Id, c => c.Name);
+        }
+
+        var basisOfRecords = new Dictionary<int, string>();
+        if (requirements.BasisOfRecord)
+        {
+            basisOfRecords = await _context.Set<BasisOfRecord>()
+                .AsNoTracking()
+                .ToDictionaryAsync(b => b.Id, b => b.Name, cancellationToken);
+        }
+
+        var behaviors = new Dictionary<int, string>();
+        if (requirements.Behavior)
+        {
+            behaviors = await _context.Set<Behavior>()
+                .AsNoTracking()
+                .ToDictionaryAsync(b => b.Id, b => b.Name, cancellationToken);
+        }
+
+        var popularNames = new Dictionary<int, string>();
+        if (requirements.PopularName)
+        {
+            // Preferred vinner, og blant like vinner den som sist ble lagt inn
+            // (høyeste Id). 153 taksa har mer enn ett Preferred-navn på bokmål, så
+            // uten en bestemt vinner ville eksporten variert mellom kjøringer.
+            //
+            // Rekkefølgen her gjør jobben: Preferred usortert sist, så Id stigende,
+            // og hver rad overskriver den forrige for samme takson. Siste skriving
+            // er dermed den foretrukne med høyeste Id.
+            var rows = await _context.Set<TaxonPopularName>()
+                .AsNoTracking()
+                .Where(p => p.TaxonId != null
+                            && p.Language == ExportColumnRegistry.PopularNameLanguage
+                            && !p.IsDeleted)
+                .OrderBy(p => p.Preferred)
+                .ThenBy(p => p.Id)
+                .Select(p => new { TaxonId = p.TaxonId!.Value, p.Name })
+                .ToListAsync(cancellationToken);
+
+            foreach (var row in rows)
+            {
+                popularNames[row.TaxonId] = row.Name;
+            }
+        }
+
+        return new ExportLookups
+        {
+            Organizations = organizations,
+            Taxa = taxa,
+            TaxonGroupNames = taxonGroups,
+            CategoryCodes = categoryCodes,
+            CategoryNames = categoryNames,
+            BasisOfRecordNames = basisOfRecords,
+            BehaviorNames = behaviors,
+            PopularNames = popularNames,
+            Ancestors = requirements.Ancestors ? new TaxonAncestorNames(_taxonHierarchy) : null,
+            WebAppBaseUrl = _options.WebAppBaseUrl
+        };
+    }
+
+    /// <summary>
+    /// Henter kommune, fylke, verneområde og geometri for lokalitetene i én batch.
+    ///
+    /// PER BATCH OG IKKE PER RAD. Områdene ligger på LocationAreas, og et oppslag
+    /// per observasjon ville blitt ett rundtur per rad. Her er det to spørringer
+    /// per batch, uansett batchstørrelse — samme grep som GetObservationListInfo
+    /// i SearchRepository bruker.
+    ///
+    /// Observasjoner uten lokalitet finnes: 722 048 av 61 052 216 har LocationId
+    /// NULL. De får tomme celler, ikke en feil.
+    /// </summary>
+    private async Task<ExportBatch> LoadBatchAsync(
+        List<Observation> batch, ExportDataRequirements requirements, CancellationToken cancellationToken)
+    {
+        if (!requirements.LocationAreas && !requirements.Geometry)
+        {
+            return ExportBatch.Empty;
+        }
+
+        var locationIds = batch
+            .Where(o => o.LocationId.HasValue)
+            .Select(o => o.LocationId!.Value)
+            .Distinct()
+            .ToArray();
+
+        if (locationIds.Length == 0)
+        {
+            return ExportBatch.Empty;
+        }
+
+        var municipalities = new Dictionary<int, List<string>>();
+        var counties = new Dictionary<int, List<string>>();
+        var restrictedAreas = new Dictionary<int, List<string>>();
+
+        if (requirements.LocationAreas)
+        {
+            var rows = await _context.Set<Location>()
+                .AsNoTracking()
+                .Where(l => locationIds.Contains(l.Id))
+                .SelectMany(l => l.Areas
+                    .Where(a => a.IsCurrent
+                                && (a.AreaTypeId == (int)AreaType.Municipality
+                                    || a.AreaTypeId == (int)AreaType.County
+                                    || a.AreaTypeId == (int)AreaType.RestrictedArea))
+                    .Select(a => new AreaRow(l.Id, a.Id, a.Name, a.AreaTypeId)))
+                .ToListAsync(cancellationToken);
+
+            // DistinctBy på AreaId: et område kan ha flere versjoner, og IsCurrent
+            // alene har vist seg å slippe gjennom duplikater — samme grep som
+            // GetObservationListInfo gjør.
+            foreach (var group in rows.GroupBy(r => r.LocationId))
+            {
+                var distinct = group.DistinctBy(r => r.AreaId).ToList();
+
+                municipalities[group.Key] = Names(distinct, AreaType.Municipality);
+                counties[group.Key] = Names(distinct, AreaType.County);
+                restrictedAreas[group.Key] = Names(distinct, AreaType.RestrictedArea);
+            }
+        }
+
+        var geometries = new Dictionary<int, Geometry?>();
+        if (requirements.Geometry)
+        {
+            var rows = await _context.Set<Location>()
+                .AsNoTracking()
+                .Where(l => locationIds.Contains(l.Id) && l.Geometry != null)
+                .Select(l => new { l.Id, l.Geometry })
+                .ToListAsync(cancellationToken);
+
+            geometries = rows.ToDictionary(r => r.Id, r => r.Geometry);
+        }
+
+        var locations = new Dictionary<int, ExportLocationData>(locationIds.Length);
+        foreach (var locationId in locationIds)
+        {
+            locations[locationId] = new ExportLocationData(
+                Join(municipalities.GetValueOrDefault(locationId)),
+                Join(counties.GetValueOrDefault(locationId)),
+                Join(restrictedAreas.GetValueOrDefault(locationId)),
+                geometries.GetValueOrDefault(locationId));
+        }
+
+        return new ExportBatch { Locations = locations };
+
+        static List<string> Names(IEnumerable<AreaRow> rows, AreaType areaType) => rows
+            .Where(r => r.AreaTypeId == (int)areaType)
+            .Select(r => r.Name)
+            .OrderBy(n => n, StringComparer.CurrentCulture)
+            .ToList();
+
+        static string? Join(List<string>? names) =>
+            names is { Count: > 0 } ? string.Join(", ", names) : null;
+    }
+
+    private sealed record AreaRow(int LocationId, int AreaId, string Name, int AreaTypeId);
+
+    /// <summary>
+    /// Retter opp cellene som er for lange for Excel. CSV-en er alt skrevet med de
+    /// fulle verdiene, så dette gjelder kun xlsx-utgaven av raden.
+    /// </summary>
+    private static void ApplyExcelCellLimits(
+        Dictionary<string, object?> row,
+        List<string> columns,
+        List<string> displayNames,
+        List<object?> values,
+        ExportRowContext context,
+        Observation observation)
+    {
+        for (var col = 0; col < columns.Count; col++)
+        {
+            if (values[col] is not string text || text.Length <= ExportColumnRegistry.ExcelMaxCellLength)
+            {
+                continue;
+            }
+
+            if (columns[col] == ExportColumnRegistry.GeometryColumn)
+            {
+                var geometry = observation.LocationId is { } locationId
+                    ? context.Batch.Locations.GetValueOrDefault(locationId)?.Geometry
+                    : null;
+
+                var (wkt, note) = ExcelCellFitter.FitGeometry(geometry, text);
+                row[displayNames[col]] = wkt;
+
+                var noteIndex = columns.IndexOf(ExportColumnRegistry.GeometryNoteColumn);
+                if (noteIndex >= 0)
+                {
+                    row[displayNames[noteIndex]] = note;
+                }
+            }
+            else
+            {
+                row[displayNames[col]] = ExcelCellFitter.Truncate(text);
+            }
+        }
     }
 
     private static string SanitizeBlobName(string? name)

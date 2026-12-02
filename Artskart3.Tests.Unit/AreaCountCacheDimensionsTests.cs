@@ -21,6 +21,8 @@ public class AreaCountCacheDimensionsTests
         public List<int> GetDescendantIdsAtRank(int taxonId, int targetRankId) =>
             ordersUnder?.TryGetValue(taxonId, out var o) == true ? o : [];
 
+        public string? GetScientificNameAtRank(int taxonId, int rankId) => null;
+
         public List<TaxonAncestryDto> GetAncestries(IEnumerable<int> taxonIds) =>
             taxonIds.Select(id => new TaxonAncestryDto { Id = id, ParentIds = [] }).ToList();
     }

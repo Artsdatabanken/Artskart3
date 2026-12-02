@@ -230,6 +230,24 @@ public class TaxonHierarchyService : ITaxonHierarchyService, IHostedService, IDi
         return result;
     }
 
+    public string? GetScientificNameAtRank(int taxonId, int rankId)
+    {
+        EnsureInitialized();
+
+        var currentId = taxonId;
+        var visited = new HashSet<int>();
+
+        // visited beskytter mot sykluser, som i BuildParentIdChain
+        while (currentId != 0 && visited.Add(currentId))
+        {
+            if (!_taxons.TryGetValue(currentId, out var taxon)) return null;
+            if (taxon.TaxonRankId == rankId) return taxon.ValidScientificName;
+            currentId = taxon.ParentTaxonId;
+        }
+
+        return null;
+    }
+
     private void CollectDescendantSpecies(int taxonId, List<int> result)
     {
         if (_taxons.TryGetValue(taxonId, out var taxon) && taxon.TaxonRankId == 22)

@@ -1,0 +1,393 @@
+using Artskart3.Core.Application.DTOs;
+using Artskart3.Core.Application.Services;
+using Artskart3.Core.Application.Services.Interfaces;
+using Artskart3.Core.Domain.Entities;
+using FluentAssertions;
+using NetTopologySuite.Geometries;
+
+namespace Artskart3.Tests.Unit;
+
+/// <summary>
+/// Tester kolonneregisteret: hvilke kolonner som er med som standard, hva de
+/// valgte kolonnene krever at eksporten henter, og hvilken verdi hver kolonne
+/// gir for en observasjon.
+/// </summary>
+public class ExportColumnRegistryTests
+{
+    private static readonly GeometryFactory GeometryFactory = new(new PrecisionModel(), 25833);
+
+    [Fact]
+    public void DefaultColumns_ErRapportsettetIBestiltRekkefolge()
+    {
+        // Rekkefølgen er filens kolonnerekkefølge, siden klienten sender tom
+        // kolonneliste. Endres listen utilsiktet, flytter kolonnene seg i
+        // eksportfilene uten at noen har bedt om det.
+        string[] forventet =
+        [
+            "Status", "PopularName", "ScientificName", "ScientificNameId", "Author",
+            "ExternalTaxonId", "Family", "Order", "Phylum", "ScientificNameRank",
+            "TaxonGroup", "DateTimeCollected", "DatetimeIdentified", "DateLastModified",
+            "Detail.EventTime", "Category", "BasisOfRecord", "Detail.IndividualCount",
+            "Detail.Notes", "Detail.Habitat", "Detail.Sex", "Detail.CollectingMethod",
+            "Behavior", "Detail.Collector", "Detail.IdentifiedBy", "Validated",
+            "Detail.Locality", "Longitude", "Latitude", "East", "North",
+            "Geometry", "GeometryNote", "CoordinatePrecisionInMeters",
+            "Detail.MaximumElevationInMeters", "Detail.MinimumElevationInMeters",
+            "Detail.VerbatimDepth", "Detail.GeoreferenceRemarks",
+            "Municipality", "County", "RestrictedArea",
+            "PublisherName", "PublisherId", "DatasetName", "DatasetId",
+            "CollectionCode", "CatalogNumber", "Detail.OtherCatalogNumbers",
+            "OccurrenceId", "InstitutionCode", "NodeId", "Detail.FieldNumber",
+            "Detail.RecordNumber", "Introduced", "QualityIssue",
+            "UncertainIdentification", "HasErrors", "HasMediaFiles", "Annotation",
+            "Sensitive", "Detail.MeasurementMethod", "Detail.Preparations",
+            "Detail.RelatedResourceId", "Detail.RelationshipOfResource",
+            "Detail.DynamicProperties", "DetailsUrl", "GbifUrl", "SourceUrl"
+        ];
+
+        new ExportColumnRegistry().GetDefaultColumnNames().Should().Equal(forventet);
+    }
+
+    [Fact]
+    public void AlleKolonnenavn_ErUnike()
+    {
+        var names = new ExportColumnRegistry().GetAllColumns().Select(c => c.Name).ToList();
+
+        names.Should().OnlyHaveUniqueItems();
+    }
+
+    [Fact]
+    public void AlleKolonner_HarVisningsnavn()
+    {
+        new ExportColumnRegistry().GetAllColumns()
+            .Should().OnlyContain(c => !string.IsNullOrWhiteSpace(c.DisplayName));
+    }
+
+    [Fact]
+    public void GetRequirements_HenterIngentingNarIngenKolonneSpor()
+    {
+        var krav = ExportColumnRegistry.GetRequirements(["Id", "OccurrenceId", "NodeId"]);
+
+        krav.Should().BeEquivalentTo(new ExportDataRequirements(
+            Detail: false, Taxon: false, TaxonGroup: false, Category: false,
+            BasisOfRecord: false, Behavior: false, Organization: false,
+            PopularName: false, Ancestors: false, LocationAreas: false, Geometry: false));
+    }
+
+    [Fact]
+    public void GetRequirements_StandardsettetKreverAlt()
+    {
+        var krav = ExportColumnRegistry.GetRequirements(
+            new ExportColumnRegistry().GetDefaultColumnNames());
+
+        krav.Should().BeEquivalentTo(new ExportDataRequirements(
+            Detail: true, Taxon: true, TaxonGroup: true, Category: true,
+            BasisOfRecord: true, Behavior: true, Organization: true,
+            PopularName: true, Ancestors: true, LocationAreas: true, Geometry: true));
+    }
+
+    [Theory]
+    [InlineData("Geometry")]
+    [InlineData("GeometryNote")]
+    public void GetRequirements_GeometriKrevesAvBeggeGeometrikolonner(string kolonne)
+    {
+        ExportColumnRegistry.GetRequirements([kolonne]).Geometry.Should().BeTrue();
+    }
+
+    [Theory]
+    [InlineData("Detail.Notes")]
+    [InlineData("SourceUrl")]
+    [InlineData("ProjectName")]
+    [InlineData("ProjectId")]
+    public void GetRequirements_DetailKrevesOgsaAvKolonnerSomIkkeHeterDetail(string kolonne)
+    {
+        // SourceUrl, ProjectName og ProjectId leser fra ObservationDetail. Glemmes
+        // de, blir cellene tomme uten at noe feiler.
+        ExportColumnRegistry.GetRequirements([kolonne]).Detail.Should().BeTrue();
+    }
+
+    [Theory]
+    [InlineData(1, "Funn")]
+    [InlineData(2, "Ikke funnet")]
+    [InlineData(3, "Ikke gjenfunnet")]
+    [InlineData(9, "")]
+    public void Status_OversettesTilNorsk(byte statusId, string forventet)
+    {
+        var observation = Observasjon(o => o.RegistrationStatusId = statusId);
+
+        Verdi(observation, "Status").Should().Be(forventet);
+    }
+
+    [Theory]
+    [InlineData(false, false, "")]
+    [InlineData(false, true, "Endret")]
+    [InlineData(true, false, "Skjult")]
+    [InlineData(true, true, "Skjult og endret")]
+    public void Annotering_SkillerMellomSkjultOgEndret(bool blocked, bool endret, string forventet)
+    {
+        var observation = Observasjon(o =>
+        {
+            o.Blocked = blocked;
+            o.ChangedByAnnotation = endret;
+        });
+
+        Verdi(observation, "Annotation").Should().Be(forventet);
+    }
+
+    [Fact]
+    public void Annotering_BrukerIkkeHasAnnotations()
+    {
+        // HasAnnotations er sann også for annoteringer som ikke endret noe. En rad
+        // med bare den skal ikke stå som «Endret».
+        var observation = Observasjon(o => o.HasAnnotations = true);
+
+        Verdi(observation, "Annotation").Should().Be("");
+        Verdi(observation, "HasAnnotations").Should().Be("Ja");
+    }
+
+    [Theory]
+    [InlineData("Validated")]
+    [InlineData("Introduced")]
+    [InlineData("QualityIssue")]
+    [InlineData("UncertainIdentification")]
+    [InlineData("HasErrors")]
+    [InlineData("HasMediaFiles")]
+    [InlineData("Sensitive")]
+    public void Flagg_SkrivesSomJaEllerNei(string kolonne)
+    {
+        Verdi(Observasjon(), kolonne).Should().Be("Nei");
+    }
+
+    [Fact]
+    public void Takson_HentesFraOppslaget()
+    {
+        var observation = Observasjon(o => o.TaxonId = 7);
+        var context = Kontekst(lookups => lookups with
+        {
+            Taxa = new Dictionary<int, ExportTaxon>
+            {
+                [7] = new(ExternalTaxonId: 4321, ValidScientificNameId: 99,
+                    ValidScientificName: "Parus major", Authorship: "Linnaeus, 1758",
+                    TaxonRankId: 22)
+            }
+        });
+
+        ExportColumnRegistry.GetValue(observation, "ScientificName", context)
+            .Should().Be("Parus major");
+        ExportColumnRegistry.GetValue(observation, "Author", context)
+            .Should().Be("Linnaeus, 1758");
+        ExportColumnRegistry.GetValue(observation, "ScientificNameId", context)
+            .Should().Be(99);
+        ExportColumnRegistry.GetValue(observation, "ScientificNameRank", context)
+            .Should().Be("Art");
+
+        // TaxonID er NorTaxa sin ID, ikke vår interne.
+        ExportColumnRegistry.GetValue(observation, "ExternalTaxonId", context)
+            .Should().Be(4321);
+        ExportColumnRegistry.GetValue(observation, "TaxonId", context)
+            .Should().Be(7);
+    }
+
+    [Fact]
+    public void UkjentTakson_GirTommeCellerIStedetForFeil()
+    {
+        var observation = Observasjon(o => o.TaxonId = 404);
+
+        Verdi(observation, "ScientificName").Should().BeNull();
+        Verdi(observation, "ScientificNameRank").Should().BeNull();
+    }
+
+    [Fact]
+    public void Organisasjon_SkillerDataleverandorFraDatasett()
+    {
+        var observation = Observasjon(o =>
+        {
+            o.InstitutionOrgId = 1;
+            o.DatasetOrgId = 2;
+        });
+
+        var context = Kontekst(lookups => lookups with
+        {
+            Organizations = new Dictionary<int, ExportOrganization>
+            {
+                [1] = new("Birdlife Norge", "NOF", "Institutions/NOF"),
+                [2] = new("so2-birds hos Norsk Ornitologisk Forening", "so2-birds",
+                    "Collections/NOF/so2-birds")
+            }
+        });
+
+        ExportColumnRegistry.GetValue(observation, "PublisherName", context)
+            .Should().Be("Birdlife Norge");
+        ExportColumnRegistry.GetValue(observation, "PublisherId", context)
+            .Should().Be("Institutions/NOF");
+        ExportColumnRegistry.GetValue(observation, "InstitutionCode", context)
+            .Should().Be("NOF");
+
+        ExportColumnRegistry.GetValue(observation, "DatasetName", context)
+            .Should().Be("so2-birds hos Norsk Ornitologisk Forening");
+        ExportColumnRegistry.GetValue(observation, "DatasetId", context)
+            .Should().Be("Collections/NOF/so2-birds");
+        ExportColumnRegistry.GetValue(observation, "CollectionCode", context)
+            .Should().Be("so2-birds");
+    }
+
+    [Fact]
+    public void Omrader_ErKommaseparerte()
+    {
+        var observation = Observasjon(o => o.LocationId = 50);
+        var context = Kontekst();
+        context.Batch = new ExportBatch
+        {
+            Locations = new Dictionary<int, ExportLocationData>
+            {
+                [50] = new("Bodø, Beiarn", "Nordland", "Saltfjellet, Junkerdal", null)
+            }
+        };
+
+        ExportColumnRegistry.GetValue(observation, "Municipality", context)
+            .Should().Be("Bodø, Beiarn");
+        ExportColumnRegistry.GetValue(observation, "County", context).Should().Be("Nordland");
+        ExportColumnRegistry.GetValue(observation, "RestrictedArea", context)
+            .Should().Be("Saltfjellet, Junkerdal");
+    }
+
+    [Fact]
+    public void ObservasjonUtenLokalitet_GirTommeOmradeOgGeometriceller()
+    {
+        var observation = Observasjon(o => o.LocationId = null);
+
+        Verdi(observation, "Municipality").Should().BeNull();
+        Verdi(observation, "County").Should().BeNull();
+        Verdi(observation, "RestrictedArea").Should().BeNull();
+        Verdi(observation, ExportColumnRegistry.GeometryColumn).Should().BeNull();
+    }
+
+    [Fact]
+    public void Geometri_SkrivesSomWkt()
+    {
+        var observation = Observasjon(o => o.LocationId = 50);
+        var context = Kontekst();
+        context.Batch = new ExportBatch
+        {
+            Locations = new Dictionary<int, ExportLocationData>
+            {
+                [50] = new(null, null, null, GeometryFactory.CreatePoint(new Coordinate(500000, 7000000)))
+            }
+        };
+
+        ExportColumnRegistry.GetValue(observation, ExportColumnRegistry.GeometryColumn, context)
+            .Should().Be("POINT (500000 7000000)");
+    }
+
+    [Fact]
+    public void GeometriMerknad_FyllesIkkeAvRegisteret()
+    {
+        // Merknaden gjelder bare Excel-utgaven av raden og settes av eksporten.
+        Verdi(Observasjon(), ExportColumnRegistry.GeometryNoteColumn).Should().BeNull();
+    }
+
+    [Fact]
+    public void Lenker_BrukerObservationIdOgGbifId()
+    {
+        var observation = Observasjon(o => o.GbifId = 260289152, id: 12345);
+
+        var context = Kontekst(lookups => lookups with
+        {
+            WebAppBaseUrl = "https://artskart3.artsdatabanken.no"
+        });
+
+        ExportColumnRegistry.GetValue(observation, "DetailsUrl", context)
+            .Should().Be("https://artskart3.artsdatabanken.no/?observationId=12345");
+        ExportColumnRegistry.GetValue(observation, "GbifUrl", context)
+            .Should().Be("https://www.gbif.org/occurrence/260289152");
+    }
+
+    [Fact]
+    public void GbifLenke_ErTomNarNokkelenMangler()
+    {
+        // 56,3 av 61 millioner rader har ingen gbifId.
+        Verdi(Observasjon(o => o.GbifId = null), "GbifUrl").Should().BeNull();
+    }
+
+    [Fact]
+    public void DetailsUrl_TalerSkrastrekPaBasisUrl()
+    {
+        ExportColumnRegistry.DetailsUrl("https://artskart3.artsdatabanken.no/", 7)
+            .Should().Be("https://artskart3.artsdatabanken.no/?observationId=7");
+    }
+
+    [Fact]
+    public void Forfedre_SlasOppEnGangPerTakson()
+    {
+        var hierarchy = new TellendeHierarki();
+        var ancestors = new TaxonAncestorNames(hierarchy);
+
+        ancestors.Get(1).Should().Be(new TaxonAncestorNames.Names("Chordata", "Passeriformes", "Paridae"));
+        ancestors.Get(1);
+        ancestors.Get(1);
+
+        // Tre rangnivåer for det første oppslaget, ingenting etterpå.
+        hierarchy.Kall.Should().Be(3);
+    }
+
+    [Fact]
+    public void Forfedre_RekkeErPhylum()
+    {
+        // «Rekke» er phylum (rang 3), ikke klasse. Lett å bomme på.
+        TaxonAncestorNames.PhylumRankId.Should().Be(3);
+        TaxonAncestorNames.OrderRankId.Should().Be(11);
+        TaxonAncestorNames.FamilyRankId.Should().Be(15);
+    }
+
+    private static object? Verdi(Observation observation, string kolonne) =>
+        ExportColumnRegistry.GetValue(observation, kolonne, Kontekst());
+
+    private static ExportRowContext Kontekst(Func<ExportLookups, ExportLookups>? endre = null)
+    {
+        var lookups = new ExportLookups { WebAppBaseUrl = "https://artskart3.artsdatabanken.no" };
+        return new ExportRowContext { Lookups = endre?.Invoke(lookups) ?? lookups };
+    }
+
+    private static Observation Observasjon(Action<Observation>? endre = null, int id = 1)
+    {
+        var observation = new Observation
+        {
+            Id = id,
+            TaxonId = 1,
+            TaxonGroupId = 1,
+            BasisOfRecordId = 1,
+            RegistrationStatusId = 1,
+            LocationId = 1,
+            DateLastModified = new DateTime(2026, 1, 1, 0, 0, 0, DateTimeKind.Utc),
+            DateTimeRecordImported = new DateTime(2026, 1, 1, 0, 0, 0, DateTimeKind.Utc),
+            DateTimeRecordProcessed = new DateTime(2026, 1, 1, 0, 0, 0, DateTimeKind.Utc)
+        };
+
+        endre?.Invoke(observation);
+        return observation;
+    }
+
+    /// <summary>Teller oppslag, slik at bufferen i TaxonAncestorNames kan måles.</summary>
+    private sealed class TellendeHierarki : ITaxonHierarchyService
+    {
+        public int Kall { get; private set; }
+
+        public string? GetScientificNameAtRank(int taxonId, int rankId)
+        {
+            Kall++;
+            return rankId switch
+            {
+                3 => "Chordata",
+                11 => "Passeriformes",
+                15 => "Paridae",
+                _ => null
+            };
+        }
+
+        public int? GetTaxonRankId(int taxonId) => 22;
+        public List<TaxonTreeNodeDto> GetChildren(int? parentTaxonId) => [];
+        public List<TaxonAncestryDto> GetAncestries(IEnumerable<int> taxonIds) => [];
+        public List<int> GetDescendantSpeciesIds(int taxonId) => [];
+        public List<int> GetDescendantIdsAtRank(int taxonId, int targetRankId) => [];
+    }
+}

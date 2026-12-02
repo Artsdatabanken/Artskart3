@@ -13,7 +13,7 @@ using NetTopologySuite.Geometries;
 namespace Artskart3.Infrastructure.Migrations
 {
     [DbContext(typeof(ArtskartDbContext))]
-    [Migration("20261104091607_RebuildCountCaches")]
+    [Migration("20261111131911_RebuildCountCaches")]
     partial class RebuildCountCaches
     {
         /// <inheritdoc />
@@ -1404,6 +1404,11 @@ namespace Artskart3.Infrastructure.Migrations
                     b.Property<byte?>("BehaviorId")
                         .HasColumnType("tinyint");
 
+                    b.Property<bool>("Blocked")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bit")
+                        .HasDefaultValue(false);
+
                     b.Property<string>("CatalogNumber")
                         .HasMaxLength(200)
                         .HasColumnType("nvarchar(200)");
@@ -1445,6 +1450,9 @@ namespace Artskart3.Infrastructure.Migrations
 
                     b.Property<int>("East")
                         .HasColumnType("int");
+
+                    b.Property<long?>("GbifId")
+                        .HasColumnType("bigint");
 
                     b.Property<bool>("HasAnnotations")
                         .HasColumnType("bit");
@@ -1508,6 +1516,11 @@ namespace Artskart3.Infrastructure.Migrations
                         .HasMaxLength(255)
                         .HasColumnType("nvarchar(255)");
 
+                    b.Property<bool>("QualityIssue")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bit")
+                        .HasDefaultValue(false);
+
                     b.Property<byte>("RegistrationStatusId")
                         .ValueGeneratedOnAdd()
                         .HasColumnType("tinyint")
@@ -1532,6 +1545,11 @@ namespace Artskart3.Infrastructure.Migrations
                     b.Property<DateTime>("UpdatedAt")
                         .HasColumnType("datetime2");
 
+                    b.Property<bool>("Validated")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bit")
+                        .HasDefaultValue(false);
+
                     b.Property<int?>("YearCollected")
                         .ValueGeneratedOnAddOrUpdate()
                         .HasColumnType("int")
@@ -1553,6 +1571,13 @@ namespace Artskart3.Infrastructure.Migrations
                         .HasFilter("[ChangedByAnnotation] = 1");
 
                     SqlServerIndexBuilderExtensions.IncludeProperties(b.HasIndex("ChangedByAnnotation", "DateTimeCollected", "Id"), new[] { "HasMediaFiles", "BehaviorId", "CoordinatePrecisionInMeters" });
+
+                    b.HasIndex("HasMediaFiles", "DateTimeCollected", "Id")
+                        .IsDescending(false, true, true)
+                        .HasDatabaseName("IX_Observation_HasMediaFiles")
+                        .HasFilter("[HasMediaFiles] = 1");
+
+                    SqlServerIndexBuilderExtensions.IncludeProperties(b.HasIndex("HasMediaFiles", "DateTimeCollected", "Id"), new[] { "BasisOfRecordId", "BehaviorId", "CategoryId", "CoordinatePrecisionInMeters", "DatasetOrgId", "InstitutionOrgId", "MonthCollected", "RegistrationStatusId", "TaxonGroupId", "TaxonId" });
 
                     b.HasIndex("Introduced", "DateTimeCollected", "Id")
                         .IsDescending(false, true, true)

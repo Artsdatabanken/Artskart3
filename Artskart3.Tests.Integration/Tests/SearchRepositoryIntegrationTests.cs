@@ -1374,6 +1374,8 @@ public class SearchRepositoryIntegrationTests : IAsyncLifetime
         public List<int> GetDescendantSpeciesIds(int taxonId) => [];
 
         public List<int> GetDescendantIdsAtRank(int taxonId, int targetRankId) => [];
+
+        public string? GetScientificNameAtRank(int taxonId, int rankId) => null;
     }
 
     private async Task SeedTestDataAsync()

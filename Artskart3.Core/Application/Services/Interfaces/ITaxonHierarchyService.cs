@@ -38,4 +38,19 @@ public interface ITaxonHierarchyService
     /// Brukes for å konvertere f.eks. klasse til underliggende ordener.
     /// </summary>
     List<int> GetDescendantIdsAtRank(int taxonId, int targetRankId);
+
+    /// <summary>
+    /// Vitenskapelig navn på taksonet selv eller på nærmeste forfader på et gitt
+    /// rangnivå. Null når hierarkiet ikke har noe på nivået.
+    ///
+    /// Taksonet selv teller med: er funnet bestemt til familie, er familien
+    /// taksonets eget navn, ikke en forfaders.
+    ///
+    /// Eksporten bruker dette for Familie (15), Orden (11) og Rekke (3) i stedet
+    /// for tabellen ObservationTaxonHierarchy, som bare ble fylt én gang i
+    /// migrasjon 20260702113806 og ikke har noen oppdateringssti — se merknaden i
+    /// ImportJob. Oppslaget her leser samme Taxon-data som resten av tjenesten og
+    /// er dermed like ferskt som den periodiske innlastingen.
+    /// </summary>
+    string? GetScientificNameAtRank(int taxonId, int rankId);
 }

@@ -27,6 +27,13 @@ namespace Artskart3.Infrastructure.Migrations;
 /// indekser. Da skal denne migrasjonen flyttes bakerst på nytt (nytt tidsstempel),
 /// ikke testen endres.
 ///
+/// FLYTTET ANDRE GANG 11.11.2026, fra 20261104091607. AddObservationExportColumns
+/// la til fire kolonner på Observation for rapporteksporten, og vakten slo til.
+/// Byggeskriptene bruker ikke noen av de fire — flyttingen er altså å følge regelen
+/// over, ikke å rette en feil som ellers ville oppstått. Prisen er at bufferne
+/// bygges på nytt i hvert miljø der migrasjonen alt hadde kjørt, omtrent 24 minutter
+/// per miljø, og at svarene er tregere men riktige mens det står på.
+///
 /// 20261021125247_AddFilterMaskToCountCaches tømmer bufferne og bytter
 /// primærnøklene. Denne fyller dem igjen, etter at 20261022115207 har lagt til de
 /// siste kolonnene. Uten dette steget står et nyoppsatt eller nettopp migrert miljø
