@@ -17,8 +17,9 @@ namespace Artskart3.Workers.Maintenance;
 /// TELLEBUFFERNE MÅ BYGGES PÅ NYTT HERFRA — DE GJØR DET IKKE SELV
 /// En buffer oppslaget avviser er ufarlig men permanent: hvert kall faller tilbake
 /// til aggregering, svarer riktig, og er tregt helt til noen kjører
-/// Scripts/BuildAreaCountCache.sql og deretter BuildLocationCountCache.sql for
-/// hånd — målt 24 minutter (827 s + 632 s) på prodlik datamengde. Ingenting rydder
+/// Scripts/BuildAreaCountCache.sql og deretter BuildLocationCountCache.sql og
+/// BuildFacetCountCache.sql for hånd. De to første er målt til 24 minutter
+/// (827 s + 632 s) på prodlik datamengde, den siste til 450 s. Ingenting rydder
 /// opp av seg selv: førstegangsbygget ligger i migrasjonen RebuildCountCaches, og en
 /// anvendt migrasjon kjøres aldri igjen.
 ///

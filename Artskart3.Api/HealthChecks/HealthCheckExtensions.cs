@@ -55,8 +55,8 @@ public static class HealthCheckExtensions
                 async () => await CheckColumnstoreHealthAsync(dbConnectionString, logger),
                 tags: new[] { "dependencies", "database", "performance" });
 
-            // Tellebufferne må være Ready, ellers aggregerer hvert område- og
-            // lokasjonskall live.
+            // Tellebufferne må være Ready, ellers aggregerer hvert område-, lokasjons-
+            // og fasettkall live.
             //
             // Det er den NORMALE tilstanden etter en deploy: 20261021125247 tømmer
             // begge bufferne og setter Status = 'Building', og det er
@@ -230,7 +230,7 @@ public static class HealthCheckExtensions
     }
 
     /// <summary>
-    /// Tilstanden til de to tellebufferne, lest fra tilstandsradene deres.
+    /// Tilstanden til område-, lokasjons- og fasett-bufferen, lest fra tilstandsradene deres.
     ///
     /// Tre ting kan gjøre en buffer ubrukelig for oppslaget, og sjekken rapporterer
     /// hvilken — ellers må den som feilsøker gjette:
@@ -268,7 +268,10 @@ public static class HealthCheckExtensions
                 FROM dbo.AreaCountCacheState
                 UNION ALL
                 SELECT 'lokasjon', Status, SchemaVersion, SourceRows
-                FROM dbo.LocationCountCacheState WHERE Id = 1;
+                FROM dbo.LocationCountCacheState WHERE Id = 1
+                UNION ALL
+                SELECT 'fasett', Status, SchemaVersion, SourceRows
+                FROM dbo.FacetCountCacheState WHERE Id = 1;
 
                 {CountCacheSourceRows.Sql};
                 """;
@@ -285,11 +288,14 @@ public static class HealthCheckExtensions
                 var buffer = reader.GetString(0);
                 var status = reader.GetString(1);
                 var skjemaversjon = reader.GetInt32(2);
+                var forventet = buffer == "fasett"
+                    ? FacetCountCacheDimensions.SchemaVersion
+                    : AreaCountCacheDimensions.SchemaVersion;
 
                 if (!string.Equals(status, "Ready", StringComparison.Ordinal))
                     avvik.Add($"{buffer}: Status={status}");
-                else if (skjemaversjon != AreaCountCacheDimensions.SchemaVersion)
-                    avvik.Add($"{buffer}: bygget med skjemaversjon {skjemaversjon}, koden forventer {AreaCountCacheDimensions.SchemaVersion}");
+                else if (skjemaversjon != forventet)
+                    avvik.Add($"{buffer}: bygget med skjemaversjon {skjemaversjon}, koden forventer {forventet}");
                 else if (await reader.IsDBNullAsync(3, cts.Token))
                     avvik.Add($"{buffer}: SourceRows mangler, kan ikke verifiseres mot dataene");
                 else
@@ -307,24 +313,24 @@ public static class HealthCheckExtensions
                     avvik.Add($"{buffer}: bygget fra {bygget:N0} rader, tabellen har {n:N0}");
             }
 
-            if (antallBuffere < 2)
-                avvik.Add($"fant bare {antallBuffere} av 2 tilstandsrader");
+            if (antallBuffere < 3)
+                avvik.Add($"fant bare {antallBuffere} av 3 tilstandsrader");
 
             if (avvik.Count == 0)
             {
                 logger.LogDebug("Count cache health check passed");
-                return HealthCheckResult.Healthy("Begge tellebufferne er klare og ferske");
+                return HealthCheckResult.Healthy("Tellebufferne er klare og ferske");
             }
 
             // LogWarning og ikke LogError: dette er en tilstand som oppstår ved hver
             // deploy og rettes av at noen bygger bufferne. Den er ikke et havari.
             logger.LogWarning(
-                "Tellebufferne er ikke i bruk: {Avvik}. Spørringene svarer riktig, men aggregerer live (målt 2119 ms mot 84 ms ufiltrert). Kjør Scripts/BuildAreaCountCache.sql og deretter BuildLocationCountCache.sql.",
+                "Tellebufferne er ikke i bruk: {Avvik}. Spørringene svarer riktig, men aggregerer live (målt 2119 ms mot 84 ms ufiltrert). Kjør Scripts/BuildAreaCountCache.sql, deretter BuildLocationCountCache.sql og BuildFacetCountCache.sql.",
                 string.Join("; ", avvik));
 
             return HealthCheckResult.Degraded(
                 $"Tellebufferne er ikke i bruk: {string.Join("; ", avvik)}. " +
-                "Kjør BuildAreaCountCache.sql og deretter BuildLocationCountCache.sql.");
+                "Kjør BuildAreaCountCache.sql, deretter BuildLocationCountCache.sql og BuildFacetCountCache.sql.");
         }
         catch (OperationCanceledException)
         {

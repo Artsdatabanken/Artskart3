@@ -212,6 +212,15 @@ try
                     QueueProcessingOrder = System.Threading.RateLimiting.QueueProcessingOrder.OldestFirst,
                 }));
 
+        // Tallene i filterpanelet kan vente lenge på FacetQueryLimiter. Egen kø, så de ikke
+        // tar plassene til kart- og listesøkene. Antallene er ikke målt.
+        options.AddConcurrencyLimiter(SearchConstants.FacetCountRateLimitPolicy, limiter =>
+        {
+            limiter.PermitLimit = 16;
+            limiter.QueueLimit = 32;
+            limiter.QueueProcessingOrder = System.Threading.RateLimiting.QueueProcessingOrder.OldestFirst;
+        });
+
         // Token kan roteres, og klient-IP er ikke betrodd her. Grensen deles
         // derfor mellom anonyme kall på hver API-instans.
         options.AddPolicy(ExportConstants.AnonymousExportStartRateLimitPolicy, context =>
@@ -344,6 +353,8 @@ try
     builder.Services.Configure<PaginationOptions>(builder.Configuration.GetSection(PaginationOptions.SectionName));
     builder.Services.Configure<AreaCountCacheOptions>(builder.Configuration.GetSection(AreaCountCacheOptions.SectionName));
     builder.Services.Configure<LocationCountCacheOptions>(builder.Configuration.GetSection(LocationCountCacheOptions.SectionName));
+    builder.Services.Configure<FacetCountCacheOptions>(builder.Configuration.GetSection(FacetCountCacheOptions.SectionName));
+    builder.Services.Configure<FacetCountOptions>(builder.Configuration.GetSection(FacetCountOptions.SectionName));
 
     // Responskomprimering. Svarene er store og svært komprimerbare: AreaMarkers på
     // zoomnivå 2 er 20,7 MB rå og 7,26 MB gzippet — 65 % mindre. Zoomnivå 1 går fra

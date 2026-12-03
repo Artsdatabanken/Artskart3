@@ -221,6 +221,10 @@
     "activeSelections": "Has active filters",
     "removeFilterAriaLabel": "Remove filter {{filter}}",
     "searchAndFilter": "Search and filter",
+    "facetCounts": {
+      "updating": "Updating the counts in the filter.",
+      "updateFailed": "Could not update the counts in the filter. Change the filter or open a group to try again."
+    },
     "categoryType": {
       "Fremmedart": "Alien Species List",
       "Rødliste": "Red List"

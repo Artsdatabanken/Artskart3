@@ -44,12 +44,23 @@ import { HighlightTextComponent } from '../highlight-text/highlight-text.compone
 import { CadastralUnitSearchComponent } from '../cadastral-unit-search/cadastral-unit-search.component';
 import { CustomAreaControlComponent } from '../custom-area-control/custom-area-control.component';
 import { MapViewService } from '../../services/map-view/map-view.service';
+import { FacetBoolKey, FacetCountService, FacetDimensionKey } from '../../services/facet-count/facet-count.service';
 import { ViewPreferencesService } from '../../services/view-preferences/view-preferences.service';
 import { LoggingService } from '../../logging.service';
 import { MapControlTooltipDirective } from '../map.component/map-control-tooltip/map-control-tooltip.directive';
 
 // adb-radio-group can't select an empty value, so "Alle" (id null) needs a value of its own.
 const ALL_REGISTRATION_STATUSES = 'all';
+
+/**
+ * Bool-filtrene som faktisk vises under «andre egenskaper», og som derfor åpnes og
+ * lukkes samlet.
+ *
+ * `uncertainIdentification` og `introduced` finnes i filtertilstanden og i backend, men
+ * har ingen kontroll i panelet ennå. De er utelatt her framfor å hentes for ingenting —
+ * hvert navn koster to oppslag serverside.
+ */
+const BOOL_FACET_KEYS: readonly FacetBoolKey[] = ['withImages', 'sensitive', 'changedByAnnotation'];
 
 function toRegistrationStatusValue(id: number | null): string {
   return id === null ? ALL_REGISTRATION_STATUSES : String(id);
@@ -139,6 +150,7 @@ export class SidebarComponent {
   private readonly searchFilter = inject(SearchFilterService);
   private readonly savedFilterService = inject(SavedFilterService);
   private readonly mapView = inject(MapViewService);
+  protected readonly facetCounts = inject(FacetCountService);
   protected readonly authService = inject(AuthService);
   private readonly logger = inject(LoggingService);
   private readonly host = inject<ElementRef<HTMLElement>>(ElementRef);
@@ -369,7 +381,72 @@ export class SidebarComponent {
 
   onFilterSectionToggle(section: FilterSection, event: Event): void {
     // Toggles from nested accordions bubble up here too.
-    this.preferences.setFilterSectionOpen(section, (event.currentTarget as AccordionItemElement).open);
+    const open = (event.currentTarget as AccordionItemElement).open;
+    this.preferences.setFilterSectionOpen(section, open);
+    // Fylkene inni «Områder» skal ikke slå områdetallene av og på.
+    if (event.target === event.currentTarget) this.setFacetSectionOpen(section, open);
+  }
+
+  // -----------------------------------------------------------------------
+  // Fasett-tall
+  // -----------------------------------------------------------------------
+
+  constructor() {
+    // Seksjoner som er husket åpne fra forrige besøk, åpnes uten toggle-hendelse.
+    for (const section of this.preferences.openFilterSections()) this.setFacetSectionOpen(section, true);
+  }
+
+  /**
+   * Bare åpne grupper hentes. Artskart 2 oppdaterte alle gruppene ved hver
+   * filterendring og skrudde det av igjen — `refreshOthers` står kommentert ut i
+   * treeview.js — antakelig fordi N aggregeringer per klikk ble for dyrt.
+   */
+  private setFacetSectionOpen(section: string, open: boolean): void {
+    switch (section) {
+      case 'taxonGroups':
+        this.facetCounts.setDimensionOpen('taxonGroup', open);
+        break;
+      case 'categories':
+        this.facetCounts.setDimensionOpen('category', open);
+        break;
+      case 'areas':
+        this.facetCounts.setAreasOpen(open);
+        break;
+      case 'behaviors':
+        this.facetCounts.setDimensionOpen('behavior', open);
+        break;
+      case 'basisOfRecords':
+        // Seksjonen inneholder også radioknappene for registreringsstatus.
+        this.facetCounts.setDimensionOpen('basisOfRecord', open);
+        this.facetCounts.setDimensionOpen('registrationStatus', open);
+        break;
+      case 'institutions':
+        this.facetCounts.setDimensionOpen('institution', open);
+        break;
+      case 'otherProperties':
+        for (const key of BOOL_FACET_KEYS) this.facetCounts.setBoolGroupOpen(key, open);
+        break;
+    }
+  }
+
+  /** Antallet for ett område, eller null før listene er hentet. */
+  areaFacetCount(fid: string | null | undefined): number | null {
+    return this.facetCounts.areaCountFor(fid);
+  }
+
+  /**
+   * Antallet ved ett alternativ, eller null når gruppen ikke er hentet ennå.
+   *
+   * En bøtte som mangler i svaret har NULL treff — serveren utelater bøtter uten
+   * treff — så et manglende tall i en HENTET gruppe er 0, ikke ukjent.
+   */
+  facetCount(key: FacetDimensionKey, bucketId: number | null | undefined): number | null {
+    if (bucketId == null || !this.facetCounts.hasCountsFor(key)) return null;
+    return this.facetCounts.countsFor(key).get(bucketId) ?? 0;
+  }
+
+  boolFacetCount(key: FacetBoolKey, value: boolean): number | null {
+    return this.facetCounts.boolCountFor(key, value);
   }
 
   /** Opens the section where a chip's filter is set, with the selections in it unfolded. */
@@ -379,6 +456,7 @@ export class SidebarComponent {
     item.open = true;
     // Opening an item from code fires no toggle event.
     this.preferences.setFilterSectionOpen(section, true);
+    this.setFacetSectionOpen(section, true);
     item.querySelectorAll<AccordionItemElement>('adb-accordion-item[data-partly-selected]').forEach((county) => (county.open = true));
 
     // Until the section has rendered open, there may not be room below it to scroll it to the top.

@@ -11,6 +11,7 @@ import { AuthService } from '../../services/auth/auth.service';
 import { SavedFilterService } from '../../services/saved-filter/saved-filter.service';
 import { SavedFilterDto } from '../../types/api.types';
 import { AutocompleteComponent } from '../autocomplete/autocomplete.component';
+import { FacetCountService, FacetCountsResponse } from '../../services/facet-count/facet-count.service';
 import { ViewPreferencesService } from '../../services/view-preferences/view-preferences.service';
 
 function sectionTitle(item: Element): string | undefined {
@@ -900,6 +901,136 @@ describe('SidebarComponent', () => {
       fixture.nativeElement.querySelector('app-filter-chips .filter-chip-open').click();
 
       expect(section('institutions').open).toBe(true);
+    });
+  });
+
+  describe('fasett-tall', () => {
+    type AccordionItem = HTMLElement & { open: boolean };
+    const originalScrollIntoView = Element.prototype.scrollIntoView;
+
+    beforeEach(() => {
+      Element.prototype.scrollIntoView = vi.fn();
+    });
+
+    afterEach(() => {
+      Element.prototype.scrollIntoView = originalScrollIntoView;
+    });
+
+    const section = (name: string): AccordionItem =>
+      fixture.nativeElement.querySelector(`adb-accordion-item[data-filter-section="${name}"]`);
+
+    function toggle(item: AccordionItem, open: boolean) {
+      item.open = open;
+      item.dispatchEvent(new Event('toggle', { bubbles: true }));
+    }
+
+    const settle = async () => {
+      await new Promise((resolve) => setTimeout(resolve, 300));
+      fixture.detectChanges();
+    };
+
+    const response = (count: number): FacetCountsResponse => ({
+      dimensions: [{ key: 'taxonGroup', source: 'cache', buckets: [{ id: 1, count }] }],
+      boolFilters: [],
+      areas: [],
+    });
+
+    const expectFacetRequest = () => httpTesting.expectOne((r) => r.url === '/api/Search/FacetCounts');
+
+    it('lar områdetallene være på når et fylke foldes ut og sammen', async () => {
+      await flushAll();
+      const setAreasOpen = vi.spyOn(TestBed.inject(FacetCountService), 'setAreasOpen');
+      const county = section('areas').querySelector<AccordionItem>('adb-accordion adb-accordion-item')!;
+
+      toggle(section('areas'), true);
+      toggle(county, true);
+      toggle(county, false);
+      expect(setAreasOpen.mock.calls).toEqual([[true]]);
+
+      toggle(section('areas'), false);
+      expect(setAreasOpen.mock.calls).toEqual([[true], [false]]);
+    });
+
+    it('henter tall for seksjoner som er husket åpne fra forrige besøk', () => {
+      TestBed.inject(ViewPreferencesService).setFilterSectionOpen('categories', true);
+      const setDimensionOpen = vi.spyOn(TestBed.inject(FacetCountService), 'setDimensionOpen');
+
+      TestBed.createComponent(SidebarComponent);
+
+      expect(setDimensionOpen.mock.calls).toEqual([['category', true]]);
+    });
+
+    it('henter tall for en seksjon som åpnes fra et filtermerke, til den lukkes', async () => {
+      await flushAll();
+      const setDimensionOpen = vi.spyOn(TestBed.inject(FacetCountService), 'setDimensionOpen');
+
+      await component.onOpenFilter('basisOfRecords');
+      expect(setDimensionOpen.mock.calls).toEqual([
+        ['basisOfRecord', true],
+        ['registrationStatus', true],
+      ]);
+
+      setDimensionOpen.mockClear();
+      toggle(section('basisOfRecords'), false);
+      expect(setDimensionOpen.mock.calls).toEqual([
+        ['basisOfRecord', false],
+        ['registrationStatus', false],
+      ]);
+    });
+
+    it('henter områdetall og ja/nei-tall når seksjonene åpnes fra et filtermerke', async () => {
+      await flushAll();
+      const service = TestBed.inject(FacetCountService);
+      const setAreasOpen = vi.spyOn(service, 'setAreasOpen');
+      const setBoolGroupOpen = vi.spyOn(service, 'setBoolGroupOpen');
+
+      await component.onOpenFilter('areas');
+      await component.onOpenFilter('otherProperties');
+
+      expect(setAreasOpen.mock.calls).toEqual([[true]]);
+      expect(setBoolGroupOpen.mock.calls).toEqual([
+        ['withImages', true],
+        ['sensitive', true],
+        ['changedByAnnotation', true],
+      ]);
+    });
+
+    it('oppdaterer tallet i panelet når filteret endres', async () => {
+      await flushAll();
+      const content = fixture.nativeElement.querySelector('.sidebar-content') as HTMLElement;
+      const pill = () => section('taxonGroups').querySelector('.facet-count')!.textContent!.trim();
+
+      toggle(section('taxonGroups'), true);
+      await settle();
+      expectFacetRequest().flush(response(42));
+      fixture.detectChanges();
+      expect(pill()).toBe('42');
+
+      filterState.toggleCategory(10);
+      fixture.detectChanges();
+      expect(content.classList).toContain('facet-counts-stale');
+
+      await settle();
+      const request = expectFacetRequest();
+      expect(request.request.body.categoryIds).toEqual([10]);
+      request.flush(response(7));
+      fixture.detectChanges();
+
+      expect(pill()).toBe('7');
+      expect(content.classList).not.toContain('facet-counts-stale');
+    });
+
+    it('sier fra når tallene ikke kunne oppdateres', async () => {
+      await flushAll();
+      const status = fixture.nativeElement.querySelector('.facet-count-status') as HTMLElement;
+
+      toggle(section('taxonGroups'), true);
+      await settle();
+      expectFacetRequest().flush('feil', { status: 500, statusText: 'Server Error' });
+      fixture.detectChanges();
+
+      expect(status.textContent).toContain('sidebar.facetCounts.updateFailed');
+      expect(status.classList).not.toContain('sr-only');
     });
   });
 });

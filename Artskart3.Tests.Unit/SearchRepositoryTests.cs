@@ -1,6 +1,7 @@
 using Artskart3.Core.Application.Configuration;
 using Artskart3.Core.Application.DTOs;
 using Artskart3.Core.Application.Persistence;
+using Artskart3.Core.Application.Services;
 using Artskart3.Core.Constants;
 using Artskart3.Core.Domain.Entities;
 using Artskart3.Infrastructure.Data;
@@ -993,6 +994,21 @@ public class SearchRepositoryTests
     [MemberData(nameof(MatrikkelfiltreOgRecompile))]
     public void NeedsRecompileWithLocationBasedAreas_MatrikkelBareMedAndreFiltreEnnGeografi(LocationSearchFilterDto filter, bool forventet) =>
         SearchRepository.NeedsRecompileWithLocationBasedAreas(filter).Should().Be(forventet);
+
+    [Theory]
+    [MemberData(nameof(MatrikkelfiltreOgRecompile))]
+    public void FacetNeedsRecompile_FoelgerSammeRegel(LocationSearchFilterDto filter, bool forventet) =>
+        SearchRepository.FacetNeedsRecompile(filter, FilterMask.Select(filter)).Should().Be(forventet);
+
+    [Fact]
+    public void FacetNeedsRecompile_MedBoolFasett_RegnerMaskenSomEtFilter()
+    {
+        var filter = new LocationSearchFilterDto { CustomAreaWkt = "POLYGON ((0 0, 10 0, 10 10, 0 0))" };
+        var mask = FilterMask.WithBit(FilterMask.Select(filter), FilterMask.HasMediaFiles, false);
+
+        SearchRepository.FacetNeedsRecompile(filter, mask).Should().BeTrue();
+        SearchRepository.FacetNeedsRecompile(new LocationSearchFilterDto(), mask).Should().BeFalse();
+    }
 
     [Fact]
     public void NeedsRecompileWithLocationBasedAreas_EndrerIkkeFilteret()
