@@ -382,6 +382,83 @@ public class SearchControllerTests
     }
 
     // -----------------------------------------------------------------------
+    // Avbrutte kall
+    // -----------------------------------------------------------------------
+
+    public static TheoryData<string> ActionsThatRethrow => new()
+    {
+        nameof(SearchController.SearchTaxons),
+        nameof(SearchController.GetObservationLocations),
+        nameof(SearchController.GetLocationCount),
+        nameof(SearchController.GetObservations),
+        nameof(SearchController.GetObservationImages),
+        nameof(SearchController.GetObservationListInfo),
+        nameof(SearchController.GetAreaMarkers),
+        nameof(SearchController.GetAreaCounts),
+        nameof(SearchController.SearchSpecies),
+        nameof(SearchController.GetLocationPolygons),
+    };
+
+    /// <summary>
+    /// Avbrutte kall går videre til GlobalExceptionFilter, som svarer 499 uten å logge en feil.
+    /// </summary>
+    [Theory]
+    [MemberData(nameof(ActionsThatRethrow))]
+    public async Task SearchActions_WhenTheClientCancels_RethrowWithoutLoggingAnError(string action)
+    {
+        using var cancelled = new CancellationTokenSource();
+        await cancelled.CancelAsync();
+        var token = cancelled.Token;
+        AllSearchesThrow(new InvalidOperationException());
+
+        Func<Task> call = action switch
+        {
+            nameof(SearchController.SearchTaxons) => () => _sut.SearchTaxons("parus", cancellationToken: token),
+            nameof(SearchController.GetObservationLocations) => () => _sut.GetObservationLocations(cancellationToken: token),
+            nameof(SearchController.GetLocationCount) => () => _sut.GetLocationCount(cancellationToken: token),
+            nameof(SearchController.GetObservations) => () => _sut.GetObservations(cancellationToken: token),
+            nameof(SearchController.GetObservationImages) => () =>
+                _sut.GetObservationImages(new ObservationSearchFilterDto { PageNumber = 1, ResultsPerPage = 20 }, token),
+            nameof(SearchController.GetObservationListInfo) => () =>
+                _sut.GetObservationListInfo(new ObservationListInfoRequestDto { Ids = [1] }, token),
+            nameof(SearchController.GetAreaMarkers) => () =>
+                _sut.GetAreaMarkers(1, new LocationSearchFilterDto { TaxonIds = [1] }, token),
+            nameof(SearchController.GetAreaCounts) => () => _sut.GetAreaCounts(cancellationToken: token),
+            nameof(SearchController.SearchSpecies) => () => _sut.SearchSpecies("parus", token),
+            nameof(SearchController.GetLocationPolygons) => () => _sut.GetLocationPolygons(cancellationToken: token),
+            _ => throw new ArgumentOutOfRangeException(nameof(action), action, null),
+        };
+
+        await call.Should().ThrowAsync<InvalidOperationException>();
+        _loggerMock.Verify(l => l.Log(LogLevel.Error, It.IsAny<EventId>(), It.IsAny<It.IsAnyType>(),
+            It.IsAny<Exception?>(), It.IsAny<Func<It.IsAnyType, Exception?, string>>()), Times.Never);
+    }
+
+    private void AllSearchesThrow(Exception exception)
+    {
+        _serviceMock.Setup(s => s.GetTaxonsAsync(It.IsAny<string>(), It.IsAny<int>(), It.IsAny<CancellationToken>()))
+            .ThrowsAsync(exception);
+        _serviceMock.Setup(s => s.GetLocationsAsync(It.IsAny<LocationSearchFilterDto?>(), It.IsAny<CancellationToken>()))
+            .ThrowsAsync(exception);
+        _serviceMock.Setup(s => s.GetLocationCountAsync(It.IsAny<LocationSearchFilterDto?>(), It.IsAny<CancellationToken>()))
+            .ThrowsAsync(exception);
+        _serviceMock.Setup(s => s.GetObservationsAsync(It.IsAny<ObservationSearchFilterDto>(), It.IsAny<CancellationToken>()))
+            .ThrowsAsync(exception);
+        _serviceMock.Setup(s => s.GetObservationImagesAsync(It.IsAny<ObservationSearchFilterDto>(), It.IsAny<CancellationToken>()))
+            .ThrowsAsync(exception);
+        _serviceMock.Setup(s => s.GetObservationListInfo(It.IsAny<ObservationListInfoRequestDto>(), It.IsAny<CancellationToken>()))
+            .ThrowsAsync(exception);
+        _serviceMock.Setup(s => s.GetAreaMarkersAsync(It.IsAny<int>(), It.IsAny<LocationSearchFilterDto?>(), It.IsAny<CancellationToken>()))
+            .ThrowsAsync(exception);
+        _serviceMock.Setup(s => s.GetAreaCountsAsync(It.IsAny<int>(), It.IsAny<LocationSearchFilterDto?>(), It.IsAny<CancellationToken>()))
+            .ThrowsAsync(exception);
+        _serviceMock.Setup(s => s.GetLocationPolygonsAsync(It.IsAny<LocationSearchFilterDto?>(), It.IsAny<CancellationToken>()))
+            .ThrowsAsync(exception);
+        _speciesServiceMock.Setup(s => s.SearchSpeciesAsync(It.IsAny<string>(), It.IsAny<CancellationToken>()))
+            .ThrowsAsync(exception);
+    }
+
+    // -----------------------------------------------------------------------
     // GetFacetCounts
     // -----------------------------------------------------------------------
 

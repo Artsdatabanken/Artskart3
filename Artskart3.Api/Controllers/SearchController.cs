@@ -64,7 +64,7 @@ public class SearchController : ControllerBase
             _logger.LogInformation("Retrieved {Count} taxons for search term: {Name}", taxons.Count(), name);
             return Ok(taxons);
         }
-        catch (Exception ex)
+        catch (Exception ex) when (!cancellationToken.IsCancellationRequested)
         {
             _logger.LogError(ex, "Feil ved søk etter takson med navn: {TaxonName}", name);
             throw; // håndteres av global filter
@@ -102,7 +102,7 @@ public class SearchController : ControllerBase
             Response.ContentType = "application/json";
             await GeoJsonConverter.WriteLocationsToStreamAsync(Response.Body, locations, filter.Epsg);
         }
-        catch (Exception ex)
+        catch (Exception ex) when (!cancellationToken.IsCancellationRequested)
         {
             _logger.LogError(ex, "Feil ved henting av lokasjoner med MaxResults: {MaxResults}", filter?.MaxResults);
             throw; // håndteres av global filter
@@ -136,7 +136,7 @@ public class SearchController : ControllerBase
             var result = await _searchService.GetLocationCountAsync(filter, cancellationToken);
             return Ok(result);
         }
-        catch (Exception ex)
+        catch (Exception ex) when (!cancellationToken.IsCancellationRequested)
         {
             _logger.LogError(ex, "Feil ved henting av lokasjonsantall");
             throw; // håndteres av global filter
@@ -190,7 +190,7 @@ public class SearchController : ControllerBase
             var results = await _searchService.GetObservationsAsync(filter, cancellationToken);
             return Ok(results);
         }
-        catch (Exception ex)
+        catch (Exception ex) when (!cancellationToken.IsCancellationRequested)
         {
             _logger.LogError(ex, "Feil ved henting av observasjoner med filter: {Filter}", filter);
             throw; // håndteres av global filter
@@ -235,7 +235,7 @@ public class SearchController : ControllerBase
                 HasMorePages = hasMorePages
             });
         }
-        catch (Exception ex)
+        catch (Exception ex) when (!cancellationToken.IsCancellationRequested)
         {
             _logger.LogError(ex, "Feil ved henting av bilder med filter: {Filter}", filter);
             throw; // håndteres av global filter
@@ -271,7 +271,7 @@ public class SearchController : ControllerBase
                 await _searchService.GetObservationListInfo(request, cancellationToken);
             return Ok(observations);
         }
-        catch (Exception ex)
+        catch (Exception ex) when (!cancellationToken.IsCancellationRequested)
         {
             _logger.LogError(ex, "Feil ved henting av observasjoner på lokasjon(er): {Ids} med filter: {Filter}", request.Ids, filter);
             throw;
@@ -328,7 +328,7 @@ public class SearchController : ControllerBase
             _logger.LogInformation("Retrieved {Count} area markers for zoom level {ZoomLevel}", areas.Count(), zoomLevel);
             return Ok(areas.ToArray());
         }
-        catch (Exception ex)
+        catch (Exception ex) when (!cancellationToken.IsCancellationRequested)
         {
             _logger.LogError(ex, "Feil ved henting av områder");
             throw; // håndteres av global filter
@@ -376,7 +376,7 @@ public class SearchController : ControllerBase
             _logger.LogInformation("Retrieved {Count} area counts for zoom level {ZoomLevel}", result.Counts.Length, zoomLevel);
             return Ok(result.Counts);
         }
-        catch (Exception ex)
+        catch (Exception ex) when (!cancellationToken.IsCancellationRequested)
         {
             _logger.LogError(ex, "Feil ved henting av områdeantall");
             throw;
@@ -504,7 +504,7 @@ public class SearchController : ControllerBase
             _logger.LogWarning(ex, "NorTaxa API utilgjengelig ved søk: {Search}", search);
             return StatusCode(502, new { error = "Unable to contact NorTaxa API." });
         }
-        catch (Exception ex)
+        catch (Exception ex) when (!cancellationToken.IsCancellationRequested)
         {
             _logger.LogError(ex, "Feil ved artssøk med søkestreng: {Search}", search);
             throw; // håndteres av global filter
@@ -670,7 +670,7 @@ public class SearchController : ControllerBase
             _logger.LogInformation("Retrieved {Count} location polygons", polygons.Count());
             return Ok(polygons);
         }
-        catch (Exception ex)
+        catch (Exception ex) when (!cancellationToken.IsCancellationRequested)
         {
             _logger.LogError(ex, "Feil ved henting av lokasjonspolygoner");
             throw;
