@@ -3,6 +3,8 @@ import { RouterLink } from '@angular/router';
 import { TranslateModule, TranslateService } from '@ngx-translate/core';
 import { Observable, finalize } from 'rxjs';
 import { ModalComponent } from '../../../shared/components/modal/modal.component';
+import { ShareFilterDialogComponent } from '../../../shared/components/share-filter-dialog/share-filter-dialog.component';
+import { MapControlTooltipDirective } from '../../../shared/components/map.component/map-control-tooltip/map-control-tooltip.directive';
 import { LocaleDateTimePipe } from '../../../shared/pipes/locale-date-time.pipe';
 import { AlertService } from '../../../shared/services/alert/alert.service';
 import { SavedFilterService } from '../../../shared/services/saved-filter/saved-filter.service';
@@ -11,7 +13,7 @@ import { apiErrorMessage } from '../../../shared/utils/api-error';
 
 @Component({
   selector: 'app-saved-filters-table',
-  imports: [TranslateModule, RouterLink, LocaleDateTimePipe, ModalComponent],
+  imports: [TranslateModule, RouterLink, LocaleDateTimePipe, ModalComponent, ShareFilterDialogComponent, MapControlTooltipDirective],
   schemas: [CUSTOM_ELEMENTS_SCHEMA],
   templateUrl: './saved-filters-table.component.html',
   styleUrls: ['../data-table.css', './saved-filters-table.component.css'],
@@ -22,6 +24,7 @@ export class SavedFiltersTableComponent {
   private readonly alertService = inject(AlertService);
 
   readonly filterToDelete = signal<SavedFilterDto | null>(null);
+  readonly filterToShare = signal<SavedFilterDto | null>(null);
   readonly updatingId = signal<string | null>(null);
   readonly deleting = signal(false);
 

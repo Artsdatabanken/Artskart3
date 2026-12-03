@@ -30,11 +30,25 @@
             }
           </td>
           <td>
-            <a
-              routerLink="/"
-              [queryParams]="{ filter: savedFilter.id }"
-              [attr.aria-label]="'savedFilters.activateAriaLabel' | translate: { name: savedFilter.name }"
-            >{{ 'savedFilters.activate' | translate }}</a>
+            <div class="link-cell">
+              <a
+                routerLink="/"
+                [queryParams]="{ savedFilter: savedFilter.id }"
+                [attr.aria-label]="'savedFilters.activateAriaLabel' | translate: { name: savedFilter.name }"
+              >{{ 'savedFilters.activate' | translate }}</a>
+              <div appMapControlTooltip>
+                <adb-icon-button
+                  variant="secondary"
+                  size="sm"
+                  [attr.aria-label]="'shareFilter.buttonAriaLabel' | translate: { name: savedFilter.name }"
+                  (click)="filterToShare.set(savedFilter)"
+                >
+                  <adb-icon name="share" aria-hidden="true" />
+                </adb-icon-button>
+                <!-- aria-hidden: aria-describedby cannot reach the <button> in adb-icon-button's shadow DOM -->
+                <span class="map-control-tooltip map-control-tooltip--right" aria-hidden="true">{{ 'shareFilter.tooltip' | translate }}</span>
+              </div>
+            </div>
           </td>
           <td>
             <button type="button" class="link-button" [disabled]="updatingId() !== null" (click)="onToggleDefault(savedFilter)">
@@ -61,6 +75,12 @@
     </tbody>
   </table>
 }
+
+<app-share-filter-dialog
+  [open]="filterToShare() !== null"
+  (openChange)="$event || filterToShare.set(null)"
+  [savedFilter]="filterToShare()"
+/>
 
 <app-modal
   [open]="filterToDelete() !== null"

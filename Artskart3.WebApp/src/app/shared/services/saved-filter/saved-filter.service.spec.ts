@@ -115,12 +115,40 @@ describe('SavedFilterService', () => {
     await flushList();
   });
 
-  it('findById gir null for et filter som ikke finnes', async () => {
+  const SHARED_ID = '0193f4d2-8c1a-7c3e-9b2a-4f5e6d7c8b9a';
+
+  it('henter et delt filter uten å gå via brukerens egne filtre', async () => {
+    await flushList();
+    const shared = { id: SHARED_ID, name: 'Andres', filter: { taxonIds: [3] } };
+
+    const result = firstValueFrom(service.getShared(SHARED_ID));
+    httpTesting.expectOne(`/api/SavedFilters/${SHARED_ID}`).flush(shared);
+
+    expect(await result).toEqual(shared);
+  });
+
+  it('gir null for et delt filter som ikke finnes', async () => {
     await flushList();
 
-    const result = firstValueFrom(service.findById('finnes-ikke'));
-    httpTesting.expectOne('/api/User/SavedFilters').flush(SAVED);
+    const result = firstValueFrom(service.getShared(SHARED_ID));
+    httpTesting.expectOne(`/api/SavedFilters/${SHARED_ID}`).flush(null, { status: 404, statusText: 'Not Found' });
 
     expect(await result).toBeNull();
+  });
+
+  it('gir null for en avkuttet ID uten å spørre API-et', async () => {
+    await flushList();
+
+    expect(await firstValueFrom(service.getShared(SHARED_ID.slice(0, 20)))).toBeNull();
+    httpTesting.expectNone((request) => request.url.startsWith('/api/SavedFilters/'));
+  });
+
+  it('sender andre feil videre', async () => {
+    await flushList();
+
+    const result = firstValueFrom(service.getShared(SHARED_ID));
+    httpTesting.expectOne(`/api/SavedFilters/${SHARED_ID}`).flush(null, { status: 500, statusText: 'Server Error' });
+
+    await expect(result).rejects.toMatchObject({ status: 500 });
   });
 });

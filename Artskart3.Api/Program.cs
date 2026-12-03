@@ -118,14 +118,16 @@ try
         options.RejectionStatusCode = StatusCodes.Status429TooManyRequests;
 
         // Håndtereren er FELLES for alle policyene, så den må si hvilken som avviste.
-        // Sto meldingen fast på kartkøen, ville et avvist søk rapportert seg som et
-        // kartproblem — i svaret, og i loggen noen leser mens de feilsøker.
+        // Med én fast melding ville et avvist søk rapportert seg som noe annet — i
+        // svaret, og i loggen noen leser mens de feilsøker.
         options.OnRejected = async (context, cancellationToken) =>
         {
             var sti = context.HttpContext.Request.Path.Value ?? "ukjent";
             var erSoek = sti.StartsWith("/api/Search", StringComparison.OrdinalIgnoreCase);
             var erEiendomsoppslag = sti.StartsWith("/api/Lookup/CadastralUnit", StringComparison.OrdinalIgnoreCase);
             var erEksport = sti.StartsWith("/api/export/csv", StringComparison.OrdinalIgnoreCase);
+            var erAnnotering = sti.StartsWith("/api/observations/", StringComparison.OrdinalIgnoreCase) &&
+                sti.EndsWith("/annotations", StringComparison.OrdinalIgnoreCase);
 
             if (erSoek)
             {
@@ -145,17 +147,26 @@ try
                 await context.HttpContext.Response.WriteAsJsonAsync(
                     new { error = "Too many export requests. Please retry later." }, cancellationToken);
             }
+            else if (erAnnotering)
+            {
+                logger.LogWarning("Annotation request queue is full ({Path})", sti);
+                await context.HttpContext.Response.WriteAsJsonAsync(
+                    new { error = "Too many annotation requests. Please retry." }, cancellationToken);
+            }
             else
             {
-                logger.LogWarning("Observation map request queue is full ({Path})", sti);
+                logger.LogWarning("Request queue is full ({Path})", sti);
                 await context.HttpContext.Response.WriteAsJsonAsync(
-                    new { error = "Too many map requests. Please retry." }, cancellationToken);
+                    new { error = "Too many requests. Please retry." }, cancellationToken);
             }
         };
-        options.AddConcurrencyLimiter("observation-maps", limiter =>
+
+        // Hvert kall går til annoteringstjenesten i Artskart 2, i produksjon også fra testmiljøene.
+        // Eget tak, så en treg tjeneste der ikke binder opp API-et.
+        options.AddConcurrencyLimiter("observation-annotations", limiter =>
         {
-            limiter.PermitLimit = 4;
-            limiter.QueueLimit = 16;
+            limiter.PermitLimit = 8;
+            limiter.QueueLimit = 32;
             limiter.QueueProcessingOrder = System.Threading.RateLimiting.QueueProcessingOrder.OldestFirst;
         });
 
@@ -200,6 +211,15 @@ try
                     QueueLimit = 64,
                     QueueProcessingOrder = System.Threading.RateLimiting.QueueProcessingOrder.OldestFirst,
                 }));
+
+        // Tallene i filterpanelet kan vente lenge på FacetQueryLimiter. Egen kø, så de ikke
+        // tar plassene til kart- og listesøkene. Antallene er ikke målt.
+        options.AddConcurrencyLimiter(SearchConstants.FacetCountRateLimitPolicy, limiter =>
+        {
+            limiter.PermitLimit = 16;
+            limiter.QueueLimit = 32;
+            limiter.QueueProcessingOrder = System.Threading.RateLimiting.QueueProcessingOrder.OldestFirst;
+        });
 
         // Token kan roteres, og klient-IP er ikke betrodd her. Grensen deles
         // derfor mellom anonyme kall på hver API-instans.
@@ -325,12 +345,16 @@ try
         builder.Configuration.GetSection(KartverketEiendomOptions.SectionName).Get<KartverketEiendomOptions>() ?? new KartverketEiendomOptions(),
         builder.Configuration.GetValue("CustomArea:StoreLocationLists", true));
     builder.Services.AddCustomAreaWarmup();
+    builder.Services.AddObservationAnnotations(
+        builder.Configuration.GetSection(AnnotationApiOptions.SectionName).Get<AnnotationApiOptions>() ?? new AnnotationApiOptions());
     builder.Services.AddScoped<IArtsKartDbContext>(provider => provider.GetRequiredService<ArtskartDbContext>());
 
     builder.Services.Configure<SlowQueryLoggingOptions>(builder.Configuration.GetSection(SlowQueryLoggingOptions.SectionName));
     builder.Services.Configure<PaginationOptions>(builder.Configuration.GetSection(PaginationOptions.SectionName));
     builder.Services.Configure<AreaCountCacheOptions>(builder.Configuration.GetSection(AreaCountCacheOptions.SectionName));
     builder.Services.Configure<LocationCountCacheOptions>(builder.Configuration.GetSection(LocationCountCacheOptions.SectionName));
+    builder.Services.Configure<FacetCountCacheOptions>(builder.Configuration.GetSection(FacetCountCacheOptions.SectionName));
+    builder.Services.Configure<FacetCountOptions>(builder.Configuration.GetSection(FacetCountOptions.SectionName));
 
     // Responskomprimering. Svarene er store og svært komprimerbare: AreaMarkers på
     // zoomnivå 2 er 20,7 MB rå og 7,26 MB gzippet — 65 % mindre. Zoomnivå 1 går fra

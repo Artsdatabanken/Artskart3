@@ -19,6 +19,7 @@ import { MeterUnitPipe } from '@shared/pipes/meter-unit.pipe';
 import { ObservationTreeNode } from '../observation-list.component/observation-list.model';
 import { RegistrationMarkerComponent } from '../registration-marker/registration-marker.component';
 import { RiskCategoryBadgeComponent } from '../risk-category-badge/risk-category-badge.component';
+import { TooltipComponent } from '../tooltip/tooltip.component';
 
 @Component({
   imports: [
@@ -29,6 +30,7 @@ import { RiskCategoryBadgeComponent } from '../risk-category-badge/risk-category
     TranslateModule,
     RegistrationMarkerComponent,
     RiskCategoryBadgeComponent,
+    TooltipComponent,
     MeterUnitPipe,
   ],
   schemas: [CUSTOM_ELEMENTS_SCHEMA],

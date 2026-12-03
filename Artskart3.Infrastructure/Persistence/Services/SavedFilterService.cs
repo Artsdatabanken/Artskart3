@@ -27,6 +27,24 @@ public class SavedFilterService : ISavedFilterService
         return filters.Select(MapToDto).ToList();
     }
 
+    public async Task<SharedSavedFilterDto?> GetSharedAsync(Guid publicId, CancellationToken cancellationToken)
+    {
+        var savedFilter = await _context.Set<SavedFilter>()
+            .AsNoTracking()
+            .FirstOrDefaultAsync(f => f.PublicId == publicId, cancellationToken);
+
+        if (savedFilter == null)
+            return null;
+
+        return new SharedSavedFilterDto
+        {
+            Id = savedFilter.PublicId,
+            Name = savedFilter.Name,
+            Filter = DeserializeFilter(savedFilter),
+            Extent = MapExtent(savedFilter),
+        };
+    }
+
     public async Task<SavedFilterDto> CreateAsync(Guid userId, CreateSavedFilterRequestDto request, CancellationToken cancellationToken)
     {
         var filter = request.Filter;
@@ -108,14 +126,20 @@ public class SavedFilterService : ISavedFilterService
         }
     }
 
+    private static ObservationSearchFilterDto DeserializeFilter(SavedFilter savedFilter) =>
+        JsonSerializer.Deserialize<ObservationSearchFilterDto>(savedFilter.FilterJson) ?? new ObservationSearchFilterDto();
+
+    private static MapExtentDto? MapExtent(SavedFilter savedFilter) =>
+        savedFilter is { MinX: { } minX, MinY: { } minY, MaxX: { } maxX, MaxY: { } maxY }
+            ? new MapExtentDto { MinX = minX, MinY = minY, MaxX = maxX, MaxY = maxY }
+            : null;
+
     private static SavedFilterDto MapToDto(SavedFilter savedFilter) => new()
     {
         Id = savedFilter.PublicId,
         Name = savedFilter.Name,
-        Filter = JsonSerializer.Deserialize<ObservationSearchFilterDto>(savedFilter.FilterJson) ?? new ObservationSearchFilterDto(),
-        Extent = savedFilter is { MinX: { } minX, MinY: { } minY, MaxX: { } maxX, MaxY: { } maxY }
-            ? new MapExtentDto { MinX = minX, MinY = minY, MaxX = maxX, MaxY = maxY }
-            : null,
+        Filter = DeserializeFilter(savedFilter),
+        Extent = MapExtent(savedFilter),
         IsDefault = savedFilter.IsDefault,
         // SQL Server returnerer DateTimeKind.Unspecified; uten Utc tolker nettleseren tiden som lokal.
         CreatedAt = DateTime.SpecifyKind(savedFilter.CreatedAt, DateTimeKind.Utc),

@@ -19,6 +19,7 @@ public class SearchControllerTests
 {
     private readonly Mock<ISearchService> _serviceMock;
     private readonly Mock<ISpeciesService> _speciesServiceMock;
+    private readonly Mock<IFacetCountService> _facetCountServiceMock;
     private readonly Mock<ILogger<SearchController>> _loggerMock;
     private readonly SearchController _sut;
 
@@ -26,8 +27,9 @@ public class SearchControllerTests
     {
         _serviceMock = new Mock<ISearchService>();
         _speciesServiceMock = new Mock<ISpeciesService>();
+        _facetCountServiceMock = new Mock<IFacetCountService>();
         _loggerMock = new Mock<ILogger<SearchController>>();
-        _sut = new SearchController(_serviceMock.Object, _speciesServiceMock.Object, _loggerMock.Object, Options.Create(new PaginationOptions()), new StubCustomAreaService());
+        _sut = new SearchController(_serviceMock.Object, _speciesServiceMock.Object, _facetCountServiceMock.Object, _loggerMock.Object, Options.Create(new PaginationOptions()), new StubCustomAreaService());
 
         var services = new ServiceCollection();
         services.AddMvcCore();
@@ -377,5 +379,54 @@ public class SearchControllerTests
         var result = await _sut.GetAreaCounts(zoomLevel: 1);
 
         result.Should().BeOfType<OkObjectResult>();
+    }
+
+    // -----------------------------------------------------------------------
+    // GetFacetCounts
+    // -----------------------------------------------------------------------
+
+    private void FacetCountsThrow(Exception exception) =>
+        _facetCountServiceMock
+            .Setup(s => s.GetFacetCountsAsync(It.IsAny<IObservationFilter>(), It.IsAny<IReadOnlyList<string>>(),
+                It.IsAny<IReadOnlyList<string>>(), It.IsAny<bool>(), It.IsAny<CancellationToken>()))
+            .ThrowsAsync(exception);
+
+    /// <summary>
+    /// Frontend avbryter forrige kall ved hver filterendring. SqlClient kan da kaste andre
+    /// unntak enn OperationCanceledException.
+    /// </summary>
+    [Fact]
+    public async Task GetFacetCounts_WhenTheClientCancels_ReturnsEmptyWithoutLoggingAnError()
+    {
+        using var cancelled = new CancellationTokenSource();
+        await cancelled.CancelAsync();
+        FacetCountsThrow(new InvalidOperationException());
+
+        var result = await _sut.GetFacetCounts("taxonGroup", cancellationToken: cancelled.Token);
+
+        result.Result.Should().BeOfType<EmptyResult>();
+        _loggerMock.Verify(l => l.Log(LogLevel.Error, It.IsAny<EventId>(), It.IsAny<It.IsAnyType>(),
+            It.IsAny<Exception?>(), It.IsAny<Func<It.IsAnyType, Exception?, string>>()), Times.Never);
+    }
+
+    [Fact]
+    public async Task GetFacetCounts_WhenTheLimiterTimesOut_Returns503()
+    {
+        FacetCountsThrow(new TimeoutException());
+
+        var result = await _sut.GetFacetCounts("taxonGroup");
+
+        result.Result.Should().BeOfType<ObjectResult>()
+            .Which.StatusCode.Should().Be(StatusCodes.Status503ServiceUnavailable);
+    }
+
+    [Fact]
+    public async Task GetFacetCounts_WhenTheCountFails_Rethrows()
+    {
+        FacetCountsThrow(new InvalidOperationException());
+
+        var act = () => _sut.GetFacetCounts("taxonGroup");
+
+        await act.Should().ThrowAsync<InvalidOperationException>();
     }
 }

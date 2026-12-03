@@ -504,14 +504,14 @@ BEGIN
           AND (   (idx.SpeciesTaxonId IS NULL AND h.SpeciesTaxonId IS NOT NULL)
                OR (idx.GenusTaxonId   IS NULL AND h.GenusTaxonId   IS NOT NULL)
                OR (idx.FamilyTaxonId  IS NULL AND h.FamilyTaxonId  IS NOT NULL)
-               OR (idx.OrderTaxonId   IS NULL AND h.OrderTaxonId   IS NOT NULL));
+               OR (idx.OrderTaxonId   IS NULL AND COALESCE(h.OrderTaxonId, h.SuperorderTaxonId, h.CohortTaxonId, h.InfraclassTaxonId, h.SubclassTaxonId, h.ClassTaxonId, h.SuperclassTaxonId, h.SubphylumTaxonId, h.PhylumTaxonId, h.SubkingdomTaxonId, h.KingdomTaxonId) IS NOT NULL));
     ELSE
     BEGIN
         UPDATE idx
         SET idx.SpeciesTaxonId = h.SpeciesTaxonId,
             idx.GenusTaxonId   = h.GenusTaxonId,
             idx.FamilyTaxonId  = h.FamilyTaxonId,
-            idx.OrderTaxonId   = h.OrderTaxonId
+            idx.OrderTaxonId   = COALESCE(h.OrderTaxonId, h.SuperorderTaxonId, h.CohortTaxonId, h.InfraclassTaxonId, h.SubclassTaxonId, h.ClassTaxonId, h.SuperclassTaxonId, h.SubphylumTaxonId, h.PhylumTaxonId, h.SubkingdomTaxonId, h.KingdomTaxonId)
         FROM dbo.ObservationEntityIndex idx
         INNER JOIN dbo.ObservationTaxonHierarchy h ON h.ObservationId = idx.ObservationId
         INNER JOIN #Typer t                        ON t.AreaTypeId = idx.EntityTypeId
@@ -519,7 +519,7 @@ BEGIN
           AND (   (idx.SpeciesTaxonId IS NULL AND h.SpeciesTaxonId IS NOT NULL)
                OR (idx.GenusTaxonId   IS NULL AND h.GenusTaxonId   IS NOT NULL)
                OR (idx.FamilyTaxonId  IS NULL AND h.FamilyTaxonId  IS NOT NULL)
-               OR (idx.OrderTaxonId   IS NULL AND h.OrderTaxonId   IS NOT NULL))
+               OR (idx.OrderTaxonId   IS NULL AND COALESCE(h.OrderTaxonId, h.SuperorderTaxonId, h.CohortTaxonId, h.InfraclassTaxonId, h.SubclassTaxonId, h.ClassTaxonId, h.SuperclassTaxonId, h.SubphylumTaxonId, h.PhylumTaxonId, h.SubkingdomTaxonId, h.KingdomTaxonId) IS NOT NULL))
         OPTION (RECOMPILE);
 
         SET @Rows = @@ROWCOUNT;
@@ -778,7 +778,7 @@ SELECT 4, 'Taksonrangkolonner',
         WHERE (idx.SpeciesTaxonId IS NULL AND h.SpeciesTaxonId IS NOT NULL)
            OR (idx.GenusTaxonId   IS NULL AND h.GenusTaxonId   IS NOT NULL)
            OR (idx.FamilyTaxonId  IS NULL AND h.FamilyTaxonId  IS NOT NULL)
-           OR (idx.OrderTaxonId   IS NULL AND h.OrderTaxonId   IS NOT NULL))
+           OR (idx.OrderTaxonId   IS NULL AND COALESCE(h.OrderTaxonId, h.SuperorderTaxonId, h.CohortTaxonId, h.InfraclassTaxonId, h.SubclassTaxonId, h.ClassTaxonId, h.SuperclassTaxonId, h.SubphylumTaxonId, h.PhylumTaxonId, h.SubkingdomTaxonId, h.KingdomTaxonId) IS NOT NULL))
 UNION ALL
 SELECT 5, 'InstitutionOrgId/DatasetOrgId',
        (SELECT COUNT_BIG(*) FROM dbo.ObservationEntityIndex idx

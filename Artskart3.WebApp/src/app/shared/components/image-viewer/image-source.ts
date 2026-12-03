@@ -1,8 +1,15 @@
 import { ObservationMediaDto } from '@shared/types/api.types';
 
+export interface MapSource {
+  name: string;
+  url: string;
+}
+
 export interface ViewerImage {
   src: string;
   alt: string;
+  /** Linked under an enlarged map; the image itself carries the © credits. */
+  mapSources?: readonly MapSource[];
   popularName?: string | null;
   scientificName?: string | null;
   author?: string | null;

@@ -191,8 +191,9 @@ fortsatt er brukbar:
 | `egendefinert` | Polygoner tegnet i kartet, alene og med utvalgte filtre. Se under |
 | `skjult` | Kun skjulte og alle funn, alene og med utvalgte filtre. Se under |
 | `oppslag` | Typeahead-endepunktene, som ikke tar filterkropp |
+| `fasett` | Tallene i filterpanelet (`FacetCounts`). Kjøres sist, og bare mot det endepunktet. Se under |
 
-Hver case kjøres mot flere endepunkter (`Observation` og `ObservationImages`
+Utenom `oppslag` og `fasett` kjøres hver case mot flere endepunkter (`Observation` og `ObservationImages`
 side 1 og side 50, `AreaCounts` z1/z2, `LocationCount`, og `Locations` og `LocationPolygons` med 16
 kartutsnitt).
 Et endepunkt kan snevre inn hvilke case det gjelder for, med `Layers` eller
@@ -520,6 +521,46 @@ fugler, og alle funn med ett fylke. `Quick` tar kun skjulte alene og med de 8 fy
 
 Med `fixtures.json` fra 27.10.2026 og lagene `historisk`, `egendefinert` og `skjult`
 blir matrisen 521, 3 535 og 11 656 målinger (`Run.ps1 -ListOnly`, 17.11.2026).
+
+## Tallene i filterpanelet
+
+Laget `fasett` måler `POST /api/Search/FacetCounts`. Det ligger sist og har egne
+nøkler, `fasett:*`. Ingen av de andre endepunktene kjører disse casene, og
+`FacetCounts` kjører ingen andre case. Målingene i de andre lagene er derfor de
+samme som før, i samme rekkefølge. Sammendragene på slutten av en kjøring tar
+også med `fasett`. Sammenlign dem derfor lag for lag med eldre kjøringer.
+
+Hvert case måles med én åpen gruppe (`en-gruppe`, atferd) og med alle gruppene
+åpne (`alle-grupper`, med ja/nei-valgene og områdene).
+
+| Case | Kilde for atferd | Nivå |
+|---|---|---|
+| `ingen-filter`, `dekket` | Fasett-bufferen | `Quick` |
+| `bred` | Telling: to filtre er mer enn bufferen dekker | `Quick` |
+| `historisk` | Telling | `Quick` |
+| `egendefinert-liste`, `egendefinert-delt` | Telling, med lokasjonsliste eller oppdelt polygon | `Quick` |
+| `bred-fylke`, `historisk-taksongruppe`, `egendefinert-delt-taksongruppe`, `egendefinert-maks` | Telling | `Standard` |
+| `skjult` | Fasett-bufferen, med maske | `Standard` |
+
+Med `alle-grupper` kan kilden være en annen. En gruppe ser bort fra sitt eget valg, så
+artsgruppene i `bred` har bare ett filter igjen og kan svare fra bufferen. Er
+fasett-bufferen ikke klar, telles alt, og `dekket` måler noe annet enn navnet sier.
+Sjekk `FacetCountCacheState` før du sammenligner.
+
+Laget har 6 case på `Quick` og 11 på `Standard` og `Full`, altså 12 og 22 målinger.
+Det kan kjøres alene:
+
+```powershell
+./Scripts/PerfSuite/Run.ps1 -Level Standard -Layer fasett
+```
+
+API-et stopper hver telling etter 30 sekunder (`FacetCount:QueryTimeoutSeconds`). Det
+gir `FEIL` i resultatet, ikke `TIMEOUT`. Egendefinerte områder bufres i en time, så
+start API-et på nytt før hver kjøring. Kjøres laget alene, er oppslaget av polygonet med
+i den kalde tiden for `en-gruppe`. Den varme tiden er bedre å sammenligne.
+
+Suiten sender ett kall om gangen. `Scripts/PerfTestFacetLoad.ps1` måler flere brukere
+samtidig, og om kart og liste blir tregere imens.
 
 ## Indekssporing
 

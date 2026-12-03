@@ -433,7 +433,7 @@ Assert-Perf 'Quick har tung og lett' ($quickHistorisk.Count -eq 2) "$($quickHist
 # Samme grunn som for matrikkelen: case-noeklene til de andre lagene skal staa.
 # Egendefinert- og skjult-laget er haandplukket som dette, og har ett case hver med
 # et historisk omraade.
-$lekket = @($cases | Where-Object { $_.Layer -notin 'historisk', 'egendefinert', 'skjult' -and $_.Filter -and $_.Filter.ContainsKey('historicalAreaIds') })
+$lekket = @($cases | Where-Object { $_.Layer -notin 'historisk', 'egendefinert', 'skjult', 'fasett' -and $_.Filter -and $_.Filter.ContainsKey('historicalAreaIds') })
 Assert-Perf 'Historisk bare i eget lag' ($lekket.Count -eq 0) "$($lekket.Count) case, f.eks. $(@($lekket)[0].CaseKey)"
 
 foreach ($level in @('Standard', 'Full')) {
@@ -502,7 +502,8 @@ $quickEgendefinert = @($quick | Where-Object Layer -eq 'egendefinert')
 Assert-Perf 'Quick har tung og delt' ($quickEgendefinert.Count -eq 2) "$($quickEgendefinert.Count) case"
 
 # Samme grunn som for matrikkelen: et polygon i parene ville endret alle noeklene.
-$lekket = @($cases | Where-Object { $_.Layer -ne 'egendefinert' -and $_.Filter -and $_.Filter.ContainsKey('customAreaWkt') })
+# Fasett-laget har egne nøkler.
+$lekket = @($cases | Where-Object { $_.Layer -notin 'egendefinert', 'fasett' -and $_.Filter -and $_.Filter.ContainsKey('customAreaWkt') })
 Assert-Perf 'Egendefinert bare i eget lag' ($lekket.Count -eq 0) "$($lekket.Count) case, f.eks. $(@($lekket)[0].CaseKey)"
 
 # Polygonene ligger i oslo-utsnittet, som eiendommene.
@@ -565,6 +566,59 @@ foreach ($level in @('Standard', 'Full')) {
                   ForEach-Object Variant | Sort-Object -Unique)
     Assert-Perf "Skjult bare paa oslo ($level)" (($utsnitt -join ',') -eq 'oslo') "kjoerer paa: $($utsnitt -join ', ')"
 }
+
+# ---------------------------------------------------------------------------
+# Tallene i filterpanelet
+# ---------------------------------------------------------------------------
+
+Write-Host "`nFasett:" -ForegroundColor Cyan
+
+$fasettCase = @($cases | Where-Object Layer -eq 'fasett')
+Assert-Perf 'Fasett-laget bygget' ($fasettCase.Count -eq 11) "$($fasettCase.Count) av 11"
+
+$quickFasett = @($quick | Where-Object Layer -eq 'fasett')
+Assert-Perf 'Quick har seks fasett-case' ($quickFasett.Count -eq 6) "$($quickFasett.Count) case"
+
+$feilNoekkel = @($cases | Where-Object { ($_.Layer -eq 'fasett') -ne ($_.CaseKey -like 'fasett:*') })
+Assert-Perf 'Fasett-laget har egne nøkler' ($feilNoekkel.Count -eq 0) "$($feilNoekkel.Count) case"
+
+# Etter alt annet, så spørringene ikke varmer opp bufferpoolen for de andre målingene.
+foreach ($level in @('Quick', 'Standard', 'Full')) {
+    $lag = @(New-PerfCaseMatrix -Fixtures $fixtures -Level $level | ForEach-Object Layer)
+    $foerste = [array]::IndexOf($lag, 'fasett')
+    $etter = @($lag | Select-Object -Skip $foerste | Where-Object { $_ -ne 'fasett' })
+    Assert-Perf "Fasett kjøres sist ($level)" ($foerste -ge 0 -and $etter.Count -eq 0) "$($etter.Count) andre case etterpå"
+
+    $levelCases = @(New-PerfCaseMatrix -Fixtures $fixtures -Level $level | Where-Object Layer -ne 'oppslag')
+    $levelEps = @(New-PerfEndpointMatrix -Level $level -Envelopes $fixtures.envelopes)
+    $feil = 0
+    foreach ($ep in $levelEps) {
+        foreach ($c in $levelCases) {
+            $kjoerer = Test-PerfEndpointRunsCase -Endpoint $ep -Case $c
+            $erFasett = $c.Layer -eq 'fasett'
+            if ($ep.Endpoint -eq 'FacetCounts') {
+                if ($kjoerer -ne $erFasett) { $feil++ }
+            }
+            elseif ($kjoerer -and $erFasett) { $feil++ }
+        }
+    }
+    Assert-Perf "FacetCounts bare i fasett ($level)" ($feil -eq 0) "$feil feil"
+}
+
+$varianter = @($eps | Where-Object Endpoint -eq 'FacetCounts' | ForEach-Object Variant | Sort-Object)
+Assert-Perf 'Én og alle grupper' (($varianter -join ',') -eq 'alle-grupper,en-gruppe') ($varianter -join ',')
+
+# Nøklene i frontend og i FacetCountCacheDimensions. API-et hopper over ukjente nøkler
+# uten å feile, så en skrivefeil ville gitt en raskere måling.
+$alleGrupper = [string]@($eps | Where-Object { $_.Endpoint -eq 'FacetCounts' -and $_.Variant -eq 'alle-grupper' })[0].Path
+$register = Get-Content (Join-Path $PSScriptRoot '../../Artskart3.Core/Application/Services/FacetCountCacheDimensions.cs') -Raw
+$brukt = @([regex]::Matches($alleGrupper, '(?:dimensions|boolFilters)=([^&]+)') | ForEach-Object { $_.Groups[1].Value -split ',' })
+$ukjente = @($brukt | Where-Object { $register -notmatch "`"$_`"" })
+Assert-Perf 'Gruppene finnes i API-et' ($brukt.Count -eq 9 -and $ukjente.Count -eq 0) "$($brukt.Count) nøkler, ukjente: $($ukjente -join ', ')"
+
+# Varianten en-gruppe teller atferd. Filtrerte casene på den, ville de ikke dekket det de skal.
+$medAtferd = @($fasettCase | Where-Object { $_.Filter.ContainsKey('behaviorIds') })
+Assert-Perf 'Ingen fasett-case filtrerer på atferd' ($medAtferd.Count -eq 0) "$($medAtferd.Count) case"
 
 # ---------------------------------------------------------------------------
 # Oppdagelseshjelperne

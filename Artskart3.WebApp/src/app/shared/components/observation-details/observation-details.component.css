@@ -28,9 +28,9 @@ dialog[open] {
 }
 dialog.expanded {
   position: fixed;
-  inset: 5rem 1rem 1rem;
-  width: calc(100vw - 2rem);
-  height: calc(100dvh - 6rem);
+  inset: 1rem 0.5rem;
+  width: calc(100vw - 1rem);
+  height: calc(100dvh - 2rem);
   max-height: none;
 }
 dialog::backdrop {
@@ -161,6 +161,13 @@ dt {
 dd {
   margin: 0;
 }
+dl:has(+ .original-link) {
+  margin-bottom: 0;
+}
+.original-link {
+  font-size: 0.875rem;
+  margin: 0.6rem 0 1.25rem;
+}
 dd.empty,
 dd .note {
   font-style: italic;
@@ -168,6 +175,45 @@ dd .note {
 }
 .registration-marker {
   vertical-align: middle;
+}
+.masked-position {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: 0.6rem 0.25rem;
+  margin-top: 0.6rem;
+}
+.masked-position p {
+  margin: 0;
+}
+.masked-position a {
+  grid-column: 2;
+  justify-self: start;
+}
+.annotations {
+  font-size: 0.875rem;
+  margin: 1.25rem 0;
+  overflow-wrap: anywhere;
+}
+.annotations ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.annotations > ul > li + li {
+  margin-top: 0.75rem;
+}
+.annotations p {
+  margin: 0.25rem 0;
+}
+.annotations .byline {
+  color: var(--adb-text-base-secondary);
+}
+.annotations .arrow {
+  margin: 0 0.25rem;
+}
+.annotations ins {
+  font-weight: 700;
+  text-decoration: none;
 }
 .maps {
   display: grid;

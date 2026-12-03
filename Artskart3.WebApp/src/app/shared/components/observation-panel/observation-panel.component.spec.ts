@@ -9,6 +9,7 @@ import { HttpErrorResponse } from '@angular/common/http';
 import { ObservationService } from '@shared/services/observation/observation.service';
 import { ObservationDetailDto } from '@shared/types/api.types';
 import { ObservationPanelComponent } from './observation-panel.component';
+import { ViewPreferencesService } from '@shared/services/view-preferences/view-preferences.service';
 
 describe('ObservationPanel', () => {
   let harness: RouterTestingHarness;
@@ -40,7 +41,7 @@ describe('ObservationPanel', () => {
           withComponentInputBinding(),
         ),
         provideLocationMocks(),
-        { provide: ObservationService, useValue: { getDetail, findIdByOccurrenceId } },
+        { provide: ObservationService, useValue: { getDetail, findIdByOccurrenceId, getAnnotations: () => of([]) } },
       ],
     }).compileComponents();
     harness = await RouterTestingHarness.create();
@@ -50,6 +51,8 @@ describe('ObservationPanel', () => {
     expect(ref).toBe(panel);
     harness.fixture.detectChanges();
   });
+
+  afterEach(() => localStorage.clear());
 
   it('loads a direct URL as one observation and handles invalid IDs without a request', async () => {
     await harness.navigateByUrl('/?observationId=42', ObservationPanelComponent);
@@ -159,7 +162,7 @@ describe('ObservationPanel', () => {
 
   it('preserves the list, follows tree order, wraps, and records browser history', async () => {
     const list = panel.list()!;
-    list.currentFilter.set('location');
+    TestBed.inject(ViewPreferencesService).setObservationGrouping('location');
     await harness.fixture.whenStable();
     expect(list.orderedObservationIds()).toEqual([2, 1]);
     panel.open(2);

@@ -49,8 +49,17 @@
   font-size: 0.875rem;
 }
 
+.precision {
+  color: var(--adb-text-base-secondary);
+}
+
 .filter {
   margin: 1rem 0 0 auto;
+}
+
+.observation-list > app-loading-indicator {
+  display: block;
+  margin-block-start: var(--adb-spacing-md);
 }
 
 .retry {
@@ -80,3 +89,4 @@
   white-space: nowrap;
   border: 0;
 }
+

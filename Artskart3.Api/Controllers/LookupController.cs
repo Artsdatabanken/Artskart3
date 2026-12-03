@@ -94,6 +94,23 @@ public class LookupController : ControllerBase
     }
 
     /// <summary>
+    /// Omrisset av et verneområde. ID-en er en query-parameter fordi den inneholder
+    /// mellomrom, f.eks. «Naturbase VV00001870».
+    /// </summary>
+    [HttpGet("RestrictedAreaOutline")]
+    [Produces("application/json")]
+    public async Task<ActionResult<RestrictedAreaOutlineDto>> GetRestrictedAreaOutline([FromQuery] string fid, CancellationToken cancellationToken = default)
+    {
+        if (string.IsNullOrWhiteSpace(fid))
+        {
+            return BadRequest(new { error = "fid is required." });
+        }
+
+        var outline = await _lookupService.GetRestrictedAreaOutlineAsync(fid, cancellationToken);
+        return outline == null ? NotFound() : Ok(outline);
+    }
+
+    /// <summary>
     /// Returns all institutions, intended for populating filter dropdowns.
     /// </summary>
     [HttpGet("Institutions")]
@@ -217,6 +234,19 @@ public class LookupController : ControllerBase
 
         var result = await _lookupService.SearchCatalogNumbersAsync(search, maxCount, cancellationToken);
         return Ok(result);
+    }
+
+    /// <summary>
+    /// Et bokmerke fra Artskart 2 (#bookmark/&lt;guid&gt;), som Artskart 2-filter-JSON. Frontend oversetter
+    /// det på samme måte som gamle filterlenker.
+    /// </summary>
+    [HttpGet("Artskart2Bookmarks/{id:guid}")]
+    [Produces("application/json")]
+    [EnableRateLimiting(SearchConstants.SearchRateLimitPolicy)]
+    public async Task<IActionResult> GetArtskart2Bookmark(Guid id, CancellationToken cancellationToken = default)
+    {
+        var json = await _lookupService.GetArtskart2BookmarkAsync(id, cancellationToken);
+        return json == null ? NotFound() : Content(json, "application/json");
     }
 
     /// <summary>

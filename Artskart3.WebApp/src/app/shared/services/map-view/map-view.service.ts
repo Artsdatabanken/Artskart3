@@ -1,4 +1,4 @@
-import { Service, signal } from '@angular/core';
+import { Service, computed, signal } from '@angular/core';
 
 /** [minX, minY, maxX, maxY] i kartets projeksjon (EPSG:25833). */
 export type MapExtent = [number, number, number, number];
@@ -15,9 +15,24 @@ const MIN_POINT_RADIUS_METERS = 5000;
 export class MapViewService {
   readonly currentExtent = signal<MapExtent | null>(null);
   readonly requestedExtent = signal<MapExtent | null>(null);
+  readonly intendedExtent = computed(() => this.requestedExtent() ?? this.currentExtent());
+
+  private fitRequests = 0;
 
   requestFit(extent: MapExtent): void {
+    this.fitRequests++;
     this.requestedExtent.set(extent);
+  }
+
+  /**
+   * For a fit whose extent arrives later. The returned function only fits when nothing else has
+   * asked for a fit in the meantime, so a slow answer can't pull the map away from a later request.
+   */
+  reserveFit(): (extent: MapExtent) => void {
+    const reservation = ++this.fitRequests;
+    return (extent) => {
+      if (reservation === this.fitRequests) this.requestFit(extent);
+    };
   }
 
   /** Zoomer til punktet med koordinatpresisjonen rundt, men aldri tettere enn 10 × 10 km. */
