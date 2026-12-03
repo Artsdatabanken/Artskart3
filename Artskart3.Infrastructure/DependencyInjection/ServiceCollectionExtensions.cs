@@ -56,6 +56,7 @@ public static class ServiceCollectionExtensions
         services.AddScoped<IExportService, ExportService>();
         services.AddSingleton<IAnonymousUserTokenService, AnonymousUserTokenService>();
         services.AddScoped<ISavedFilterService, SavedFilterService>();
+        services.AddScoped<IFilterUsageService, FilterUsageService>();
         services.AddSingleton<ExportColumnRegistry>();
         services.AddScoped<IBlobStorageService, BlobStorageService>();
         services.AddScoped<IAreaCountCacheService, AreaCountCacheService>();

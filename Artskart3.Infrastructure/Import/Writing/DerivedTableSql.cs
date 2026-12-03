@@ -68,7 +68,7 @@ public static class DerivedTableSql
     public static string FullScript => string.Join("\n\n", Steps.Select(x => x.Sql));
 
     /// <summary>
-    /// De tre kolonnene på <c>Observation</c> som utledes av barnetabellene, og som
+    /// Kolonnene på <c>Observation</c> som utledes av barnetabellene, og som
     /// derfor ikke kan settes før barna er skrevet (plan 4.5 punkt 10).
     ///
     /// <c>RegistrationStatusId</c>: 1 = funn, 2 = ikke funnet (<c>Absent</c>, tagg 5),
@@ -79,6 +79,11 @@ public static class DerivedTableSql
     /// <see cref="ImportStagingSchema"/> har dem — men de er regnet ut fra den samme
     /// minnestrukturen. Her kommer de fra radene som faktisk ble skrevet, og det er den
     /// kilden de avledede tabellene må stemme med.
+    ///
+    /// <c>Validated</c> (tagg 3), <c>QualityIssue</c> (tagg 8) og <c>GbifId</c> (fra
+    /// lenken i <c>ObservationDetails.Notes</c>) er eksportens kolonner, med samme
+    /// regler som <c>Scripts/BackfillObservationExportColumns.sql</c>. Til forskjell fra
+    /// backfillen settes de alltid, så de går tilbake til 0 og NULL når kilden forsvinner.
     /// </summary>
     private static string ObservationColumns => """
         UPDATE o
@@ -91,7 +96,16 @@ public static class DerivedTableSql
                              WHERE t.ObservationId = o.Id AND t.TagId = 5) THEN 2
                 ELSE 1 END,
             o.BehaviorId = (SELECT CAST(MIN(b.BehaviorId) AS TINYINT)
-                            FROM dbo.ObservationBehaviors b WHERE b.ObservationId = o.Id)
+                            FROM dbo.ObservationBehaviors b WHERE b.ObservationId = o.Id),
+            o.Validated = CASE WHEN EXISTS (SELECT 1 FROM dbo.ObservationTags t
+                                            WHERE t.ObservationId = o.Id AND t.TagId = 3) THEN 1 ELSE 0 END,
+            o.QualityIssue = CASE WHEN EXISTS (SELECT 1 FROM dbo.ObservationTags t
+                                               WHERE t.ObservationId = o.Id AND t.TagId = 8) THEN 1 ELSE 0 END,
+            o.GbifId = (SELECT CASE WHEN g.GbifId > 0 THEN g.GbifId END
+                        FROM dbo.ObservationDetails d
+                        CROSS APPLY (SELECT SUBSTRING(d.Notes, CHARINDEX('gbif.org/occurrence/', d.Notes) + 20, 30) AS Hale) h
+                        CROSS APPLY (SELECT TRY_CAST(LEFT(h.Hale, PATINDEX('%[^0-9]%', h.Hale + 'x') - 1) AS BIGINT) AS GbifId) g
+                        WHERE d.Id = o.Id AND d.Notes LIKE '%gbif.org/occurrence/%')
         FROM dbo.Observation o
         INNER JOIN #stg_Observation s ON s.ProxyId = o.ProxyId;
         """;

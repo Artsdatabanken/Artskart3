@@ -9,6 +9,7 @@ kjøre når som helst; alt som skriver skal avklares først, og mot hvilken inst
 | Skript | Gjør | Skriver | Når |
 |---|---|---|---|
 | `BackfillAll.sql` | Autoritativ datafylling av `ObservationEntityIndex` og de denormaliserte filterkolonnene | **Ja** | Kjøres av migrasjon — ikke for hånd |
+| `BackfillObservationExportColumns.sql` | Fyller eksportkolonnene `Validated`, `QualityIssue` og `GbifId` på `Observation` | **Ja** | Kjøres av migrasjon; for hånd som reparasjon. Slett vannmerkene `I1_`/`I2_` i `BackfillProgress` først for full gjennomgang |
 | `BuildAreaCountCache.sql` | Bygger områdebufferen (`AreaCountCacheLevel1/2`) | **Ja** | Etter endring i dimensjonsregisteret, eller når bufferen er stale |
 | `BuildLocationCountCache.sql` | Bygger lokasjonsbufferen (`LocationCountCacheLevel1`) | **Ja** | Samme som over, men **alltid etter** `BuildAreaCountCache.sql` — den låner bøttene derfra og nekter å bygge på foreldede. ~6 min over 134 mill. kilderader |
 | `BuildFacetCountCache.sql` | Bygger fasett-bufferen (`FacetCountCacheLevel0/1/2`) | **Ja** | Etter hver kjøring av `BuildAreaCountCache.sql`, som nummererer bøttene på nytt, og etter hver import. Til da telles områder og prosjekter direkte. Ikke kjør de to samtidig |

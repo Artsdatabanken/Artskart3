@@ -199,6 +199,22 @@ public class DerivedTableSqlTests
     // --- Observasjonskolonnene ---------------------------------------------
 
     /// <summary>
+    /// Eksportkolonnene skrives av importen med backfillens regler: validert fra tagg 3,
+    /// kvalitetsproblem fra tagg 8 og GBIF-nøkkelen fra lenken i notatene.
+    /// </summary>
+    [Fact]
+    public void Eksportkolonnene_utledes_av_taggene_og_notatene()
+    {
+        var sql = Steg("Observation (utledede");
+
+        sql.Should().Contain("o.Validated = CASE WHEN EXISTS");
+        sql.Should().Contain("t.TagId = 3");
+        sql.Should().Contain("o.QualityIssue = CASE WHEN EXISTS");
+        sql.Should().Contain("t.TagId = 8");
+        sql.Should().Contain("o.GbifId =").And.Contain("'gbif.org/occurrence/'");
+    }
+
+    /// <summary>
     /// 3 = ikke gjenfunnet (tagg 6) slår 2 = ikke funnet (tagg 5). Rekkefølgen er
     /// backfillens.
     /// </summary>

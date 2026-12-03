@@ -4,6 +4,18 @@ public class CsvExportOptions
 {
     public BlobStorageOptions BlobStorage { get; set; } = new();
     public ExportWorkerOptions Worker { get; set; } = new();
+
+    /// <summary>
+    /// Basis-URL til Artskart, uten etterfølgende skråstrek. Brukes til kolonnen
+    /// «Link til funndetaljer», som blir <c>{WebAppBaseUrl}/?observationId={id}</c>
+    /// — køparameteren observation-panel.component.ts alt leser.
+    ///
+    /// Workeren kjenner ikke sin egen offentlige adresse, og en eksportfil kan
+    /// lastes ned lenge etter at den ble laget, så lenken må være absolutt.
+    /// Standardverdien er produksjon; andre miljøer setter
+    /// CsvExport__WebAppBaseUrl.
+    /// </summary>
+    public string WebAppBaseUrl { get; set; } = "https://artskart3.artsdatabanken.no";
 }
 
 public class BlobStorageOptions

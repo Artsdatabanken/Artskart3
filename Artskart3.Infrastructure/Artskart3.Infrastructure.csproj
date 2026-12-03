@@ -44,6 +44,7 @@
     <EmbeddedResource Include="..\Scripts\BuildFacetCountCache.sql" Link="Scripts\BuildFacetCountCache.sql" />
     <EmbeddedResource Include="..\Scripts\FillOrderTaxonIdWithHigherTaxa.sql" Link="Scripts\FillOrderTaxonIdWithHigherTaxa.sql" />
     <EmbeddedResource Include="..\Scripts\BuildHistoricalAreaLocations.sql" Link="Scripts\BuildHistoricalAreaLocations.sql" />
+    <EmbeddedResource Include="..\Scripts\BackfillObservationExportColumns.sql" Link="Scripts\BackfillObservationExportColumns.sql" />
 
     <!-- Samme begrunnelse for SRID-ommerkingen: migrasjonen
          RelabelGeometrySridTo25833 og den manuelle kjøringen skal være samme SQL. -->

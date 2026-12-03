@@ -810,6 +810,27 @@ namespace Artskart3.Infrastructure.Migrations
                     b.ToTable("Filter", (string)null);
                 });
 
+            modelBuilder.Entity("Artskart3.Core.Domain.Entities.FilterUsage", b =>
+                {
+                    b.Property<DateOnly>("Day")
+                        .HasColumnType("date");
+
+                    b.Property<string>("FilterTypes")
+                        .HasMaxLength(400)
+                        .IsUnicode(false)
+                        .HasColumnType("varchar(400)");
+
+                    b.Property<int>("AppliedCount")
+                        .HasColumnType("int");
+
+                    b.Property<int>("UsedCount")
+                        .HasColumnType("int");
+
+                    b.HasKey("Day", "FilterTypes");
+
+                    b.ToTable("FilterUsage", (string)null);
+                });
+
             modelBuilder.Entity("Artskart3.Core.Domain.Entities.GeometryColumn", b =>
                 {
                     b.Property<string>("FTableCatalog")
@@ -1693,6 +1714,9 @@ namespace Artskart3.Infrastructure.Migrations
                     b.Property<int>("East")
                         .HasColumnType("int");
 
+                    b.Property<long?>("GbifId")
+                        .HasColumnType("bigint");
+
                     b.Property<bool>("HasAnnotations")
                         .HasColumnType("bit");
 
@@ -1760,6 +1784,11 @@ namespace Artskart3.Infrastructure.Migrations
                         .HasMaxLength(255)
                         .HasColumnType("nvarchar(255)");
 
+                    b.Property<bool>("QualityIssue")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bit")
+                        .HasDefaultValue(false);
+
                     b.Property<byte>("RegistrationStatusId")
                         .ValueGeneratedOnAdd()
                         .HasColumnType("tinyint")
@@ -1783,6 +1812,11 @@ namespace Artskart3.Infrastructure.Migrations
 
                     b.Property<DateTime>("UpdatedAt")
                         .HasColumnType("datetime2");
+
+                    b.Property<bool>("Validated")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bit")
+                        .HasDefaultValue(false);
 
                     b.Property<int?>("YearCollected")
                         .ValueGeneratedOnAddOrUpdate()
@@ -2935,10 +2969,18 @@ namespace Artskart3.Infrastructure.Migrations
 
                     SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<int>("Id"));
 
+                    b.Property<bool>("Cancelled")
+                        .HasColumnType("bit");
+
                     b.Property<string>("Endpoint")
                         .IsRequired()
                         .HasMaxLength(256)
                         .HasColumnType("nvarchar(256)");
+
+                    b.Property<string>("FilterTypes")
+                        .HasMaxLength(400)
+                        .IsUnicode(false)
+                        .HasColumnType("varchar(400)");
 
                     b.Property<DateTime>("OccurredAt")
                         .ValueGeneratedOnAdd()

@@ -370,6 +370,47 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/FilterUsage": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: {
+            parameters: {
+                query?: {
+                    used?: boolean;
+                };
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: {
+                content: {
+                    "application/json": components["schemas"]["ObservationSearchFilterDto"];
+                    "text/json": components["schemas"]["ObservationSearchFilterDto"];
+                    "application/*+json": components["schemas"]["ObservationSearchFilterDto"];
+                };
+            };
+            responses: {
+                /** @description No Content */
+                204: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/Lookup/Categories": {
         parameters: {
             query?: never;
@@ -1866,6 +1907,51 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/Search/FacetCounts": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: {
+            parameters: {
+                query?: {
+                    dimensions?: string;
+                    boolFilters?: string;
+                    includeAreas?: boolean;
+                };
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: {
+                content: {
+                    "application/json": components["schemas"]["ObservationSearchFilterDto"];
+                    "text/json": components["schemas"]["ObservationSearchFilterDto"];
+                    "application/*+json": components["schemas"]["ObservationSearchFilterDto"];
+                };
+            };
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["FacetCountsResponseDto"];
+                    };
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/Search/Species": {
         parameters: {
             query?: never;
@@ -2349,6 +2435,34 @@ export interface components {
             exportName?: string;
             /** Format: int32 */
             hardLimit?: number;
+        };
+        FacetAreaCountDto: {
+            fid: string;
+            /** Format: int32 */
+            count?: number;
+        };
+        FacetBoolCountsDto: {
+            key: string;
+            /** Format: int32 */
+            whenTrue?: number;
+            /** Format: int32 */
+            whenFalse?: null | number;
+        };
+        FacetBucketDto: {
+            /** Format: int32 */
+            id?: number;
+            /** Format: int32 */
+            count?: number;
+        };
+        FacetCountsDto: {
+            key: string;
+            buckets: components["schemas"]["FacetBucketDto"][];
+            source: string;
+        };
+        FacetCountsResponseDto: {
+            dimensions: components["schemas"]["FacetCountsDto"][];
+            boolFilters: components["schemas"]["FacetBoolCountsDto"][];
+            areas: components["schemas"]["FacetAreaCountDto"][];
         };
         /** @enum {string} */
         HiddenObservationFilter: "Exclude" | "Include" | "Only";
