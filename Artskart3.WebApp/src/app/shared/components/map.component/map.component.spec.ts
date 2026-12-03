@@ -30,6 +30,7 @@ import TileLayer from 'ol/layer/Tile';
 import ImageWMS from 'ol/source/ImageWMS';
 import TileWMS from 'ol/source/TileWMS';
 import WMTS from 'ol/source/WMTS';
+import XYZ from 'ol/source/XYZ';
 import type { default as Tile, LoadFunction } from 'ol/Tile';
 import { ImageSourceEvent, type ImageSourceEventTypes } from 'ol/source/Image';
 import type ImageWrapper from 'ol/Image';
@@ -2276,6 +2277,37 @@ describe('MapComponent', () => {
       (adopted('nib').getSource() as WMTS).getTileLoadFunction()(tile, 'https://nib.test/tile?x=1');
 
       expect(loadTile).toHaveBeenCalledWith(tile, 'https://nib.test/tile?x=1&token=a%2Bb%2Fc%3D');
+    });
+
+    it('adds the Svalbard orthophotos on their own UTM 33 grid as a hidden base map', () => {
+      component['setupBaseMapLayers']();
+
+      expect(adoptLayer).toHaveBeenCalledWith('svalbardbilder', expect.any(TileLayer), { base: 'regional' });
+      const layer = adopted('svalbardbilder');
+      const source = layer.getSource() as WMTS;
+      expect(layer.getVisible()).toBe(false);
+      expect(source.getLayer()).toBe('Basisdata_NP_Ortofoto_Svalbard_WMTS_25833');
+      expect(source.getMatrixSet()).toBe('default028mm');
+      expect(source.getProjection()?.getCode()).toBe('EPSG:25833');
+      expect(source.getTileLoadFunction()).toBe(component['loadTile']);
+      expect(source.getTileGrid()?.getOrigin(0)).toEqual([-5120900, 9998100]);
+      expect(source.getTileGrid()?.getResolution(17)).toBeCloseTo(0.1653649, 6);
+    });
+
+    it('adds the Jan Mayen images as a hidden base map from MapProxy\'s TMS tiles, rows counted from the bottom', () => {
+      component['setupBaseMapLayers']();
+
+      expect(adoptLayer).toHaveBeenCalledWith('janmayenbilder', expect.any(TileLayer), { base: 'regional' });
+      const layer = adopted('janmayenbilder');
+      const source = layer.getSource() as XYZ;
+      expect(layer.getVisible()).toBe(false);
+      expect(source.getProjection()?.getCode()).toBe('EPSG:25833');
+      expect(source.getTileLoadFunction()).toBe(component['loadTile']);
+      expect(source.getTileGrid()?.getOrigin(0)).toEqual([-400000, 8100000]);
+      expect(source.getTileGrid()?.getResolution(13)).toBeCloseTo(2.6458386, 6);
+      expect(source.getTileUrlFunction()([11, 23, 21], 1, getProjection('EPSG:25833')!)).toBe(
+        'https://mapproxy.test.artsdatabanken.no/tms/1.0.0/janmayen/EPSG25833/11/23/15.jpeg',
+      );
     });
 
     it('requests Kartverket topo tiles in UTM 33 with all 19 levels', () => {

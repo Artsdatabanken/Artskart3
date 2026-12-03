@@ -87,7 +87,9 @@ import TileWMS from 'ol/source/TileWMS';
 import ImageLayer from 'ol/layer/Image';
 import ImageWMS from 'ol/source/ImageWMS';
 import WMTS from 'ol/source/WMTS';
+import XYZ from 'ol/source/XYZ';
 import WMTSTileGrid from 'ol/tilegrid/WMTS';
+import TileGrid from 'ol/tilegrid/TileGrid';
 import { createForProjection } from 'ol/tilegrid';
 import { getTopLeft, getWidth } from 'ol/extent';
 import type ImageWrapper from 'ol/Image';
@@ -105,6 +107,9 @@ import {
   registrationStatusOf,
 } from './map-feature-styles';
 import { MAP_CONSTANTS } from '@core/constants/map-constants';
+
+const npolarUtm33Resolutions = (levels: number): number[] =>
+  Array.from({ length: levels }, (_, z) => MAP_CONSTANTS.NPOLAR_UTM33_LEVEL0_RESOLUTION / 2 ** z);
 
 @Component({
   selector: 'app-map',
@@ -571,6 +576,8 @@ export class MapComponent implements AfterViewInit, OnDestroy {
     this.map.addLayer(this.withTileLoader(nbicMapPresets.svalbardBaseLayer, this.loadTile));
     this.map.addLayer(this.withTileLoader(nbicMapPresets.janmayenBaseLayer, this.loadTile));
     this.map.adoptLayer(nbicMapPresets.nib.id, this.createNibLayer(), { base: 'regional' });
+    this.map.adoptLayer('svalbardbilder', this.createSvalbardImageryLayer(), { base: 'regional' });
+    this.map.adoptLayer('janmayenbilder', this.createJanMayenImageryLayer(), { base: 'regional' });
   }
 
   /**
@@ -598,6 +605,53 @@ export class MapComponent implements AfterViewInit, OnDestroy {
         crossOrigin: 'anonymous',
         attributions: 'Kartverket',
         tileLoadFunction: (tile, src) => this.loadTile(tile, this.withNibToken(src)),
+      }),
+    });
+  }
+
+  /** Norsk Polarinstitutt's orthophotos of Svalbard, in UTM 33 on their own tile grid. */
+  private createSvalbardImageryLayer(): TileLayer {
+    const extent = MAP_CONSTANTS.SVALBARD_IMAGERY_EXTENT;
+    const resolutions = npolarUtm33Resolutions(MAP_CONSTANTS.SVALBARD_IMAGERY_LEVELS);
+    return new TileLayer({
+      visible: false,
+      extent,
+      source: new WMTS({
+        url: 'https://geodata.npolar.no/arcgis/rest/services/Basisdata/NP_Ortofoto_Svalbard_WMTS_25833/MapServer/WMTS',
+        layer: 'Basisdata_NP_Ortofoto_Svalbard_WMTS_25833',
+        matrixSet: 'default028mm',
+        format: 'image/jpgpng',
+        style: 'default',
+        projection: 'EPSG:25833',
+        tileGrid: new WMTSTileGrid({
+          origin: MAP_CONSTANTS.SVALBARD_IMAGERY_ORIGIN,
+          extent,
+          resolutions,
+          matrixIds: resolutions.map((_, z) => String(z)),
+        }),
+        crossOrigin: 'anonymous',
+        attributions: 'Norsk Polarinstitutt',
+        tileLoadFunction: this.loadTile,
+      }),
+    });
+  }
+
+  /** Norsk Polarinstitutt's satellite images of Jan Mayen, which Artsdatabanken's MapProxy reprojects to UTM 33. */
+  private createJanMayenImageryLayer(): TileLayer {
+    return new TileLayer({
+      visible: false,
+      extent: MAP_CONSTANTS.JAN_MAYEN_IMAGERY_EXTENT,
+      // TMS, because MapProxy sends cache headers for TMS tiles but not for WMS images
+      source: new XYZ({
+        url: 'https://mapproxy.test.artsdatabanken.no/tms/1.0.0/janmayen/EPSG25833/{z}/{x}/{-y}.jpeg',
+        projection: 'EPSG:25833',
+        tileGrid: new TileGrid({
+          extent: MAP_CONSTANTS.JAN_MAYEN_IMAGERY_GRID_EXTENT,
+          resolutions: npolarUtm33Resolutions(MAP_CONSTANTS.JAN_MAYEN_IMAGERY_LEVELS),
+        }),
+        crossOrigin: 'anonymous',
+        attributions: 'Norsk Polarinstitutt, Copernicus Sentinel data',
+        tileLoadFunction: this.loadTile,
       }),
     });
   }
