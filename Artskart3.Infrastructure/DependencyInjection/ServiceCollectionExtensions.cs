@@ -34,6 +34,9 @@ public static class ServiceCollectionExtensions
         services.AddSingleton<TaxonHierarchyService>();
         services.AddSingleton<ITaxonHierarchyService>(sp => sp.GetRequiredService<TaxonHierarchyService>());
         services.AddHostedService(sp => sp.GetRequiredService<TaxonHierarchyService>());
+        services.AddSingleton<AlienSpeciesCategoryLookup>();
+        services.AddSingleton<IAlienSpeciesCategoryLookup>(sp => sp.GetRequiredService<AlienSpeciesCategoryLookup>());
+        services.AddHostedService(sp => sp.GetRequiredService<AlienSpeciesCategoryLookup>());
         services.AddScoped<ISearchService, SearchService>();
         services.AddScoped<IObservationDetailsService, ObservationDetailsService>();
         services.AddHttpClient(ObservationMapService.ClientName, client => client.Timeout = TimeSpan.FromSeconds(20));

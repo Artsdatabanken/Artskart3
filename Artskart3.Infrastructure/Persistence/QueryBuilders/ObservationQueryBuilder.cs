@@ -6,8 +6,6 @@ using Artskart3.Core.Domain.Entities;
 using Artskart3.Core.Domain.Enums;
 using Artskart3.Infrastructure.Services;
 using Microsoft.EntityFrameworkCore;
-using AssessmentCategory = Artskart3.Core.Domain.Entities.Category;
-using GeographicAreaType = Artskart3.Core.Domain.Enums.AreaType;
 
 namespace Artskart3.Infrastructure.Persistence.QueryBuilders;
 
@@ -81,7 +79,12 @@ public static class ObservationQueryBuilder
             }
         }
 
-        query = ApplyCategoryFilter(context, query, filter.CategoryIds);
+        if (filter.CategoryIds is { Length: > 0 })
+        {
+            var alienSpeciesCategories = await AlienSpeciesCategoryLookup.LoadAsync(context, cancellationToken);
+            query = ApplyCategoryFilter(context, query, filter.CategoryIds, alienSpeciesCategories.ContainsKey);
+        }
+
         query = ApplyDirectFilters(query, filter);
         query = ApplyTaxonFilter(context, taxonHierarchy, query, filter);
         query = ApplyIdentifierFilters(context, query, filter);
@@ -195,43 +198,47 @@ public static class ObservationQueryBuilder
         return query;
     }
 
-    internal static IQueryable<int> SelectAlienSpeciesCategoryIds(IArtsKartDbContext context, int[] categoryIds) =>
-        context.Set<AssessmentCategory>().AsNoTracking()
-            .Where(category => categoryIds.Contains(category.Id) && category.CategoryType.Name == "Fremmedart")
-            .Select(category => category.Id);
-
+    /// <summary>
+    /// Rødlistekategorier leses fra Observation.CategoryId, fremmedartskategorier fra
+    /// den materialiserte kolonnen i indekstabellen. En gammel fremmedartskategori i
+    /// Observation.CategoryId teller ikke.
+    /// </summary>
     internal static IQueryable<Observation> ApplyCategoryFilter(
         IArtsKartDbContext context,
         IQueryable<Observation> query,
-        int[]? categoryIds)
+        int[]? categoryIds,
+        Func<int, bool> isAlienSpeciesCategory)
     {
         if (categoryIds is not { Length: > 0 })
             return query;
 
-        var alienSpeciesCategoryIds = SelectAlienSpeciesCategoryIds(context, categoryIds);
+        var alienSpeciesCategoryIds = categoryIds.Where(isAlienSpeciesCategory).Distinct().ToArray();
+        var observationCategoryIds = categoryIds.Except(alienSpeciesCategoryIds).ToArray();
+        if (alienSpeciesCategoryIds.Length == 0)
+            return query.Where(o => o.CategoryId.HasValue && observationCategoryIds.Contains(o.CategoryId.Value));
+
+        // Taksonfilteret endrer ikke svaret, siden indekstabellen bare har kategorien når
+        // taksonet har en gjeldende vurdering. Men det er søkbart på Observation, så
+        // optimizeren slipper å slå opp hver observasjon i indekstabellen.
+        var alienSpeciesTaxonIds = context.Set<TaxonAssessment>()
+            .Where(a => !a.IsDeleted && a.IsEffective && alienSpeciesCategoryIds.Contains(a.CategoryId))
+            .Select(a => a.TaxonId);
+        var entityIndex = context.Set<ObservationEntityIndex>();
+        if (observationCategoryIds.Length == 0)
+            return query.Where(o =>
+                alienSpeciesTaxonIds.Contains(o.TaxonId) &&
+                entityIndex.Any(idx =>
+                    idx.ObservationId == o.Id &&
+                    idx.AlienSpeciesCategoryId > 0 &&
+                    alienSpeciesCategoryIds.Contains(idx.AlienSpeciesCategoryId.Value)));
+
         return query.Where(o =>
-            (o.CategoryId.HasValue && categoryIds.Contains(o.CategoryId.Value) &&
-             !alienSpeciesCategoryIds.Contains(o.CategoryId.Value)) ||
-            o.Taxon.Assessments.Any(a =>
-                !a.IsDeleted &&
-                a.IsEffective &&
-                a.CategoryType.Name == "Fremmedart" &&
-                categoryIds.Contains(a.CategoryId) &&
-                a.Area == (
-                    o.Location != null &&
-                    o.Location.Areas.Any(area =>
-                        !area.IsDeleted &&
-                        area.IsCurrent &&
-                        (area.AreaTypeId == (int)GeographicAreaType.SvalbardBjørnøyaAndJanMayen ||
-                         (area.AreaTypeId == (int)GeographicAreaType.County &&
-                          area.Fid == "21"))) &&
-                    o.Taxon.Assessments.Any(s =>
-                        !s.IsDeleted &&
-                        s.IsEffective &&
-                        s.CategoryType.Name == "Fremmedart" &&
-                        s.Area == "S")
-                        ? "S"
-                        : "N")));
+            (o.CategoryId.HasValue && observationCategoryIds.Contains(o.CategoryId.Value)) ||
+            (alienSpeciesTaxonIds.Contains(o.TaxonId) &&
+             entityIndex.Any(idx =>
+                 idx.ObservationId == o.Id &&
+                 idx.AlienSpeciesCategoryId > 0 &&
+                 alienSpeciesCategoryIds.Contains(idx.AlienSpeciesCategoryId.Value))));
     }
 
     private static IQueryable<Observation> ApplyDirectFilters(

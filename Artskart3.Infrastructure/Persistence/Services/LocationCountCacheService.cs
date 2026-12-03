@@ -6,10 +6,10 @@ using Artskart3.Core.Application.Services.Interfaces;
 using Artskart3.Core.Domain.BusinessModels;
 using Artskart3.Core.Domain.Entities;
 using Artskart3.Core.Domain.Enums;
+using Artskart3.Infrastructure.Services;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
-using AssessmentCategory = Artskart3.Core.Domain.Entities.Category;
 
 namespace Artskart3.Infrastructure.Persistence.Services;
 
@@ -57,19 +57,22 @@ public class LocationCountCacheService : ILocationCountCacheService
     private readonly IAreaHierarchyService _areaHierarchy;
     private readonly LocationCountCacheOptions _options;
     private readonly ILogger<LocationCountCacheService> _logger;
+    private readonly IAlienSpeciesCategoryLookup _alienSpeciesCategories;
 
     public LocationCountCacheService(
         IArtsKartDbContext context,
         ITaxonHierarchyService taxonHierarchy,
         IAreaHierarchyService areaHierarchy,
         IOptions<LocationCountCacheOptions> options,
-        ILogger<LocationCountCacheService> logger)
+        ILogger<LocationCountCacheService> logger,
+        IAlienSpeciesCategoryLookup? alienSpeciesCategories = null)
     {
         _context = context;
         _taxonHierarchy = taxonHierarchy;
         _areaHierarchy = areaHierarchy;
         _options = options.Value;
         _logger = logger;
+        _alienSpeciesCategories = alienSpeciesCategories ?? AlienSpeciesCategoryLookup.FromDatabase(context);
     }
 
     /// <summary>Én dimensjon med bøttene ferdig oppløst til id-er eller et intervall.</summary>
@@ -172,8 +175,7 @@ public class LocationCountCacheService : ILocationCountCacheService
         if (filter.HasLocationBasedAreas || filter.HasLocationLists)
             return (false, null, null);
 
-        if (filter.CategoryIds?.Length > 0 && await ContainsAlienSpeciesCategoryAsync(
-                filter.CategoryIds, cancellationToken))
+        if (filter.CategoryIds?.Any(_alienSpeciesCategories.Categories.ContainsKey) == true)
             return (false, null, null);
 
         var dimensionContext = new CacheDimensionContext(filter, _taxonHierarchy, _areaHierarchy);
@@ -478,14 +480,4 @@ public class LocationCountCacheService : ILocationCountCacheService
                 })
             .ToListAsync(cancellationToken);
     }
-
-    private Task<bool> ContainsAlienSpeciesCategoryAsync(
-        int[] categoryIds, CancellationToken cancellationToken) =>
-        _context.Set<AssessmentCategory>().AsNoTracking()
-            .AnyAsync(
-                category =>
-                    categoryIds.Contains(category.Id) &&
-                    !category.IsDeleted &&
-                    category.CategoryType.Name == "Fremmedart",
-                cancellationToken);
 }

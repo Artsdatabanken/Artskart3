@@ -62,7 +62,22 @@ public class ObservationQueryBuilderTests
         reclassified.CategoryId = legacyAlien.Id;
         var redListed = CreateObservation(2, taxonId: 2);
         redListed.CategoryId = redList.Id;
-        SeedObservations(context, reclassified, redListed);
+        var notYetMaterialized = CreateObservation(3);
+        SeedObservations(context, reclassified, redListed, notYetMaterialized);
+        context.Set<ObservationEntityIndex>().AddRange(
+            new ObservationEntityIndex
+            {
+                ObservationId = reclassified.Id,
+                EntityTypeId = (int)ObservationIndexEntityType.Municipality,
+                EntityId = 301,
+                AlienSpeciesCategoryId = effectiveAlien.Id
+            },
+            new ObservationEntityIndex
+            {
+                ObservationId = notYetMaterialized.Id,
+                EntityTypeId = (int)ObservationIndexEntityType.Municipality,
+                EntityId = 301
+            });
         context.SaveChanges();
 
         var filter = new ObservationSearchFilterDto { CategoryIds = [legacyAlien.Id, redList.Id] };
@@ -70,6 +85,9 @@ public class ObservationQueryBuilderTests
 
         filter.CategoryIds = [effectiveAlien.Id, redList.Id];
         Apply(context, filter).Select(o => o.Id).Should().BeEquivalentTo([reclassified.Id, redListed.Id]);
+
+        filter.CategoryIds = [effectiveAlien.Id];
+        Apply(context, filter).Should().ContainSingle().Which.Id.Should().Be(reclassified.Id);
     }
 
     [Fact]
