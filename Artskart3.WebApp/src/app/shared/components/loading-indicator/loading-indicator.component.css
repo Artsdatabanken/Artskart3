@@ -50,6 +50,7 @@
   aspect-ratio: 1;
   position: relative;
   flex: 0 0 var(--loader-size, 80px);
+  isolation: isolate;
   --loader-border-size: 8px;
 }
 
