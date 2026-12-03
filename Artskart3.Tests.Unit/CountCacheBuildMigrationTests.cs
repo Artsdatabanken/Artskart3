@@ -58,9 +58,9 @@ namespace Artskart3.Tests.Unit;
 /// kjørt, og det er bortkastet når ingenting den trenger er endret.
 ///
 /// TABELLER SKRIPTENE IKKE NEVNER, ER OGSÅ UNNTATT
-/// En ny tabell, eller en ny kolonne i en tabell som ikke står i noe skript
-/// byggemigrasjonen kjører, kan ikke stoppe den. Tas tabellen senere i bruk i et
-/// skript, feiler vakten igjen.
+/// En ny tabell, eller en ny kolonne i en tabell som ikke står i koden til noe skript
+/// byggemigrasjonen kjører, kan ikke stoppe den. Kommentarer teller ikke. Tas tabellen
+/// senere i bruk i et skript, feiler vakten igjen.
 ///
 /// NÅR DENNE FEILER
 /// Noen har lagt til en senere migrasjon som gjør mer enn å endre indekser eller
@@ -189,10 +189,13 @@ public class CountCacheBuildMigrationTests
     private static bool NevntIByggeskriptene(string tabell) =>
         Regex.IsMatch(Byggeskriptene.Value, $@"\b{Regex.Escape(tabell)}\b", RegexOptions.IgnoreCase);
 
-    private static readonly Lazy<string> Byggeskriptene = new(() => string.Join('\n',
+    private static readonly Lazy<string> Byggeskriptene = new(() => UtenKommentarer(string.Join('\n',
         ((Migration)Activator.CreateInstance(typeof(Byggemigrasjonen))!).UpOperations
             .OfType<SqlOperation>()
-            .Select(o => o.Sql)));
+            .Select(o => o.Sql))));
+
+    private static string UtenKommentarer(string sql) =>
+        Regex.Replace(Regex.Replace(sql, @"/\*.*?\*/", " ", RegexOptions.Singleline), "--[^\n]*", " ");
 
     private sealed class LagerIndeks : Migration
     {

@@ -98,6 +98,7 @@ public class SearchController : ControllerBase
             }
 
             var locations = await _searchService.GetLocationsAsync(filter, cancellationToken);
+            SlowQueryLoggingFilter.MarkQueryDone(HttpContext);
             _logger.LogInformation("Retrieved observation location data for maxResults: {MaxResults}", filter.MaxResults);
 
             Response.ContentType = "application/json";

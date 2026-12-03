@@ -20,7 +20,8 @@ public partial class AddFilterUsage : Migration
         migrationBuilder.AddColumn<string>(
             name: "FilterTypes",
             table: "SlowQueryLog",
-            type: "nvarchar(400)",
+            type: "varchar(400)",
+            unicode: false,
             maxLength: 400,
             nullable: true);
 
@@ -29,7 +30,7 @@ public partial class AddFilterUsage : Migration
             columns: table => new
             {
                 Day = table.Column<DateOnly>(type: "date", nullable: false),
-                FilterTypes = table.Column<string>(type: "nvarchar(400)", maxLength: 400, nullable: false),
+                FilterTypes = table.Column<string>(type: "varchar(400)", unicode: false, maxLength: 400, nullable: false),
                 AppliedCount = table.Column<int>(type: "int", nullable: false),
                 UsedCount = table.Column<int>(type: "int", nullable: false)
             },

@@ -749,7 +749,8 @@ namespace Artskart3.Infrastructure.Migrations
 
                     b.Property<string>("FilterTypes")
                         .HasMaxLength(400)
-                        .HasColumnType("nvarchar(400)");
+                        .IsUnicode(false)
+                        .HasColumnType("varchar(400)");
 
                     b.Property<int>("AppliedCount")
                         .HasColumnType("int");
@@ -2859,7 +2860,8 @@ namespace Artskart3.Infrastructure.Migrations
 
                     b.Property<string>("FilterTypes")
                         .HasMaxLength(400)
-                        .HasColumnType("nvarchar(400)");
+                        .IsUnicode(false)
+                        .HasColumnType("varchar(400)");
 
                     b.Property<DateTime>("OccurredAt")
                         .ValueGeneratedOnAdd()

@@ -52,24 +52,54 @@ public class GlobalExceptionFilterTests
         context.ExceptionHandled.Should().BeTrue();
     }
 
-    [Fact]
-    public void OnException_WhenTheClientHasGone_Returns499AndLogsTheExceptionAtDebug()
+    [Theory]
+    [InlineData("cancelled")]
+    [InlineData("task cancelled")]
+    [InlineData("wrapped")]
+    public void OnException_WhenTheClientAborted_Returns499AndLogsTheAbortAtDebug(string abort)
     {
-        using var aborted = new CancellationTokenSource();
-        aborted.Cancel();
-        var exception = new InvalidOperationException("Operation cancelled by user");
-        var context = CreateExceptionContext(exception);
-        context.HttpContext.RequestAborted = aborted.Token;
+        Exception exception = abort switch
+        {
+            "cancelled" => new OperationCanceledException(),
+            "task cancelled" => new TaskCanceledException(),
+            _ => new InvalidOperationException("Wrapped", new OperationCanceledException()),
+        };
+        var context = CreateAbortedContext(exception);
 
         _sut.OnException(context);
 
         context.Result.Should().BeOfType<StatusCodeResult>()
             .Which.StatusCode.Should().Be(StatusCodes.Status499ClientClosedRequest);
         context.ExceptionHandled.Should().BeTrue();
-        _loggerMock.Verify(l => l.Log(LogLevel.Debug, It.IsAny<EventId>(), It.IsAny<It.IsAnyType>(),
+        VerifyLogged(LogLevel.Debug, exception);
+    }
+
+    [Fact]
+    public void OnException_WhenAnotherErrorCoincidesWithTheAbort_Returns499AndLogsAWarning()
+    {
+        var exception = new InvalidOperationException("Transaction was deadlocked");
+        var context = CreateAbortedContext(exception);
+
+        _sut.OnException(context);
+
+        context.Result.Should().BeOfType<StatusCodeResult>()
+            .Which.StatusCode.Should().Be(StatusCodes.Status499ClientClosedRequest);
+        VerifyLogged(LogLevel.Warning, exception);
+    }
+
+    private void VerifyLogged(LogLevel level, Exception exception)
+    {
+        _loggerMock.Verify(l => l.Log(level, It.IsAny<EventId>(), It.IsAny<It.IsAnyType>(),
             exception, It.IsAny<Func<It.IsAnyType, Exception?, string>>()), Times.Once);
-        _loggerMock.Verify(l => l.Log(It.Is<LogLevel>(level => level > LogLevel.Debug), It.IsAny<EventId>(), It.IsAny<It.IsAnyType>(),
+        _loggerMock.Verify(l => l.Log(It.Is<LogLevel>(other => other != level), It.IsAny<EventId>(), It.IsAny<It.IsAnyType>(),
             It.IsAny<Exception?>(), It.IsAny<Func<It.IsAnyType, Exception?, string>>()), Times.Never);
+    }
+
+    private static ExceptionContext CreateAbortedContext(Exception exception)
+    {
+        var context = CreateExceptionContext(exception);
+        context.HttpContext.RequestAborted = new CancellationToken(canceled: true);
+        return context;
     }
 
     [Fact]

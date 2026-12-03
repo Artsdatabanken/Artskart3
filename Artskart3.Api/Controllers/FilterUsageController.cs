@@ -14,20 +14,32 @@ namespace Artskart3.Api.Controllers;
 [AllowAnonymous]
 [Route("api/[controller]")]
 [EnableRateLimiting(SearchConstants.FilterUsageRateLimitPolicy)]
-public class FilterUsageController(IFilterUsageService filterUsageService) : ControllerBase
+public class FilterUsageController(IFilterUsageService filterUsageService, ILogger<FilterUsageController> logger) : ControllerBase
 {
+    /// <summary>Rommer et gyldig filter med god margin: et tegnet område er høyst rundt 64 kB WKT.</summary>
+    public const int MaxRequestBytes = 256 * 1024;
+
     /// <summary>
     /// Frontend melder hvert filtersteg, og en gang til med <paramref name="used"/> når filteret
-    /// har stått uendret en stund.
+    /// har stått uendret en stund. Svarer 204 også når tellingen feiler.
     /// </summary>
     [HttpPost]
+    [RequestSizeLimit(MaxRequestBytes)]
     [ProducesResponseType(StatusCodes.Status204NoContent)]
     public async Task<IActionResult> RecordFilterUsage(
         [FromQuery] bool used = false,
         [FromBody] ObservationSearchFilterDto? filter = null,
         CancellationToken cancellationToken = default)
     {
-        await filterUsageService.RecordAsync(filter, used, cancellationToken);
+        try
+        {
+            await filterUsageService.RecordAsync(filter, used, cancellationToken);
+        }
+        catch (Exception ex) when (!cancellationToken.IsCancellationRequested)
+        {
+            logger.LogWarning(ex, "Could not record filter usage");
+        }
+
         return NoContent();
     }
 }

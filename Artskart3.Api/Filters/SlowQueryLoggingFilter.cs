@@ -20,6 +20,14 @@ public class SlowQueryLoggingFilter : IAsyncActionFilter
 
     private static readonly TimeSpan SaveTimeout = TimeSpan.FromSeconds(5);
 
+    private const string QueryDoneKey = "SlowQueryLoggingFilter.QueryDone";
+
+    /// <summary>
+    /// For handlinger som strømmer svaret selv: tiden måles hit, ikke til klienten har lest alt.
+    /// </summary>
+    public static void MarkQueryDone(HttpContext httpContext) =>
+        httpContext.Items[QueryDoneKey] = Stopwatch.GetTimestamp();
+
     private readonly ILogger<SlowQueryLoggingFilter> _logger;
     private readonly IOptions<SlowQueryLoggingOptions> _options;
     private readonly IServiceScopeFactory _scopeFactory;
@@ -44,11 +52,13 @@ public class SlowQueryLoggingFilter : IAsyncActionFilter
             return;
         }
 
-        var stopwatch = Stopwatch.StartNew();
+        var start = Stopwatch.GetTimestamp();
         await next();
-        stopwatch.Stop();
+        var end = context.HttpContext.Items.TryGetValue(QueryDoneKey, out var queryDone) && queryDone is long queryDoneAt
+            ? queryDoneAt
+            : Stopwatch.GetTimestamp();
 
-        var elapsedMs = stopwatch.ElapsedMilliseconds;
+        var elapsedMs = (long)Stopwatch.GetElapsedTime(start, end).TotalMilliseconds;
 
         if (elapsedMs >= options.ThresholdMs)
         {

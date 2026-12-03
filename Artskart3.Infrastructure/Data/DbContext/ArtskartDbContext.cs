@@ -1243,7 +1243,7 @@ public partial class ArtskartDbContext : DbContext, IArtsKartDbContext
             entity.Property(e => e.Endpoint).IsRequired().HasMaxLength(256);
             entity.Property(e => e.RequestPath).HasMaxLength(2048);
             entity.Property(e => e.RequestBody).HasMaxLength(4000);
-            entity.Property(e => e.FilterTypes).HasMaxLength(ObservationFilterTypes.MaxLength);
+            entity.Property(e => e.FilterTypes).HasMaxLength(ObservationFilterTypes.MaxLength).IsUnicode(false);
             entity.Property(e => e.OccurredAt).HasDefaultValueSql("GETUTCDATE()");
 
             entity.HasIndex(e => e.Endpoint).HasDatabaseName("IX_SlowQueryLog_Endpoint");
@@ -1254,7 +1254,7 @@ public partial class ArtskartDbContext : DbContext, IArtsKartDbContext
         {
             entity.ToTable("FilterUsage");
             entity.HasKey(e => new { e.Day, e.FilterTypes });
-            entity.Property(e => e.FilterTypes).HasMaxLength(ObservationFilterTypes.MaxLength);
+            entity.Property(e => e.FilterTypes).HasMaxLength(ObservationFilterTypes.MaxLength).IsUnicode(false);
         });
 
         modelBuilder.Entity<ObservationEntityIndex>(entity =>

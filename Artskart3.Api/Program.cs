@@ -234,6 +234,20 @@ try
             limiter.QueueProcessingOrder = System.Threading.RateLimiting.QueueProcessingOrder.OldestFirst;
         });
 
+        // Et endepunkt kan bare ha én policy, så grensen per tid for filtertellingen ligger her,
+        // oppå samtidighetsgrensen over. Felles for alle klienter på API-instansen.
+        options.GlobalLimiter = PartitionedRateLimiter.Create<HttpContext, string>(context =>
+            context.Request.Path.StartsWithSegments("/api/FilterUsage", StringComparison.OrdinalIgnoreCase)
+                ? RateLimitPartition.GetTokenBucketLimiter(SearchConstants.FilterUsageRateLimitPolicy, _ => new TokenBucketRateLimiterOptions
+                {
+                    TokenLimit = 100,
+                    TokensPerPeriod = 50,
+                    ReplenishmentPeriod = TimeSpan.FromSeconds(1),
+                    QueueLimit = 0,
+                    AutoReplenishment = true,
+                })
+                : RateLimitPartition.GetNoLimiter(string.Empty));
+
         // Token kan roteres, og klient-IP er ikke betrodd her. Grensen deles
         // derfor mellom anonyme kall på hver API-instans.
         options.AddPolicy(ExportConstants.AnonymousExportStartRateLimitPolicy, context =>

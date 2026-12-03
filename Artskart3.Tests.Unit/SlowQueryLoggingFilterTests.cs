@@ -115,10 +115,24 @@ public class SlowQueryLoggingFilterTests
         mismatches.Should().BeEmpty();
     }
 
+    [Fact]
+    public async Task SlowRequest_ThatStreamsItsResponse_IsTimedUntilTheQueryIsDone()
+    {
+        await RunAsync(new Dictionary<string, object?>(), [typeof(LocationSearchFilterDto)], CancellationToken.None,
+            async httpContext =>
+            {
+                SlowQueryLoggingFilter.MarkQueryDone(httpContext);
+                await Task.Delay(300);
+            });
+
+        (await SingleLogAsync()).QueryTimeMs.Should().BeLessThan(300);
+    }
+
     private Task RunAsync(Dictionary<string, object?> arguments, params Type[] parameterTypes) =>
         RunAsync(arguments, parameterTypes, CancellationToken.None);
 
-    private async Task RunAsync(Dictionary<string, object?> arguments, Type[] parameterTypes, CancellationToken requestAborted)
+    private async Task RunAsync(Dictionary<string, object?> arguments, Type[] parameterTypes, CancellationToken requestAborted,
+        Func<HttpContext, Task>? actionBody = null)
     {
         var httpContext = new DefaultHttpContext { RequestAborted = requestAborted };
         httpContext.Request.Path = "/api/Test/Search";
@@ -133,8 +147,11 @@ public class SlowQueryLoggingFilterTests
         var controller = new TestController();
         var context = new ActionExecutingContext(actionContext, new List<IFilterMetadata>(), arguments, controller);
 
-        await _sut.OnActionExecutionAsync(context,
-            () => Task.FromResult(new ActionExecutedContext(actionContext, new List<IFilterMetadata>(), controller)));
+        await _sut.OnActionExecutionAsync(context, async () =>
+        {
+            if (actionBody != null) await actionBody(httpContext);
+            return new ActionExecutedContext(actionContext, new List<IFilterMetadata>(), controller);
+        });
     }
 
     private async Task<SlowQueryLog> SingleLogAsync()
