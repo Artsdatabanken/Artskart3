@@ -68,7 +68,7 @@ import { TranslateModule, TranslateService } from '@ngx-translate/core';
 import { ObservationService } from '@shared/services/observation/observation.service';
 import { ActiveObservationPoint, ObservationPanelComponent } from '../observation-panel/observation-panel.component';
 import { LoadingIndicatorComponent } from '../loading-indicator/loading-indicator.component';
-import { CadastralUnitDto, ObservationListInfoDto } from '@shared/types/api.types';
+import { CadastralUnitDto, ObservationListInfoDto, RestrictedAreaOutlineDto } from '@shared/types/api.types';
 import { SearchFilterService } from '@shared/services/search-filter/search-filter.service';
 import { ObservationRequestState, ObservationSelection } from '../observation-list.component/observation-list.model';
 import { MapViewService } from '@shared/services/map-view/map-view.service';
@@ -176,6 +176,7 @@ export class MapComponent implements AfterViewInit, OnDestroy {
   >();
   private mapReady = false;
   private lastValidExtent: [number, number, number, number] | null = null;
+  private selectedAreaOverlay?: string;
   private mapVisible = true;
   private visibilityObserver?: ResizeObserver;
   private initializationTimer?: ReturnType<typeof setTimeout>;
@@ -239,8 +240,25 @@ export class MapComponent implements AfterViewInit, OnDestroy {
     computation: (units, previous) => (units ? units.filter((unit) => unit != null) : (previous?.value ?? [])),
   });
 
-  private readonly _onCadastralUnitsLoaded = effect(() => {
-    this.cadastralUnitOutlines();
+  private readonly selectedRestrictedAreas = rxResource({
+    params: () => this.filterState.selectedRestrictedAreaIds(),
+    stream: ({ params: fids }) =>
+      fids.length ? forkJoin(fids.map((fid) => this.areaService.getRestrictedAreaOutline(fid).pipe(catchError(() => of(null))))) : of([]),
+  });
+
+  private readonly restrictedAreaOutlines = linkedSignal<(RestrictedAreaOutlineDto | null)[] | undefined, RestrictedAreaOutlineDto[]>({
+    source: this.selectedRestrictedAreas.value,
+    computation: (outlines, previous) => (outlines ? outlines.filter((outline) => outline != null) : (previous?.value ?? [])),
+  });
+
+  private readonly cadastralUnitFeatures = computed(() => this.areasService.buildCadastralUnitOverlayFeatures(this.cadastralUnitOutlines()));
+  private readonly restrictedAreaFeatures = computed(() =>
+    this.areasService.buildRestrictedAreaOverlayFeatures(this.restrictedAreaOutlines()),
+  );
+
+  private readonly _onOutlinesLoaded = effect(() => {
+    this.cadastralUnitFeatures();
+    this.restrictedAreaFeatures();
     untracked(() => this.updateSelectedAreaOverlays());
   });
 
@@ -1961,12 +1979,14 @@ export class MapComponent implements AfterViewInit, OnDestroy {
     const countyLevelFids = [...new Set([...countyIds, ...selectedOceanAreaFids, ...parentCountyFids])];
     const countyFeatures = this.areasService.buildOverlayFeatures(countyAreas, countyLevelFids);
     const municipalityFeatures = this.areasService.buildOverlayFeatures(municipalityAreas, municipalityIds);
-    const cadastralUnitFeatures = this.areasService.buildCadastralUnitOverlayFeatures(this.cadastralUnitOutlines());
     const combined = JSON.stringify({
       type: 'FeatureCollection',
-      features: [...countyFeatures, ...municipalityFeatures, ...cadastralUnitFeatures],
+      features: [...countyFeatures, ...municipalityFeatures, ...this.cadastralUnitFeatures(), ...this.restrictedAreaFeatures()],
     });
 
+    // Runs on every camera move, and redrawing a large protected area is slow.
+    if (combined === this.selectedAreaOverlay) return;
+    this.selectedAreaOverlay = combined;
     this.map.updateGeoJSONLayer(MAP_CONSTANTS.SELECTED_AREAS_OVERLAY_ID, combined, { mode: 'replace' });
   }
 

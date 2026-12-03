@@ -13,6 +13,7 @@ import { SavedFilterDto } from '../../types/api.types';
 import { AutocompleteComponent } from '../autocomplete/autocomplete.component';
 import { FacetCountService, FacetCountsResponse } from '../../services/facet-count/facet-count.service';
 import { ViewPreferencesService } from '../../services/view-preferences/view-preferences.service';
+import { MapViewService } from '../../services/map-view/map-view.service';
 
 function sectionTitle(item: Element): string | undefined {
   return item.querySelector(':scope > [slot="heading"]')?.textContent?.trim();
@@ -228,6 +229,54 @@ describe('SidebarComponent', () => {
       component.onRestrictedAreaSelected({ id: 400, fid: 'Naturbase VV00001234', name: 'Ytre Hvaler nasjonalpark', isCurrent: true });
 
       expect(filterState.selectedRestrictedAreaIds()).toEqual(['Naturbase VV00001234']);
+    });
+
+    describe('zooming to a picked protected area', () => {
+      const area = { id: 400, fid: 'Naturbase VV00001234', name: 'Ytre Hvaler nasjonalpark', isCurrent: true };
+      const outline = {
+        fid: area.fid,
+        wktPolygon: 'POLYGON ((1000 2000, 1400 2000, 1400 2200, 1000 2000))',
+        extent: { minX: 1000, minY: 2000, maxX: 1400, maxY: 2200 },
+      };
+
+      function flushOutline(fid = area.fid, response: object = outline) {
+        httpTesting.expectOne((req) => req.url === '/api/Lookup/RestrictedAreaOutline' && req.params.get('fid') === fid).flush(response);
+      }
+
+      it('fits the map to the area with a margin once its outline has loaded', () => {
+        component.onRestrictedAreaSelected(area);
+        flushOutline();
+
+        expect(TestBed.inject(MapViewService).requestedExtent()).toEqual([900, 1900, 1500, 2300]);
+      });
+
+      it('zooms to the latest pick even when an earlier pick loads after it', () => {
+        const smallArea = { id: 401, fid: 'Naturbase VV00005678', name: 'Lite naturreservat', isCurrent: true };
+        component.onRestrictedAreaSelected(area);
+        component.onRestrictedAreaSelected(smallArea);
+
+        flushOutline(smallArea.fid, { fid: smallArea.fid, wktPolygon: '', extent: { minX: 0, minY: 0, maxX: 40, maxY: 40 } });
+        flushOutline();
+
+        expect(TestBed.inject(MapViewService).requestedExtent()).toEqual([-10, -10, 50, 50]);
+      });
+
+      it('does not zoom when the area was removed before its outline loaded', () => {
+        component.onRestrictedAreaSelected(area);
+        filterState.removeRestrictedArea(area.fid);
+        flushOutline();
+
+        expect(TestBed.inject(MapViewService).requestedExtent()).toBeNull();
+      });
+
+      it('does not zoom away from a saved filter opened while the outline loaded', () => {
+        const mapView = TestBed.inject(MapViewService);
+        component.onRestrictedAreaSelected(area);
+        mapView.requestFit([0, 0, 50, 50]);
+        flushOutline();
+
+        expect(mapView.requestedExtent()).toEqual([0, 0, 50, 50]);
+      });
     });
 
     describe('historical area limit', () => {

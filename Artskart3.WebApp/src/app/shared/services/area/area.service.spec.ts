@@ -275,6 +275,23 @@ describe('AreaService', () => {
     });
   });
 
+  describe('getRestrictedAreaOutline', () => {
+    it('fetches the outline of an area once, however often it is asked for', () => {
+      httpTesting.expectOne('/api/Lookup/Areas');
+      const outline = { fid: 'Naturbase VV1', wktPolygon: 'POLYGON ((0 0, 1 0, 1 1, 0 0))' };
+      const received: unknown[] = [];
+
+      service.getRestrictedAreaOutline('Naturbase VV1').subscribe((o) => received.push(o));
+      httpTesting
+        .expectOne((req) => req.url === '/api/Lookup/RestrictedAreaOutline' && req.params.get('fid') === 'Naturbase VV1')
+        .flush(outline);
+      service.getRestrictedAreaOutline('Naturbase VV1').subscribe((o) => received.push(o));
+
+      httpTesting.expectNone((req) => req.url === '/api/Lookup/RestrictedAreaOutline');
+      expect(received).toEqual([outline, outline]);
+    });
+  });
+
   describe('addSearchedArea', () => {
     it('ticks a current county in the list, as all its municipalities', () => {
       flushAreas();

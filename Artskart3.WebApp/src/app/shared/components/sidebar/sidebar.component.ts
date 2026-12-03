@@ -15,6 +15,7 @@ import {
   CadastralUnitDto,
   CategoryTypeDto,
   InstitutionDto,
+  MapExtentDto,
   TaxonGroupDto,
   OrganizationDto,
   CatalogNumberMatchDto,
@@ -43,7 +44,7 @@ import { AutocompleteOptionDirective, AutocompleteSearch } from '../autocomplete
 import { HighlightTextComponent } from '../highlight-text/highlight-text.component';
 import { CadastralUnitSearchComponent } from '../cadastral-unit-search/cadastral-unit-search.component';
 import { CustomAreaControlComponent } from '../custom-area-control/custom-area-control.component';
-import { MapViewService } from '../../services/map-view/map-view.service';
+import { MapExtent, MapViewService } from '../../services/map-view/map-view.service';
 import { FacetBoolKey, FacetCountService, FacetDimensionKey } from '../../services/facet-count/facet-count.service';
 import { ViewPreferencesService } from '../../services/view-preferences/view-preferences.service';
 import { LoggingService } from '../../logging.service';
@@ -116,6 +117,13 @@ function selectAllState(ids: readonly number[], selectedIds: readonly number[]):
   const selectedCount = ids.filter((id) => selected.has(id)).length;
   if (selectedCount === 0) return 'none';
   return selectedCount === ids.length ? 'all' : 'some';
+}
+
+function withMargin(extent: MapExtentDto | undefined): MapExtent | null {
+  const { minX, minY, maxX, maxY } = extent ?? {};
+  if (minX == null || minY == null || maxX == null || maxY == null) return null;
+  const margin = Math.max(maxX - minX, maxY - minY) * 0.25;
+  return [minX - margin, minY - margin, maxX + margin, maxY + margin];
 }
 
 @Component({
@@ -602,6 +610,15 @@ export class SidebarComponent {
 
   onRestrictedAreaSelected(area: RestrictedArea): void {
     this.filterState.addRestrictedArea(area.fid);
+
+    const fit = this.mapView.reserveFit();
+    this.areaService.getRestrictedAreaOutline(area.fid).subscribe({
+      next: (outline) => {
+        const extent = withMargin(outline.extent);
+        if (extent && this.filterState.selectedRestrictedAreaIds().includes(area.fid)) fit(extent);
+      },
+      error: () => undefined,
+    });
   }
 
   readonly searchAreas: AutocompleteSearch<AreaSuggestion> = (term) =>
@@ -632,11 +649,8 @@ export class SidebarComponent {
   onCadastralUnitSelected(cadastralUnit: CadastralUnitDto): void {
     if (!cadastralUnit.id) return;
     this.filterState.addCadastralUnit(cadastralUnit.id);
-
-    const { minX, minY, maxX, maxY } = cadastralUnit.extent ?? {};
-    if (minX == null || minY == null || maxX == null || maxY == null) return;
-    const margin = Math.max(maxX - minX, maxY - minY) * 0.25;
-    this.mapView.requestFit([minX - margin, minY - margin, maxX + margin, maxY + margin]);
+    const extent = withMargin(cadastralUnit.extent);
+    if (extent) this.mapView.requestFit(extent);
   }
 
   onDatasetSelected(organization: OrganizationDto): void {
