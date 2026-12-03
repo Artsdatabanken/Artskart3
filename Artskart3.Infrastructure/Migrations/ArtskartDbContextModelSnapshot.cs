@@ -742,6 +742,27 @@ namespace Artskart3.Infrastructure.Migrations
                     b.ToTable("Filter", (string)null);
                 });
 
+            modelBuilder.Entity("Artskart3.Core.Domain.Entities.FilterUsage", b =>
+                {
+                    b.Property<DateOnly>("Day")
+                        .HasColumnType("date");
+
+                    b.Property<string>("FilterTypes")
+                        .HasMaxLength(400)
+                        .IsUnicode(false)
+                        .HasColumnType("varchar(400)");
+
+                    b.Property<int>("AppliedCount")
+                        .HasColumnType("int");
+
+                    b.Property<int>("UsedCount")
+                        .HasColumnType("int");
+
+                    b.HasKey("Day", "FilterTypes");
+
+                    b.ToTable("FilterUsage", (string)null);
+                });
+
             modelBuilder.Entity("Artskart3.Core.Domain.Entities.GeometryColumn", b =>
                 {
                     b.Property<string>("FTableCatalog")
@@ -2829,10 +2850,18 @@ namespace Artskart3.Infrastructure.Migrations
 
                     SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<int>("Id"));
 
+                    b.Property<bool>("Cancelled")
+                        .HasColumnType("bit");
+
                     b.Property<string>("Endpoint")
                         .IsRequired()
                         .HasMaxLength(256)
                         .HasColumnType("nvarchar(256)");
+
+                    b.Property<string>("FilterTypes")
+                        .HasMaxLength(400)
+                        .IsUnicode(false)
+                        .HasColumnType("varchar(400)");
 
                     b.Property<DateTime>("OccurredAt")
                         .ValueGeneratedOnAdd()

@@ -1,4 +1,5 @@
 using Artskart3.Core.Application.Persistence;
+using Artskart3.Core.Application.Services;
 using Artskart3.Core.Domain.Entities;
 using Artskart3.Infrastructure.Data.EntityConfigurations;
 using Microsoft.EntityFrameworkCore;
@@ -92,6 +93,8 @@ public partial class ArtskartDbContext : DbContext, IArtsKartDbContext
     public virtual DbSet<SensitiveObservationDatum> SensitiveObservationData { get; set; }
 
     public virtual DbSet<SlowQueryLog> SlowQueryLogs { get; set; }
+
+    public virtual DbSet<FilterUsage> FilterUsages { get; set; }
 
     public virtual DbSet<SpatialRefSy> SpatialRefSys { get; set; }
 
@@ -1240,10 +1243,18 @@ public partial class ArtskartDbContext : DbContext, IArtsKartDbContext
             entity.Property(e => e.Endpoint).IsRequired().HasMaxLength(256);
             entity.Property(e => e.RequestPath).HasMaxLength(2048);
             entity.Property(e => e.RequestBody).HasMaxLength(4000);
+            entity.Property(e => e.FilterTypes).HasMaxLength(ObservationFilterTypes.MaxLength).IsUnicode(false);
             entity.Property(e => e.OccurredAt).HasDefaultValueSql("GETUTCDATE()");
 
             entity.HasIndex(e => e.Endpoint).HasDatabaseName("IX_SlowQueryLog_Endpoint");
             entity.HasIndex(e => e.OccurredAt).HasDatabaseName("IX_SlowQueryLog_OccurredAt");
+        });
+
+        modelBuilder.Entity<FilterUsage>(entity =>
+        {
+            entity.ToTable("FilterUsage");
+            entity.HasKey(e => new { e.Day, e.FilterTypes });
+            entity.Property(e => e.FilterTypes).HasMaxLength(ObservationFilterTypes.MaxLength).IsUnicode(false);
         });
 
         modelBuilder.Entity<ObservationEntityIndex>(entity =>
