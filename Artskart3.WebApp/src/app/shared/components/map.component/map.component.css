@@ -8,7 +8,8 @@
   position: relative;
   height: 100%;
   width: 100%;
-  container-type: inline-size;
+  /* Also the size container for the toolbar legend: Safari 18 and older make a container a stacking context, so one on the toolbar would put its buttons under the map */
+  container-type: size;
   container-name: map;
   --adb-focus-outer: #262f31;
 }
