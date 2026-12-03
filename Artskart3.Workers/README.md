@@ -8,7 +8,7 @@ Bakgrunnstjeneste for Artskart3 som kjører planlagte jobber via **Hangfire**. D
 |------|----------|-------------|
 | CSV-eksport (poll) | Hvert sekund | Poller databasen for ventende eksportjobber, genererer CSV og Excel, laster opp til Azure Blob Storage |
 | CSV-eksport (opprydding) | Daglig kl. 03:00 | Sletter utløpte eksportjobber og tilhørende blob-filer |
-| Fremmedartsvurderinger | Ukentlig mandag kl. 02:00 | Leser Lister-API-et og lagrer effektive takson- og områdevurderinger |
+| Fremmedartsvurderinger | Daglig kl. 02:00 | Leser Lister-API-et og lagrer effektive takson- og områdevurderinger |
 | Harvest | Placeholder | Henter data fra eksterne datakilder (GBIF, Artsobservasjoner m.fl.) |
 | Import | Placeholder | Prosesserer data fra cache til index-databasen |
 | Vedlikehold | Placeholder | Taksonomi-sync, områdeoppdateringer |
@@ -105,7 +105,7 @@ Viktige innstillinger i `appsettings.json`:
 | `AlienSpeciesAssessment:IndexZeroProjectionBatchSize` | `500000` | Antall rader uten vurdering som settes til `0` per batch |
 | `AlienSpeciesAssessment:IndexProjectionCommandTimeoutSeconds` | `900` | Tidsavbrudd per søkeindeksbatch |
 | `AlienSpeciesAssessment:ResetAssessmentsBeforeSync` | `false` | Sletter eksisterende fremmedartsvurderinger i samme transaksjon som en full ny synkronisering |
-| `Hangfire:ScheduleDefaults:AlienSpeciesAssessment` | `0 2 * * 1` | Ukentlig cron-plan for vurderingssynkronisering |
+| `Hangfire:ScheduleDefaults:AlienSpeciesAssessment` | `0 2 * * *` | Daglig cron-plan for vurderingssynkronisering |
 
 ## Hangfire
 

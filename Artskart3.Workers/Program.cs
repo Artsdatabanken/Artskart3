@@ -417,7 +417,7 @@ void KjørVerneområderVedOppstartOmNødvendig(IServiceProvider services, ILogge
             "Verneområder: kunne ikke avgjøre om hentingen må kjøres nå. "
             + "Den nattlige kjøringen er uberørt.");
     }
-    var alienSpeciesAssessmentCron = schedules["AlienSpeciesAssessment"] ?? "0 2 * * 1";
+    var alienSpeciesAssessmentCron = schedules["AlienSpeciesAssessment"] ?? "0 2 * * *";
     recurringJobManager.AddOrUpdate<AlienSpeciesAssessmentSyncJob>(
         "alien-species-assessment-sync",
         job => job.ExecuteAsync(CancellationToken.None),

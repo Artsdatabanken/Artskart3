@@ -4,6 +4,7 @@ using Artskart3.Core.Application.Persistence;
 using Artskart3.Core.Application.Services;
 using Artskart3.Core.Application.Services.Interfaces;
 using Artskart3.Core.Domain.Entities;
+using Artskart3.Infrastructure.Services;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
@@ -32,19 +33,22 @@ public class AreaCountCacheService : IAreaCountCacheService
     private readonly IAreaHierarchyService _areaHierarchy;
     private readonly AreaCountCacheOptions _options;
     private readonly ILogger<AreaCountCacheService> _logger;
+    private readonly IAlienSpeciesCategoryLookup _alienSpeciesCategories;
 
     public AreaCountCacheService(
         IArtsKartDbContext context,
         ITaxonHierarchyService taxonHierarchy,
         IAreaHierarchyService areaHierarchy,
         IOptions<AreaCountCacheOptions> options,
-        ILogger<AreaCountCacheService> logger)
+        ILogger<AreaCountCacheService> logger,
+        IAlienSpeciesCategoryLookup? alienSpeciesCategories = null)
     {
         _context = context;
         _taxonHierarchy = taxonHierarchy;
         _areaHierarchy = areaHierarchy;
         _options = options.Value;
         _logger = logger;
+        _alienSpeciesCategories = alienSpeciesCategories ?? AlienSpeciesCategoryLookup.FromDatabase(context);
     }
 
     /// <summary>Én dimensjon med bøttene ferdig oppløst til id-er eller et intervall.</summary>
@@ -78,8 +82,7 @@ public class AreaCountCacheService : IAreaCountCacheService
         if (filter.HasLocationBasedAreas || filter.HasLocationLists)
             return null;
 
-        if (filter.CategoryIds?.Length > 0 && await ContainsAlienSpeciesCategoryAsync(
-                filter.CategoryIds, cancellationToken))
+        if (filter.CategoryIds?.Any(_alienSpeciesCategories.Categories.ContainsKey) == true)
             return null;
 
         var dimensionContext = new CacheDimensionContext(filter, _taxonHierarchy, _areaHierarchy);
@@ -478,14 +481,4 @@ public class AreaCountCacheService : IAreaCountCacheService
 
         return rows.ToDictionary(r => (r.EntityTypeId, r.EntityId), r => r.Count);
     }
-
-    private Task<bool> ContainsAlienSpeciesCategoryAsync(
-        int[] categoryIds, CancellationToken cancellationToken) =>
-        _context.Set<Category>().AsNoTracking()
-            .AnyAsync(
-                category =>
-                    categoryIds.Contains(category.Id) &&
-                    !category.IsDeleted &&
-                    category.CategoryType.Name == "Fremmedart",
-                cancellationToken);
 }
