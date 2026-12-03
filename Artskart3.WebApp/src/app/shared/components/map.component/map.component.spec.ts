@@ -1,4 +1,6 @@
 import { ComponentFixture, TestBed } from '@angular/core/testing';
+import { provideHttpClient } from '@angular/common/http';
+import { provideHttpClientTesting } from '@angular/common/http/testing';
 import { CUSTOM_ELEMENTS_SCHEMA } from '@angular/core';
 import { provideTranslateService } from '@ngx-translate/core';
 import { provideRouter, Router } from '@angular/router';
@@ -82,6 +84,8 @@ describe('MapComponent lifecycle', () => {
       providers: [
         provideTranslateService(),
         provideRouter([]),
+        provideHttpClient(),
+        provideHttpClientTesting(),
         { provide: SharedMapService, useValue: { getNibToken: () => '' } },
         {
           provide: ApiClientService,
@@ -231,7 +235,13 @@ describe('MapComponent', () => {
     await TestBed.configureTestingModule({
       imports: [MapComponent, MapToolbarComponent],
       schemas: [CUSTOM_ELEMENTS_SCHEMA],
-      providers: [provideTranslateService(), provideRouter([])],
+      providers: [
+        provideTranslateService(),
+        provideRouter([]),
+        provideHttpClient(),
+        provideHttpClientTesting(),
+        { provide: SharedMapService, useValue: { getNibToken: () => '' } },
+      ],
     }).compileComponents();
     const observations = TestBed.inject(ObservationService);
     vi.spyOn(observations, 'getDetail').mockReturnValue(NEVER);
