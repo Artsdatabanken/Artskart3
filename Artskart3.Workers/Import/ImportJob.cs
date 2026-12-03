@@ -31,6 +31,9 @@ namespace Artskart3.Workers.Import;
 /// rangnivå-kolonnene. Importen eier å holde dem i takt, og den retningen som er
 /// lett å glemme er den fra en verdi til NULL.
 ///
+/// Det samme gjelder flaggene rapporteksporten leser direkte fra Observation:
+/// Validated, QualityIssue og GbifId (fylt av 20261111130702).
+///
 /// Nulles en observasjons lokalitet, må idx.LocationId nulles med den. Blir den
 /// stående, teller lokasjonssøket observasjonen på en lokalitet den ikke hører til
 /// lenger. Samme for MonthCollected: raden blir stående i sin gamle periodebøtte.

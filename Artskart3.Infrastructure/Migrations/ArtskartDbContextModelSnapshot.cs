@@ -1602,6 +1602,9 @@ namespace Artskart3.Infrastructure.Migrations
                     b.Property<int>("East")
                         .HasColumnType("int");
 
+                    b.Property<long?>("GbifId")
+                        .HasColumnType("bigint");
+
                     b.Property<bool>("HasAnnotations")
                         .HasColumnType("bit");
 
@@ -1669,6 +1672,11 @@ namespace Artskart3.Infrastructure.Migrations
                         .HasMaxLength(255)
                         .HasColumnType("nvarchar(255)");
 
+                    b.Property<bool>("QualityIssue")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bit")
+                        .HasDefaultValue(false);
+
                     b.Property<byte>("RegistrationStatusId")
                         .ValueGeneratedOnAdd()
                         .HasColumnType("tinyint")
@@ -1692,6 +1700,11 @@ namespace Artskart3.Infrastructure.Migrations
 
                     b.Property<DateTime>("UpdatedAt")
                         .HasColumnType("datetime2");
+
+                    b.Property<bool>("Validated")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bit")
+                        .HasDefaultValue(false);
 
                     b.Property<int?>("YearCollected")
                         .ValueGeneratedOnAddOrUpdate()
