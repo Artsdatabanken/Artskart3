@@ -43,9 +43,11 @@ namespace Artskart3.Infrastructure.Migrations;
 /// konvergert. Hver batch committer for seg, så et avbrudd koster bare den
 /// batchen som var i gang.
 ///
-/// STATISTIKKOPPDATERINGEN ER PÅKREVD. Tre nye kolonner har ingen histogrammer,
-/// og Validated treffer 5,8 % av tabellen — nok til at optimalisereren vil
-/// planlegge mot dem hvis noe senere filtrerer på dem.
+/// INGEN STATISTIKKOPPDATERING. Ingen indeks dekker de nye kolonnene, og
+/// UPDATE STATISTICS oppdaterer bare statistikk som finnes fra før — på
+/// Observation betyr det en full skann av alle indeksene, uten å gi de nye
+/// kolonnene noe. SQL Server lager kolonnestatistikken selv første gang noe
+/// filtrerer på dem, så lenge AUTO_CREATE_STATISTICS er på (standard).
 /// </summary>
 public partial class BackfillObservationExportColumns : Migration
 {

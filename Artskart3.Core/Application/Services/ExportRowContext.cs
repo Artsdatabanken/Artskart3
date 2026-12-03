@@ -23,7 +23,6 @@ public sealed class ExportRowContext
 /// Alternativet er en join per batch — rundt 12 200 batcher for en full eksport.
 /// Tabellene er små nok til at én innlasting er billigere: Taxon 180 087 rader,
 /// Organization 25 943, TaxonPopularName 44 476, og resten under hundre hver.
-/// Mønsteret er det samme som Organization alt hadde i eksporten før.
 ///
 /// Bare det kolonnene faktisk ber om lastes; se
 /// <see cref="ExportColumnRegistry.GetRequirements"/>. En eksport uten

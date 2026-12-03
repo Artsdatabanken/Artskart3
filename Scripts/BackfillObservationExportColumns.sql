@@ -149,10 +149,8 @@ BEGIN
 END
 GO
 
--- --- Statistikk og verifisering --------------------------------------
+-- --- Verifisering -----------------------------------------------------
 SET NOCOUNT ON;
-
-UPDATE STATISTICS dbo.Observation WITH FULLSCAN;
 
 -- «Det kjoerte» er ikke det samme som «det er riktig». Validated og QualityIssue
 -- sammenlignes mot kildene, ikke mot vannmerkene: en rad kan vaere traversert uten

@@ -76,7 +76,7 @@ public class ExportColumnRegistry
         Col("Detail.Collector", "Rapportør/observatør", true),
         Col("Detail.IdentifiedBy", "Artsbestemt av", true),
         Col("Validated", "Validert", true),
-        Col("Detail.Locality", "Lokalitet", true),
+        Col("Detail.Locality", "Lokalitetsnavn", true),
         Col("Longitude", "Øst", true),
         Col("Latitude", "Nord", true),
         Col("East", "UTM 33 Øst", true),
@@ -99,8 +99,8 @@ public class ExportColumnRegistry
         Col("CatalogNumber", "Katalognummer", true),
         Col("Detail.OtherCatalogNumbers", "Andre katalognummer", true),
         Col("OccurrenceId", "OccurrenceId", true),
-        Col("InstitutionCode", "InstitutionCode", true),
-        Col("NodeId", "NordID", true),
+        Col("InstitutionCode", "Leverandørkode", true),
+        Col("NodeId", "NodeID", true),
         Col("Detail.FieldNumber", "FeltID", true),
         Col("Detail.RecordNumber", "Intern dataid", true),
         Col("Introduced", "Uspontan", true),
@@ -125,8 +125,7 @@ public class ExportColumnRegistry
         // DatasetId. Navnet der er fra før 1. september 2026, da organisasjonstype 3
         // het «Dataset»; i dag heter den Project. Verdiene er prosjektnavn («clo -
         // ebird», «NOF OA»), ikke GBIF-datasett, og 47,3 av 61 millioner rader er
-        // NULL. Kolonnene het «Datasett» i den forrige utgaven av dette registeret
-        // — de står her under riktig navn så dataene ikke forsvinner.
+        // NULL.
         Col("Id", "Intern Id"),
         Col("ProxyId", "ProxyId"),
         Col("ProjectName", "Prosjekt"),
@@ -391,7 +390,7 @@ public class ExportColumnRegistry
     /// <summary>
     /// TaxonRank.Name i databasen er latinsk («species», «family»). Eksporten skal
     /// ha norsk, og navnene er de samme som grensesnittet bruker — hold listen i
-    /// synk med «search.rank» i no.json.
+    /// synk med «sidebar.rank» i no.json.
     ///
     /// Rang 26 (notSet) gir tom celle: «Ikke satt» ville sett ut som en verdi.
     /// </summary>
