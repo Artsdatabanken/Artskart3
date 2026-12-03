@@ -32,10 +32,12 @@ export type NotificationModel = components['schemas']['NotificationDto'];
 export type ObservationListInfoDto = components['schemas']['ObservationListInfoDto'];
 export type LocationCountResult = components['schemas']['LocationCountDto'];
 export type SavedFilterDto = components['schemas']['SavedFilterDto'];
+export type SharedSavedFilterDto = components['schemas']['SharedSavedFilterDto'];
 export type CreateSavedFilterRequestDto = components['schemas']['CreateSavedFilterRequestDto'];
 export type MapExtentDto = components['schemas']['MapExtentDto'];
 export type CadastralUnitDto = components['schemas']['CadastralUnitDto'];
 export type AreaSearchResultDto = components['schemas']['AreaSearchResultDto'];
+export type RestrictedAreaOutlineDto = components['schemas']['RestrictedAreaOutlineDto'];
 export type MapLayerDto = components['schemas']['MapLayerDto'];
 export type CustomAreaLookupDto = components['schemas']['CustomAreaLookupDto'];
 

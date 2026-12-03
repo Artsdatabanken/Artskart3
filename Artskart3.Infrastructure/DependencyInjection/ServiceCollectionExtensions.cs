@@ -60,6 +60,13 @@ public static class ServiceCollectionExtensions
         services.AddScoped<IBlobStorageService, BlobStorageService>();
         services.AddScoped<IAreaCountCacheService, AreaCountCacheService>();
         services.AddScoped<ILocationCountCacheService, LocationCountCacheService>();
+        // Leses her så et ødelagt fasettregister stopper oppstarten, ikke første kall.
+        _ = FacetCountCacheDimensions.All;
+        services.AddScoped<IFacetCountCacheService, FacetCountCacheService>();
+        services.AddScoped<IFacetCountService, FacetCountService>();
+        services.AddScoped<IFacetAggregationRunner, FacetAggregationRunner>();
+        // Singleton: taket skal deles av alle forespørslene.
+        services.AddSingleton<FacetQueryLimiter>();
 
         // Polygondatasettet i minnet. Singleton fordi det er ~360 MB som skal
         // bygges én gang, og en egen bakgrunnstjeneste bygger det uten å holde

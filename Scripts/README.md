@@ -11,6 +11,7 @@ kjøre når som helst; alt som skriver skal avklares først, og mot hvilken inst
 | `BackfillAll.sql` | Autoritativ datafylling av `ObservationEntityIndex` og de denormaliserte filterkolonnene | **Ja** | Kjøres av migrasjon — ikke for hånd |
 | `BuildAreaCountCache.sql` | Bygger områdebufferen (`AreaCountCacheLevel1/2`) | **Ja** | Etter endring i dimensjonsregisteret, eller når bufferen er stale |
 | `BuildLocationCountCache.sql` | Bygger lokasjonsbufferen (`LocationCountCacheLevel1`) | **Ja** | Samme som over, men **alltid etter** `BuildAreaCountCache.sql` — den låner bøttene derfra og nekter å bygge på foreldede. ~6 min over 134 mill. kilderader |
+| `BuildFacetCountCache.sql` | Bygger fasett-bufferen (`FacetCountCacheLevel0/1/2`) | **Ja** | Etter hver kjøring av `BuildAreaCountCache.sql`, som nummererer bøttene på nytt, og etter hver import. Til da telles områder og prosjekter direkte. Ikke kjør de to samtidig |
 | `BackfillOceanAndSvalbardAreas.sql` | Målrettet reparasjon av indeksen for områdetype 4 og 6 | **Ja** | Engangsverktøy — se *Reparasjon* under |
 | `RebuildLocationAreasForAreaTypes.sql` | Regner `LocationAreas` på nytt ved romlig snitt | **Ja** | Engangsverktøy — se *Reparasjon* under |
 | `RebuildLocationAreasFromFootprints.sql` | Kobler områder fra lokalitetens omriss for alt som alt er importert, og fyller indeksradene som følger | **Ja** | Engangsverktøy — én gang etter at `ImportGeometryStep` gikk over til omrissoppslag. Kjør med `@DryRun = 1` først |
@@ -23,6 +24,7 @@ kjøre når som helst; alt som skriver skal avklares først, og mot hvilken inst
 | `MeasureLocationSortCost.sql` | Bryter ned hva et buffret lokasjonsoppslag bruker tiden på | Nei | Ved regresjon i lokasjonsstien |
 | `PerfTestListView.ps1` | Kort måling av listevisningen | Nei* | Rask sjekk |
 | `PerfTestAreaCounts.ps1` | Kort måling av områdetellingene | Nei* | Rask sjekk |
+| `PerfTestFacetLoad.ps1` | Måler tallene i filterpanelet med flere samtidige brukere, og om kart og liste blir tregere. Viser bare planen uten `-Run` | Nei* | Når grensene for fasett-tellingene endres |
 | `PerfSuite/` | Hele ytelsessuiten | Nei* | Se `PerfSuite/README.md` |
 
 \* Skriver ikke, men krever et kjørende API mot en produksjonslignende database

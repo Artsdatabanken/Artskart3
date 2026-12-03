@@ -17,7 +17,8 @@
   padding: var(--adb-spacing-xsm);
   border: 2px solid var(--adb-color-neutrals-sand-100);
   border-radius: var(--adb-border-radius);
-  font-size: var(--adb-font-size-4);
+  /* Under 16 px makes iOS Safari zoom in on focus */
+  font-size: var(--adb-font-size-base);
   font-family: inherit;
   line-height: 1.5;
   box-sizing: border-box;

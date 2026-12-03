@@ -73,6 +73,11 @@ public class LookupService : ILookupService
         return _lookupRepository.GetAreaByIdAsync(id, cancellationToken);
     }
 
+    public Task<RestrictedAreaOutlineDto?> GetRestrictedAreaOutlineAsync(string fid, CancellationToken cancellationToken = default)
+    {
+        return _lookupRepository.GetRestrictedAreaOutlineAsync(fid, cancellationToken);
+    }
+
     public Task<CatalogNumberMatchDto?> GetCatalogNumberByObservationIdsAsync(int[] observationIds, CancellationToken cancellationToken = default)
     {
         return _lookupRepository.GetCatalogNumberByObservationIdsAsync(observationIds, cancellationToken);

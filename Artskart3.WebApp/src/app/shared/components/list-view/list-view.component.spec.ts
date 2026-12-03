@@ -12,6 +12,7 @@ import { RiskCategoryBadgeComponent } from '../risk-category-badge/risk-category
 import { MapViewService } from '../../services/map-view/map-view.service';
 import { ObservationDto } from '../../types/api.types';
 import { ListObservationDetailsComponent } from '../list-observation-details/list-observation-details.component';
+import { LoadingIndicatorComponent } from '../loading-indicator/loading-indicator.component';
 
 describe('ListViewComponent', () => {
   let component: ListViewComponent;
@@ -44,8 +45,14 @@ describe('ListViewComponent', () => {
     return fixture.nativeElement.querySelector('.show-on-map');
   }
 
-  it('should create', () => {
+  it('keeps the loading indicator mounted and activates it while observations load', () => {
     expect(component).toBeTruthy();
+    const indicator = fixture.debugElement.query(By.directive(LoadingIndicatorComponent));
+    expect(indicator).toBeTruthy();
+    expect(indicator.componentInstance.active()).toBe(true);
+    expect(fixture.nativeElement.querySelector('.loading-state')).toBeTruthy();
+    expect(fixture.nativeElement.querySelector('.loading-state').parentElement.classList).toContain('table-container');
+    expect(fixture.nativeElement.querySelector('.observations-table')).toBeNull();
   });
 
   it('should initialize with page 1', () => {
@@ -58,6 +65,13 @@ describe('ListViewComponent', () => {
 
   it('should have page size options', () => {
     expect(component.pageSizeOptions).toEqual([10, 25, 50]);
+  });
+
+  it('only reports no results after a successful empty response', async () => {
+    expect(component.hasNoResults()).toBe(false);
+
+    await respond([]);
+    expect(component.hasNoResults()).toBe(true);
   });
 
   it('renders the risk category badge with the category lookup code', async () => {

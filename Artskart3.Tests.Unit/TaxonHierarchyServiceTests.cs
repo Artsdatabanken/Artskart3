@@ -22,6 +22,15 @@ public class TaxonHierarchyServiceTests
         [3] = (2, 21),
         [4] = (3, 22),
         [5] = (1, 22),
+
+        // Eget tre for GetTaxonIdsDownToRank: klasse 100 med underklasse 101 og to
+        // ordener, én av dem under en node uten rang (26), og en familie under orden.
+        [100] = (0, 6),
+        [101] = (100, 7),
+        [102] = (101, 11),
+        [103] = (102, 15),
+        [104] = (100, 26),
+        [105] = (104, 11),
     };
 
     private readonly TaxonHierarchyService _sut;
@@ -133,6 +142,19 @@ public class TaxonHierarchyServiceTests
         result.Should().HaveCount(2);
         result.Single(a => a.Id == 4).ParentIds.Should().Equal(1, 2, 3);
         result.Single(a => a.Id == 5).ParentIds.Should().Equal(1);
+    }
+
+    [Fact]
+    public void GetTaxonIdsDownToRank_GirTaksonetSelvOgAltNedTilOrden()
+    {
+        // Ordenen under noden uten rang skal med; familien under orden skal ikke.
+        _sut.GetTaxonIdsDownToRank(100, 11).Should().BeEquivalentTo([100, 101, 102, 105]);
+    }
+
+    [Fact]
+    public void GetTaxonIdsDownToRank_GirBareOrdenenForEnOrden()
+    {
+        _sut.GetTaxonIdsDownToRank(102, 11).Should().Equal(102);
     }
 
     [Fact]

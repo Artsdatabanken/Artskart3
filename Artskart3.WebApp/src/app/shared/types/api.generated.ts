@@ -515,6 +515,43 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/Lookup/RestrictedAreaOutline": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: {
+            parameters: {
+                query?: {
+                    fid?: string;
+                };
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["RestrictedAreaOutlineDto"];
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/Lookup/Institutions": {
         parameters: {
             query?: never;
@@ -1447,6 +1484,52 @@ export interface paths {
                         [name: string]: unknown;
                     };
                     content?: never;
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/SavedFilters/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    id: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["SharedSavedFilterDto"];
+                    };
+                };
+                /** @description Not Found */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ProblemDetails"];
+                    };
                 };
             };
         };
@@ -2420,6 +2503,7 @@ export interface components {
             dataset?: null | string;
             projects?: string[];
             catalogNumber?: null | string;
+            originalUrl?: null | string;
             images?: components["schemas"]["ObservationMediaDto"][];
         };
         ObservationDto: {
@@ -2596,6 +2680,11 @@ export interface components {
         } & {
             [key: string]: unknown;
         };
+        RestrictedAreaOutlineDto: {
+            fid?: string;
+            wktPolygon?: string;
+            extent?: components["schemas"]["MapExtentDto"];
+        };
         SavedFilterDto: {
             /** Format: uuid */
             id?: string;
@@ -2611,6 +2700,13 @@ export interface components {
             nameFormatted?: string;
             author?: string;
             rank?: string;
+        };
+        SharedSavedFilterDto: {
+            /** Format: uuid */
+            id?: string;
+            name?: string;
+            filter?: components["schemas"]["ObservationSearchFilterDto"];
+            extent?: components["schemas"]["MapExtentDto"];
         };
         SpeciesDto: {
             /** Format: int32 */

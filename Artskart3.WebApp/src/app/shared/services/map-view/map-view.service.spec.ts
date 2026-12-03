@@ -27,4 +27,33 @@ describe('MapViewService', () => {
 
     expect(service.consumeRequestedExtent()).toEqual([257000, 6645000, 267000, 6655000]);
   });
+
+  describe('reserveFit', () => {
+    it('fits when nothing else asked for a fit in the meantime', () => {
+      const fit = service.reserveFit();
+
+      fit([1, 2, 3, 4]);
+
+      expect(service.consumeRequestedExtent()).toEqual([1, 2, 3, 4]);
+    });
+
+    it('gives way to a fit requested after the reservation', () => {
+      const fit = service.reserveFit();
+      service.requestFit([5, 6, 7, 8]);
+
+      fit([1, 2, 3, 4]);
+
+      expect(service.consumeRequestedExtent()).toEqual([5, 6, 7, 8]);
+    });
+
+    it('gives way to a later reservation, whichever answer comes first', () => {
+      const earlier = service.reserveFit();
+      const later = service.reserveFit();
+
+      later([5, 6, 7, 8]);
+      earlier([1, 2, 3, 4]);
+
+      expect(service.consumeRequestedExtent()).toEqual([5, 6, 7, 8]);
+    });
+  });
 });

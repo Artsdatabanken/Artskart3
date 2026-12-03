@@ -30,6 +30,7 @@ import TileLayer from 'ol/layer/Tile';
 import ImageWMS from 'ol/source/ImageWMS';
 import TileWMS from 'ol/source/TileWMS';
 import WMTS from 'ol/source/WMTS';
+import XYZ from 'ol/source/XYZ';
 import type { default as Tile, LoadFunction } from 'ol/Tile';
 import { ImageSourceEvent, type ImageSourceEventTypes } from 'ol/source/Image';
 import type ImageWrapper from 'ol/Image';
@@ -37,11 +38,14 @@ import OlMap from 'ol/Map';
 import MapBrowserEvent from 'ol/MapBrowserEvent';
 import { Style } from 'ol/style';
 import { ObservationService } from '@shared/services/observation/observation.service';
-import { ObservationListInfoDto } from '@shared/types/api.types';
+import { MapLayerDto, ObservationListInfoDto } from '@shared/types/api.types';
 import { SharedMapService } from '@shared/services/shared-map.service';
 import { MapFeatureStyles, popOuts } from './map-feature-styles';
 import { ArtskartZoomControl } from './controls/zoom.control';
+import type { GeolocationMapControl } from './controls/geolocation.control';
 import { MAP_CONSTANTS } from '@core/constants/map-constants';
+import { MapLayerService } from '@shared/services/map/map-layer.service';
+import { ApiClientService } from '@core/services/api-client.service';
 
 const dispatchImageEvent = (source: ImageWMS, type: ImageSourceEventTypes, image: ImageWrapper) =>
   source.dispatchEvent(new ImageSourceEvent(type, image));
@@ -49,17 +53,42 @@ const dispatchImageEvent = (source: ImageWMS, type: ImageSourceEventTypes, image
 describe('MapComponent lifecycle', () => {
   let fixture: ComponentFixture<MapComponent>;
   let component: MapComponent;
+  let layerResponses: Subject<MapLayerDto[]>;
   const lifecycle = () =>
     component as unknown as {
       initializeMap(): void;
       onMapReady(): void;
+      adoptGeolocationControl(): void;
+      setupAreaMarkerLayers(): void;
+      setRotationEnabled(enabled: boolean): void;
+      setupMarkerCursor(): void;
+      setupCountsFetchPipeline(): void;
+      setupLocationsFetchPipeline(): void;
+      setupLocationCountPipeline(): void;
+      setupCameraChangePipeline(): void;
+      setupVisibilityObserver(): void;
+      setupCustomAreaDraw(): void;
+      prefetchAreaGeometries(): void;
+      tryApplyRequestedExtent(): void;
+      rebuildAllLayers(): void;
     };
 
   beforeEach(async () => {
     vi.useFakeTimers();
+    layerResponses = new Subject<MapLayerDto[]>();
     await TestBed.configureTestingModule({
       imports: [MapComponent],
-      providers: [provideTranslateService(), provideRouter([]), { provide: SharedMapService, useValue: { getNibToken: () => '' } }],
+      providers: [
+        provideTranslateService(),
+        provideRouter([]),
+        { provide: SharedMapService, useValue: { getNibToken: () => '' } },
+        {
+          provide: ApiClientService,
+          useValue: {
+            fetchJson: () => layerResponses,
+          },
+        },
+      ],
     }).compileComponents();
     fixture = TestBed.createComponent(MapComponent);
     component = fixture.componentInstance;
@@ -69,6 +98,7 @@ describe('MapComponent lifecycle', () => {
   afterEach(() => {
     fixture.destroy();
     vi.restoreAllMocks();
+    vi.unstubAllGlobals();
     vi.useRealTimers();
   });
 
@@ -103,6 +133,81 @@ describe('MapComponent lifecycle', () => {
     expect(component.map).toBeUndefined();
     expect(emit).not.toHaveBeenCalled();
     expect(warn).not.toHaveBeenCalledWith(expect.stringContaining('NG0953'));
+  });
+
+  it.each([true, false])('restores enabled overlays on a new map when layers load before ready: %s', (loadBeforeReady) => {
+    const layers: MapLayerDto[] = [1, 2, 3].map((id) => ({
+      id, name: `Layer ${id}`, type: 'WMS', url: 'https://example.test/wms', useSingleImage: false, retryAfterSeconds: 0, opacity: 1,
+    }));
+    const mapLayerService = TestBed.inject(MapLayerService);
+    if (loadBeforeReady) layerResponses.next(layers);
+    const firstAdopt = vi.fn<(id: string, overlay: BaseLayer, options: { role: string; zIndex: number }) => void>();
+    Object.assign(component, { map: { adoptLayer: firstAdopt } });
+    for (const layer of [...layers].reverse()) {
+      mapLayerService.setLayerEnabled(layer.id, true);
+      component.onMapToolbarMenuItemChange({ layer, visible: true });
+    }
+    mapLayerService.setLayerEnabled(3, false);
+    component.onMapToolbarMenuItemChange({ layer: layers[2], visible: false });
+    const originalOrder = firstAdopt.mock.calls.map(([id, , options]) => [id, options.zIndex] as const);
+    fixture.destroy();
+    expect([...mapLayerService.enabledLayerIds()]).toEqual([2, 1]);
+
+    fixture = TestBed.createComponent(MapComponent);
+    component = fixture.componentInstance;
+    fixture.detectChanges();
+    const adoptLayer = vi.fn<(id: string, overlay: BaseLayer, options: { role: string; zIndex: number }) => void>();
+    Object.assign(component, { map: { adoptLayer } });
+    for (const method of [
+      'setupAreaMarkerLayers', 'setRotationEnabled', 'setupMarkerCursor', 'setupCountsFetchPipeline', 'setupLocationsFetchPipeline',
+      'setupLocationCountPipeline', 'setupCameraChangePipeline', 'setupVisibilityObserver', 'setupCustomAreaDraw',
+      'prefetchAreaGeometries', 'tryApplyRequestedExtent', 'rebuildAllLayers',
+    ] as const) {
+      vi.spyOn(lifecycle(), method).mockImplementation(() => undefined);
+    }
+    vi.spyOn(component, 'highlightObservation').mockImplementation(() => undefined);
+    lifecycle().onMapReady();
+    if (!loadBeforeReady) layerResponses.next(layers);
+    fixture.detectChanges();
+
+    expect(adoptLayer.mock.calls.map(([id]) => id)).toEqual(['backend-map-layer-1', 'backend-map-layer-2']);
+    mapLayerService.setLayerEnabled(3, true);
+    component.onMapToolbarMenuItemChange({ layer: layers[2], visible: true });
+    fixture.detectChanges();
+
+    const restoredOrder = new Map(adoptLayer.mock.calls.map(([id, , options]) => [id, options.zIndex]));
+    expect(restoredOrder.size).toBe(3);
+    for (const [id, zIndex] of originalOrder) expect(restoredOrder.get(id)).toBe(zIndex);
+    expect(restoredOrder.get('backend-map-layer-3')!).toBeLessThan(restoredOrder.get('backend-map-layer-2')!);
+    expect(restoredOrder.get('backend-map-layer-2')!).toBeLessThan(restoredOrder.get('backend-map-layer-1')!);
+    expect(restoredOrder.get('backend-map-layer-1')!).toBeLessThan(50);
+  });
+
+  it('shows the position in the legend only after a successful geolocation', async () => {
+    vi.stubGlobal('navigator', {
+      geolocation: { getCurrentPosition: (success: () => void) => success() },
+    });
+    const zoomToGeolocation = vi.fn().mockResolvedValueOnce(false).mockResolvedValueOnce(true);
+    const adoptControl = vi.fn<(control: GeolocationMapControl, name: string) => void>();
+    Object.assign(component, { map: { adoptControl, zoomToGeolocation } });
+    lifecycle().adoptGeolocationControl();
+    const button = adoptControl.mock.calls[0][0]['element'].querySelector('button')!;
+    const element: HTMLElement = fixture.nativeElement;
+    element.querySelector<HTMLElement>('app-map-legend adb-icon-button')!.click();
+    fixture.detectChanges();
+    expect(element.textContent).not.toContain('mapToolbar.legend.position');
+
+    button.click();
+    await vi.advanceTimersByTimeAsync(0);
+    fixture.detectChanges();
+    expect(element.textContent).not.toContain('mapToolbar.legend.position');
+
+    button.click();
+    await vi.advanceTimersByTimeAsync(0);
+    fixture.detectChanges();
+    expect(zoomToGeolocation).toHaveBeenCalledTimes(2);
+    expect(zoomToGeolocation).toHaveBeenLastCalledWith(14);
+    expect(element.textContent).toContain('mapToolbar.legend.position');
   });
 
   it('disposes an initialized map without reactivating it on a late ready callback', () => {
@@ -1006,6 +1111,34 @@ describe('MapComponent', () => {
       polygons = new VectorSource<Feature>();
       const polygonLayer = new VectorLayer({ source: polygons });
       component.map = { getLayerById: (id: string) => (id === 'location-polygons' ? polygonLayer : null) } as unknown as NbicMapComponent;
+    });
+
+    it('hides the legend for the observation list and details without losing its open state', () => {
+      fixture.detectChanges();
+      const element: HTMLElement = fixture.nativeElement;
+      const legend = element.querySelector<HTMLElement>('.map-toolbar-bottom')!;
+      element.querySelector<HTMLElement>('app-map-legend adb-icon-button')!.click();
+      fixture.detectChanges();
+      expect(element.querySelector('.map-legend-dropdown')).not.toBeNull();
+
+      click([{ layerId: 'area-markers-locations', feature: point(1) }]);
+      component.showObservationList.set(true);
+      fixture.detectChanges();
+      expect(legend.hidden).toBe(true);
+
+      component.showObservationList.set(false);
+      fixture.detectChanges();
+      expect(legend.hidden).toBe(false);
+      expect(element.querySelector('.map-legend-dropdown')).not.toBeNull();
+
+      component.observationPanel()!.rawId.set('7');
+      fixture.detectChanges();
+      expect(legend.hidden).toBe(true);
+
+      component.observationPanel()!.rawId.set(null);
+      fixture.detectChanges();
+      expect(legend.hidden).toBe(false);
+      expect(element.querySelector('.map-legend-dropdown')).not.toBeNull();
     });
 
     it('selects the location of a popped out point and describes a polygon location by its polygon', () => {
@@ -2146,6 +2279,37 @@ describe('MapComponent', () => {
       expect(loadTile).toHaveBeenCalledWith(tile, 'https://nib.test/tile?x=1&token=a%2Bb%2Fc%3D');
     });
 
+    it('adds the Svalbard orthophotos on their own UTM 33 grid as a hidden base map', () => {
+      component['setupBaseMapLayers']();
+
+      expect(adoptLayer).toHaveBeenCalledWith('svalbardbilder', expect.any(TileLayer), { base: 'regional' });
+      const layer = adopted('svalbardbilder');
+      const source = layer.getSource() as WMTS;
+      expect(layer.getVisible()).toBe(false);
+      expect(source.getLayer()).toBe('Basisdata_NP_Ortofoto_Svalbard_WMTS_25833');
+      expect(source.getMatrixSet()).toBe('default028mm');
+      expect(source.getProjection()?.getCode()).toBe('EPSG:25833');
+      expect(source.getTileLoadFunction()).toBe(component['loadTile']);
+      expect(source.getTileGrid()?.getOrigin(0)).toEqual([-5120900, 9998100]);
+      expect(source.getTileGrid()?.getResolution(17)).toBeCloseTo(0.1653649, 6);
+    });
+
+    it('adds the Jan Mayen images as a hidden base map from MapProxy\'s TMS tiles, rows counted from the bottom', () => {
+      component['setupBaseMapLayers']();
+
+      expect(adoptLayer).toHaveBeenCalledWith('janmayenbilder', expect.any(TileLayer), { base: 'regional' });
+      const layer = adopted('janmayenbilder');
+      const source = layer.getSource() as XYZ;
+      expect(layer.getVisible()).toBe(false);
+      expect(source.getProjection()?.getCode()).toBe('EPSG:25833');
+      expect(source.getTileLoadFunction()).toBe(component['loadTile']);
+      expect(source.getTileGrid()?.getOrigin(0)).toEqual([-400000, 8100000]);
+      expect(source.getTileGrid()?.getResolution(13)).toBeCloseTo(2.6458386, 6);
+      expect(source.getTileUrlFunction()([11, 23, 21], 1, getProjection('EPSG:25833')!)).toBe(
+        'https://mapproxy.test.artsdatabanken.no/tms/1.0.0/janmayen/EPSG25833/11/23/15.jpeg',
+      );
+    });
+
     it('requests Kartverket topo tiles in UTM 33 with all 19 levels', () => {
       component['setupBaseMapLayers']();
 
@@ -2386,7 +2550,7 @@ describe('MapComponent', () => {
     beforeEach(() => {
       mapView = TestBed.inject(MapViewService);
       fitExtentSpy = vi.fn();
-      component.map = { fitExtent: fitExtentSpy } as unknown as NbicMapComponent;
+      component.map = { fitExtent: fitExtentSpy, getExtent: () => [10, 20, 30, 40] } as unknown as NbicMapComponent;
       priv(component).mapReady = true;
       priv(component).mapEl = { nativeElement: { getBoundingClientRect: () => rect } };
     });
@@ -2398,6 +2562,14 @@ describe('MapComponent', () => {
 
       expect(fitExtentSpy).toHaveBeenCalledWith([1, 2, 3, 4], 0);
       expect(mapView.requestedExtent()).toBeNull();
+    });
+
+    it('should share the area it fitted to as soon as the requested extent is used', () => {
+      rect = { width: 800, height: 600 };
+      mapView.requestFit([1, 2, 3, 4]);
+      TestBed.tick();
+
+      expect(mapView.currentExtent()).toEqual([10, 20, 30, 40]);
     });
 
     it('should wait while the map is hidden and fit once it becomes visible', () => {

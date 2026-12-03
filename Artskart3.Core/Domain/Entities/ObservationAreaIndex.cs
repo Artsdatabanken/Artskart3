@@ -52,6 +52,13 @@ public class ObservationEntityIndex
     public int? SpeciesTaxonId { get; set; }
     public int? GenusTaxonId { get; set; }
     public int? FamilyTaxonId { get; set; }
+
+    /// <summary>
+    /// Ordenen, eller nærmeste høyere takson når observasjonen ikke har noen orden
+    /// (for eksempel bare bestemt til klasse). Uten det ville filtre på klasse og
+    /// høyere, som gjøres om til ordener, ikke truffet slike observasjoner.
+    /// NULL betyr derfor ikke «uten orden», men «uten takson over orden».
+    /// </summary>
     public int? OrderTaxonId { get; set; }
 
     // CompleteFilter — lavselektive filtre som hører hjemme i columnstore.

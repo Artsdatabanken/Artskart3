@@ -1,11 +1,12 @@
-import { HttpClient } from '@angular/common/http';
+import { HttpClient, HttpErrorResponse, HttpStatusCode } from '@angular/common/http';
 import { Service, computed, inject } from '@angular/core';
 import { rxResource } from '@angular/core/rxjs-interop';
-import { Observable, map, tap } from 'rxjs';
+import { Observable, catchError, of, tap, throwError } from 'rxjs';
 import { AuthService } from '../auth/auth.service';
 import { MapViewService } from '../map-view/map-view.service';
 import { SearchFilterService } from '../search-filter/search-filter.service';
-import { CreateSavedFilterRequestDto, SavedFilterDto } from '../../types/api.types';
+import { CreateSavedFilterRequestDto, SavedFilterDto, SharedSavedFilterDto } from '../../types/api.types';
+import { isSavedFilterId } from '../../utils/filter-link';
 
 @Service()
 export class SavedFilterService {
@@ -23,14 +24,18 @@ export class SavedFilterService {
   readonly filters = computed(() => (this.filtersResource.hasValue() ? this.filtersResource.value() : []));
   readonly defaultFilter = computed(() => this.filters().find((f) => f.isDefault) ?? null);
 
-  /** Henter et av brukerens egne filtre, eller null hvis det ikke finnes (lenger). */
-  findById(id: string): Observable<SavedFilterDto | null> {
-    return this.http.get<SavedFilterDto[]>(this.baseUrl).pipe(map((filters) => filters.find((f) => f.id === id) ?? null));
+  getShared(id: string): Observable<SharedSavedFilterDto | null> {
+    if (!isSavedFilterId(id)) return of(null);
+    return this.http.get<SharedSavedFilterDto>(`/api/SavedFilters/${encodeURIComponent(id)}`).pipe(
+      catchError((error: unknown) =>
+        error instanceof HttpErrorResponse && error.status === HttpStatusCode.NotFound ? of(null) : throwError(() => error),
+      ),
+    );
   }
 
   /** Lagrer filteret som er satt nå, sammen med kartutsnittet. */
   create(name: string, isDefault: boolean): Observable<SavedFilterDto> {
-    const extent = this.mapView.currentExtent();
+    const extent = this.mapView.intendedExtent();
     const request: CreateSavedFilterRequestDto = {
       name,
       filter: this.searchFilter.observationFilter(),
@@ -53,7 +58,7 @@ export class SavedFilterService {
   }
 
   /** Setter filteret i filterpanelet og ber kartet zoome til utsnittet som ble lagret. */
-  async activate(savedFilter: SavedFilterDto): Promise<void> {
+  async activate(savedFilter: Pick<SharedSavedFilterDto, 'filter' | 'extent'>): Promise<void> {
     await this.searchFilter.applyFilter(savedFilter.filter ?? {});
     const extent = savedFilter.extent;
     if (extent?.minX != null && extent.minY != null && extent.maxX != null && extent.maxY != null) {

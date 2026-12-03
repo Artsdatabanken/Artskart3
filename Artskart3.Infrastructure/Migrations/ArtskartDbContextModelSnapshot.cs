@@ -18,7 +18,7 @@ namespace Artskart3.Infrastructure.Migrations
         {
 #pragma warning disable 612, 618
             modelBuilder
-                .HasAnnotation("ProductVersion", "10.0.7")
+                .HasAnnotation("ProductVersion", "10.0.15")
                 .HasAnnotation("Relational:MaxIdentifierLength", 128);
 
             SqlServerModelBuilderExtensions.UseIdentityColumns(modelBuilder);
@@ -691,6 +691,87 @@ namespace Artskart3.Infrastructure.Migrations
                         .HasName("PK_dbo.FAB4Exclude");
 
                     b.ToTable("FAB4Exclude", (string)null);
+                });
+
+            modelBuilder.Entity("Artskart3.Core.Domain.Entities.FacetCountCacheLevel0", b =>
+                {
+                    b.Property<byte>("Mask")
+                        .HasColumnType("tinyint");
+
+                    b.Property<int>("ObservationCount")
+                        .HasColumnType("int");
+
+                    b.HasKey("Mask");
+
+                    b.ToTable("FacetCountCacheLevel0", (string)null);
+                });
+
+            modelBuilder.Entity("Artskart3.Core.Domain.Entities.FacetCountCacheLevel1", b =>
+                {
+                    b.Property<byte>("DimensionId")
+                        .HasColumnType("tinyint");
+
+                    b.Property<int>("BucketId")
+                        .HasColumnType("int");
+
+                    b.Property<byte>("Mask")
+                        .HasColumnType("tinyint");
+
+                    b.Property<int>("ObservationCount")
+                        .HasColumnType("int");
+
+                    b.HasKey("DimensionId", "BucketId", "Mask");
+
+                    b.ToTable("FacetCountCacheLevel1", (string)null);
+                });
+
+            modelBuilder.Entity("Artskart3.Core.Domain.Entities.FacetCountCacheLevel2", b =>
+                {
+                    b.Property<byte>("DimensionPairId")
+                        .HasColumnType("tinyint");
+
+                    b.Property<int>("BucketA")
+                        .HasColumnType("int");
+
+                    b.Property<int>("BucketB")
+                        .HasColumnType("int");
+
+                    b.Property<byte>("Mask")
+                        .HasColumnType("tinyint");
+
+                    b.Property<int>("ObservationCount")
+                        .HasColumnType("int");
+
+                    b.HasKey("DimensionPairId", "BucketA", "BucketB", "Mask");
+
+                    b.ToTable("FacetCountCacheLevel2", (string)null);
+                });
+
+            modelBuilder.Entity("Artskart3.Core.Domain.Entities.FacetCountCacheState", b =>
+                {
+                    b.Property<byte>("Id")
+                        .HasColumnType("tinyint");
+
+                    b.Property<DateTime?>("BuiltAt")
+                        .HasColumnType("datetime2");
+
+                    b.Property<int?>("DurationSeconds")
+                        .HasColumnType("int");
+
+                    b.Property<int>("SchemaVersion")
+                        .HasColumnType("int");
+
+                    b.Property<long?>("SourceRows")
+                        .HasColumnType("bigint");
+
+                    b.Property<string>("Status")
+                        .IsRequired()
+                        .HasMaxLength(16)
+                        .HasColumnType("nvarchar(16)");
+
+                    b.HasKey("Id");
+
+                    b.ToTable("FacetCountCacheState", (string)null);
                 });
 
             modelBuilder.Entity("Artskart3.Core.Domain.Entities.Filter", b =>
@@ -2017,7 +2098,7 @@ namespace Artskart3.Infrastructure.Migrations
                         .HasDatabaseName("IX_OEI_AreaListView");
 
                     SqlServerIndexBuilderExtensions.UseDataCompression(b.HasIndex("EntityTypeId", "EntityId", "DateTimeCollected", "ObservationId"), DataCompressionType.Page);
-                    SqlServerIndexBuilderExtensions.IncludeProperties(b.HasIndex("EntityTypeId", "EntityId", "DateTimeCollected", "ObservationId"), new[] { "TaxonGroupId", "CategoryId", "HiddenByAnnotation" });
+                    SqlServerIndexBuilderExtensions.IncludeProperties(b.HasIndex("EntityTypeId", "EntityId", "DateTimeCollected", "ObservationId"), new[] { "TaxonGroupId", "CategoryId", "HiddenByAnnotation", "OrderTaxonId", "InstitutionOrgId", "BasisOfRecordId", "CoordinatePrecisionInMeters" });
 
                     b.HasIndex("EntityTypeId", "EntityId", "TaxonGroupId", "CategoryId")
                         .HasDatabaseName("IX_ObservationEntityIndex_EntityLookup");

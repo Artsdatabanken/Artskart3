@@ -41,6 +41,8 @@
     <EmbeddedResource Include="..\Scripts\BackfillAll.sql" Link="Scripts\BackfillAll.sql" />
     <EmbeddedResource Include="..\Scripts\BuildAreaCountCache.sql" Link="Scripts\BuildAreaCountCache.sql" />
     <EmbeddedResource Include="..\Scripts\BuildLocationCountCache.sql" Link="Scripts\BuildLocationCountCache.sql" />
+    <EmbeddedResource Include="..\Scripts\BuildFacetCountCache.sql" Link="Scripts\BuildFacetCountCache.sql" />
+    <EmbeddedResource Include="..\Scripts\FillOrderTaxonIdWithHigherTaxa.sql" Link="Scripts\FillOrderTaxonIdWithHigherTaxa.sql" />
     <EmbeddedResource Include="..\Scripts\BuildHistoricalAreaLocations.sql" Link="Scripts\BuildHistoricalAreaLocations.sql" />
 
     <!-- Samme begrunnelse for SRID-ommerkingen: migrasjonen
@@ -52,6 +54,11 @@
     <None Update="Data\JsonDb\notifications.json">
       <CopyToOutputDirectory>Always</CopyToOutputDirectory>
     </None>
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- Målestokken og kildehenvisningen i observasjonskartene trenger en font, og Linux-utgaven av SkiaSharp finner ingen systemfonter. -->
+    <EmbeddedResource Include="Fonts\Chivo-Regular.ttf" LogicalName="Artskart3.Infrastructure.Fonts.Chivo-Regular.ttf" />
   </ItemGroup>
 
 </Project>

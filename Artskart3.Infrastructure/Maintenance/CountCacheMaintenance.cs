@@ -26,15 +26,17 @@ public class CountCacheMaintenance : ICountCacheMaintenance
 {
     private const string OmrådeSkript = "Artskart3.Infrastructure.Scripts.BuildAreaCountCache.sql";
     private const string LokasjonSkript = "Artskart3.Infrastructure.Scripts.BuildLocationCountCache.sql";
+    private const string FasettSkript = "Artskart3.Infrastructure.Scripts.BuildFacetCountCache.sql";
     private const string HistoriskSkript = "Artskart3.Infrastructure.Scripts.BuildHistoricalAreaLocations.sql";
 
     /// <summary>
-    /// Begge tilstandstabellene i én setning. Samme mønster som
+    /// Alle tre tilstandstabellene i én setning. Samme mønster som
     /// <c>20261021125247_AddFilterMaskToCountCaches</c> bruker.
     /// </summary>
     private const string SettStatus = """
         UPDATE dbo.AreaCountCacheState SET Status = @status;
         UPDATE dbo.LocationCountCacheState SET Status = @status;
+        UPDATE dbo.FacetCountCacheState SET Status = @status;
         """;
 
     private readonly MaintenanceOptions _innstillinger;
@@ -72,11 +74,12 @@ public class CountCacheMaintenance : ICountCacheMaintenance
 
     public async Task ByggOmAsync(CancellationToken cancellationToken)
     {
-        // Områdebufferen FØRST — den eier AreaCountCacheBucketMember, som den andre
-        // slår opp i. Feiler den, skal den andre ikke kjøre: den ville bygget på
+        // Områdebufferen FØRST — den eier AreaCountCacheBucketMember, som de andre
+        // slår opp i. Feiler den, skal de andre ikke kjøre: de ville bygget på
         // foreldede bøtter, og et fylkesvalg ville stille gitt et tomt kart.
         await KjørSkriptAsync("omradebufferen", OmrådeSkript, cancellationToken);
         await KjørSkriptAsync("lokasjonsbufferen", LokasjonSkript, cancellationToken);
+        await KjørSkriptAsync("fasettbufferen", FasettSkript, cancellationToken);
     }
 
     public Task ByggHistoriskeOmrådekoblingerAsync(CancellationToken cancellationToken) =>

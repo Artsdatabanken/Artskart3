@@ -172,7 +172,8 @@ public static class DerivedTableSql
             h.SpeciesTaxonId,
             h.GenusTaxonId,
             h.FamilyTaxonId,
-            h.OrderTaxonId,
+            -- Nærmeste høyere takson når ordenen mangler, se ObservationEntityIndex.OrderTaxonId.
+            COALESCE(h.OrderTaxonId, h.SuperorderTaxonId, h.CohortTaxonId, h.InfraclassTaxonId, h.SubclassTaxonId, h.ClassTaxonId, h.SuperclassTaxonId, h.SubphylumTaxonId, h.PhylumTaxonId, h.SubkingdomTaxonId, h.KingdomTaxonId),
             o.BehaviorId,
             o.DatasetOrgId,
             o.InstitutionOrgId,

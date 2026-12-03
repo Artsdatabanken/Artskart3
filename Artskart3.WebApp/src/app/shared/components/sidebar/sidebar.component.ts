@@ -15,6 +15,7 @@ import {
   CadastralUnitDto,
   CategoryTypeDto,
   InstitutionDto,
+  MapExtentDto,
   TaxonGroupDto,
   OrganizationDto,
   CatalogNumberMatchDto,
@@ -43,11 +44,24 @@ import { AutocompleteOptionDirective, AutocompleteSearch } from '../autocomplete
 import { HighlightTextComponent } from '../highlight-text/highlight-text.component';
 import { CadastralUnitSearchComponent } from '../cadastral-unit-search/cadastral-unit-search.component';
 import { CustomAreaControlComponent } from '../custom-area-control/custom-area-control.component';
-import { MapViewService } from '../../services/map-view/map-view.service';
+import { MapExtent, MapViewService } from '../../services/map-view/map-view.service';
+import { FacetBoolKey, FacetCountService, FacetDimensionKey } from '../../services/facet-count/facet-count.service';
+import { ViewPreferencesService } from '../../services/view-preferences/view-preferences.service';
 import { LoggingService } from '../../logging.service';
+import { MapControlTooltipDirective } from '../map.component/map-control-tooltip/map-control-tooltip.directive';
 
 // adb-radio-group can't select an empty value, so "Alle" (id null) needs a value of its own.
 const ALL_REGISTRATION_STATUSES = 'all';
+
+/**
+ * Bool-filtrene som faktisk vises under «andre egenskaper», og som derfor åpnes og
+ * lukkes samlet.
+ *
+ * `uncertainIdentification` og `introduced` finnes i filtertilstanden og i backend, men
+ * har ingen kontroll i panelet ennå. De er utelatt her framfor å hentes for ingenting —
+ * hvert navn koster to oppslag serverside.
+ */
+const BOOL_FACET_KEYS: readonly FacetBoolKey[] = ['withImages', 'sensitive', 'changedByAnnotation'];
 
 function toRegistrationStatusValue(id: number | null): string {
   return id === null ? ALL_REGISTRATION_STATUSES : String(id);
@@ -105,6 +119,13 @@ function selectAllState(ids: readonly number[], selectedIds: readonly number[]):
   return selectedCount === ids.length ? 'all' : 'some';
 }
 
+function withMargin(extent: MapExtentDto | undefined): MapExtent | null {
+  const { minX, minY, maxX, maxY } = extent ?? {};
+  if (minX == null || minY == null || maxX == null || maxY == null) return null;
+  const margin = Math.max(maxX - minX, maxY - minY) * 0.25;
+  return [minX - margin, minY - margin, maxX + margin, maxY + margin];
+}
+
 @Component({
   selector: 'app-sidebar',
   imports: [
@@ -119,6 +140,7 @@ function selectAllState(ids: readonly number[], selectedIds: readonly number[]):
     HighlightTextComponent,
     CadastralUnitSearchComponent,
     CustomAreaControlComponent,
+    MapControlTooltipDirective,
   ],
   schemas: [CUSTOM_ELEMENTS_SCHEMA],
   templateUrl: './sidebar.component.html',
@@ -136,12 +158,15 @@ export class SidebarComponent {
   private readonly searchFilter = inject(SearchFilterService);
   private readonly savedFilterService = inject(SavedFilterService);
   private readonly mapView = inject(MapViewService);
+  protected readonly facetCounts = inject(FacetCountService);
   protected readonly authService = inject(AuthService);
   private readonly logger = inject(LoggingService);
   private readonly host = inject<ElementRef<HTMLElement>>(ElementRef);
   private readonly taxonSelection = inject(TaxonSelectionService);
+  private readonly preferences = inject(ViewPreferencesService);
 
   readonly saveFilterRequested = output<void>();
+  readonly shareFilterRequested = output<void>();
 
   readonly showUseDefaultFilter = computed(
     () => this.authService.isAuthenticated() && !this.searchFilter.hasActiveFilter() && this.savedFilterService.defaultFilter() !== null,
@@ -354,12 +379,82 @@ export class SidebarComponent {
     this.filterState.toggleTaxonGroup(id);
   }
 
-  // Taxon tree lazy load
-  readonly taxonTreeOpened = signal(false);
+  readonly openFilterSections = this.preferences.openFilterSections;
+
+  readonly taxonTreeOpened = linkedSignal<boolean, boolean>({
+    source: () => this.openFilterSections().has('taxonTree'),
+    computation: (open, previous) => open || (previous?.value ?? false),
+  });
   readonly taxonTreeReveal = signal(0);
 
-  onTaxonTreeToggle(): void {
-    this.taxonTreeOpened.set(true);
+  onFilterSectionToggle(section: FilterSection, event: Event): void {
+    // Toggles from nested accordions bubble up here too.
+    const open = (event.currentTarget as AccordionItemElement).open;
+    this.preferences.setFilterSectionOpen(section, open);
+    // Fylkene inni «Områder» skal ikke slå områdetallene av og på.
+    if (event.target === event.currentTarget) this.setFacetSectionOpen(section, open);
+  }
+
+  // -----------------------------------------------------------------------
+  // Fasett-tall
+  // -----------------------------------------------------------------------
+
+  constructor() {
+    // Seksjoner som er husket åpne fra forrige besøk, åpnes uten toggle-hendelse.
+    for (const section of this.preferences.openFilterSections()) this.setFacetSectionOpen(section, true);
+  }
+
+  /**
+   * Bare åpne grupper hentes. Artskart 2 oppdaterte alle gruppene ved hver
+   * filterendring og skrudde det av igjen — `refreshOthers` står kommentert ut i
+   * treeview.js — antakelig fordi N aggregeringer per klikk ble for dyrt.
+   */
+  private setFacetSectionOpen(section: string, open: boolean): void {
+    switch (section) {
+      case 'taxonGroups':
+        this.facetCounts.setDimensionOpen('taxonGroup', open);
+        break;
+      case 'categories':
+        this.facetCounts.setDimensionOpen('category', open);
+        break;
+      case 'areas':
+        this.facetCounts.setAreasOpen(open);
+        break;
+      case 'behaviors':
+        this.facetCounts.setDimensionOpen('behavior', open);
+        break;
+      case 'basisOfRecords':
+        // Seksjonen inneholder også radioknappene for registreringsstatus.
+        this.facetCounts.setDimensionOpen('basisOfRecord', open);
+        this.facetCounts.setDimensionOpen('registrationStatus', open);
+        break;
+      case 'institutions':
+        this.facetCounts.setDimensionOpen('institution', open);
+        break;
+      case 'otherProperties':
+        for (const key of BOOL_FACET_KEYS) this.facetCounts.setBoolGroupOpen(key, open);
+        break;
+    }
+  }
+
+  /** Antallet for ett område, eller null før listene er hentet. */
+  areaFacetCount(fid: string | null | undefined): number | null {
+    return this.facetCounts.areaCountFor(fid);
+  }
+
+  /**
+   * Antallet ved ett alternativ, eller null når gruppen ikke er hentet ennå.
+   *
+   * En bøtte som mangler i svaret har NULL treff — serveren utelater bøtter uten
+   * treff — så et manglende tall i en HENTET gruppe er 0, ikke ukjent.
+   */
+  facetCount(key: FacetDimensionKey, bucketId: number | null | undefined): number | null {
+    if (bucketId == null || !this.facetCounts.hasCountsFor(key)) return null;
+    return this.facetCounts.countsFor(key).get(bucketId) ?? 0;
+  }
+
+  boolFacetCount(key: FacetBoolKey, value: boolean): number | null {
+    return this.facetCounts.boolCountFor(key, value);
   }
 
   /** Opens the section where a chip's filter is set, with the selections in it unfolded. */
@@ -367,9 +462,10 @@ export class SidebarComponent {
     const item = this.host.nativeElement.querySelector<AccordionItemElement>(`adb-accordion-item[data-filter-section="${section}"]`);
     if (!item) return;
     item.open = true;
-    item.querySelectorAll<AccordionItemElement>('adb-accordion-item[data-partly-selected]').forEach((county) => (county.open = true));
     // Opening an item from code fires no toggle event.
-    if (section === 'taxonTree') this.taxonTreeOpened.set(true);
+    this.preferences.setFilterSectionOpen(section, true);
+    this.setFacetSectionOpen(section, true);
+    item.querySelectorAll<AccordionItemElement>('adb-accordion-item[data-partly-selected]').forEach((county) => (county.open = true));
 
     // Until the section has rendered open, there may not be room below it to scroll it to the top.
     await item.updateComplete;
@@ -514,6 +610,15 @@ export class SidebarComponent {
 
   onRestrictedAreaSelected(area: RestrictedArea): void {
     this.filterState.addRestrictedArea(area.fid);
+
+    const fit = this.mapView.reserveFit();
+    this.areaService.getRestrictedAreaOutline(area.fid).subscribe({
+      next: (outline) => {
+        const extent = withMargin(outline.extent);
+        if (extent && this.filterState.selectedRestrictedAreaIds().includes(area.fid)) fit(extent);
+      },
+      error: () => undefined,
+    });
   }
 
   readonly searchAreas: AutocompleteSearch<AreaSuggestion> = (term) =>
@@ -544,11 +649,8 @@ export class SidebarComponent {
   onCadastralUnitSelected(cadastralUnit: CadastralUnitDto): void {
     if (!cadastralUnit.id) return;
     this.filterState.addCadastralUnit(cadastralUnit.id);
-
-    const { minX, minY, maxX, maxY } = cadastralUnit.extent ?? {};
-    if (minX == null || minY == null || maxX == null || maxY == null) return;
-    const margin = Math.max(maxX - minX, maxY - minY) * 0.25;
-    this.mapView.requestFit([minX - margin, minY - margin, maxX + margin, maxY + margin]);
+    const extent = withMargin(cadastralUnit.extent);
+    if (extent) this.mapView.requestFit(extent);
   }
 
   onDatasetSelected(organization: OrganizationDto): void {

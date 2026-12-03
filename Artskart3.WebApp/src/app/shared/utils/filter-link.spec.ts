@@ -1,5 +1,5 @@
 import { ObservationSearchFilter } from '../types/api.types';
-import { isSavedFilterId, parseExtent, parseFilterLink } from './filter-link';
+import { filterLinkParams, isSavedFilterId, parseExtent, parseFilterLink } from './filter-link';
 
 describe('parseFilterLink', () => {
   /**
@@ -141,5 +141,23 @@ describe('isSavedFilterId', () => {
     expect(isSavedFilterId('0193f4d2-8c1a-7c3e-9b2a-4f5e6d7c8b9a')).toBe(true);
     expect(isSavedFilterId('{"taxonIds":[1]}')).toBe(false);
     expect(isSavedFilterId('42')).toBe(false);
+  });
+});
+
+describe('filterLinkParams', () => {
+  it('leaves out fields that are not set, and the link reads back as the same filter', () => {
+    const filter: ObservationSearchFilter = { taxonIds: [31133], categoryIds: undefined, period: { from: 1990, to: null } };
+
+    const params = filterLinkParams(filter, null);
+
+    expect(params).toEqual({ filter: '{"taxonIds":[31133],"period":{"from":1990,"to":null}}' });
+    expect(parseFilterLink(params['filter'])?.filter).toEqual({ taxonIds: [31133], period: { from: 1990, to: null } });
+  });
+
+  it('rounds the map area outwards to whole metres, keeping negative East', () => {
+    const params = filterLinkParams({}, [-60000.4, 6640000.6, 270000.2, 6660000.7]);
+
+    expect(params['extent']).toBe('-60001,6640000,270001,6660001');
+    expect(parseExtent(params['extent'])).toEqual([-60001, 6640000, 270001, 6660001]);
   });
 });

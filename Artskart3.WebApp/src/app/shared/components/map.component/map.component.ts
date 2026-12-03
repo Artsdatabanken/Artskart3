@@ -68,7 +68,7 @@ import { TranslateModule, TranslateService } from '@ngx-translate/core';
 import { ObservationService } from '@shared/services/observation/observation.service';
 import { ActiveObservationPoint, ObservationPanelComponent } from '../observation-panel/observation-panel.component';
 import { LoadingIndicatorComponent } from '../loading-indicator/loading-indicator.component';
-import { CadastralUnitDto, ObservationListInfoDto } from '@shared/types/api.types';
+import { CadastralUnitDto, ObservationListInfoDto, RestrictedAreaOutlineDto } from '@shared/types/api.types';
 import { SearchFilterService } from '@shared/services/search-filter/search-filter.service';
 import { ObservationRequestState, ObservationSelection } from '../observation-list.component/observation-list.model';
 import { MapViewService } from '@shared/services/map-view/map-view.service';
@@ -87,7 +87,9 @@ import TileWMS from 'ol/source/TileWMS';
 import ImageLayer from 'ol/layer/Image';
 import ImageWMS from 'ol/source/ImageWMS';
 import WMTS from 'ol/source/WMTS';
+import XYZ from 'ol/source/XYZ';
 import WMTSTileGrid from 'ol/tilegrid/WMTS';
+import TileGrid from 'ol/tilegrid/TileGrid';
 import { createForProjection } from 'ol/tilegrid';
 import { getTopLeft, getWidth } from 'ol/extent';
 import type ImageWrapper from 'ol/Image';
@@ -105,6 +107,9 @@ import {
   registrationStatusOf,
 } from './map-feature-styles';
 import { MAP_CONSTANTS } from '@core/constants/map-constants';
+
+const npolarUtm33Resolutions = (levels: number): number[] =>
+  Array.from({ length: levels }, (_, z) => MAP_CONSTANTS.NPOLAR_UTM33_LEVEL0_RESOLUTION / 2 ** z);
 
 @Component({
   selector: 'app-map',
@@ -144,6 +149,10 @@ export class MapComponent implements AfterViewInit, OnDestroy {
   private readonly mapOverlayLoadKeys: EventsKey[] = [];
   private readonly mapOverlayRefreshTimers = new Map<number, ReturnType<typeof setTimeout>>();
   private readonly mapLayerService = inject(MapLayerService);
+  private readonly restoreActiveLayersEffect = effect(() => {
+    const activeLayers = this.mapLayerService.activeLayers();
+    if (this.mapReady) this.restoreActiveLayers(activeLayers);
+  });
   private featureStyles?: MapFeatureStyles;
   private hoveredLocationIds = new Set<number>();
   private hoveredAreaKey: string | null = null;
@@ -167,11 +176,13 @@ export class MapComponent implements AfterViewInit, OnDestroy {
   >();
   private mapReady = false;
   private lastValidExtent: [number, number, number, number] | null = null;
+  private selectedAreaOverlay?: string;
   private mapVisible = true;
   private visibilityObserver?: ResizeObserver;
   private initializationTimer?: ReturnType<typeof setTimeout>;
 
   private readonly pendingAreaDataRequests = signal(0);
+  protected readonly geolocationActive = signal(false);
   readonly isLoadingAreaData = computed(() => this.pendingAreaDataRequests() > 0);
 
   private fetchGeneration = 0;
@@ -229,8 +240,25 @@ export class MapComponent implements AfterViewInit, OnDestroy {
     computation: (units, previous) => (units ? units.filter((unit) => unit != null) : (previous?.value ?? [])),
   });
 
-  private readonly _onCadastralUnitsLoaded = effect(() => {
-    this.cadastralUnitOutlines();
+  private readonly selectedRestrictedAreas = rxResource({
+    params: () => this.filterState.selectedRestrictedAreaIds(),
+    stream: ({ params: fids }) =>
+      fids.length ? forkJoin(fids.map((fid) => this.areaService.getRestrictedAreaOutline(fid).pipe(catchError(() => of(null))))) : of([]),
+  });
+
+  private readonly restrictedAreaOutlines = linkedSignal<(RestrictedAreaOutlineDto | null)[] | undefined, RestrictedAreaOutlineDto[]>({
+    source: this.selectedRestrictedAreas.value,
+    computation: (outlines, previous) => (outlines ? outlines.filter((outline) => outline != null) : (previous?.value ?? [])),
+  });
+
+  private readonly cadastralUnitFeatures = computed(() => this.areasService.buildCadastralUnitOverlayFeatures(this.cadastralUnitOutlines()));
+  private readonly restrictedAreaFeatures = computed(() =>
+    this.areasService.buildRestrictedAreaOverlayFeatures(this.restrictedAreaOutlines()),
+  );
+
+  private readonly _onOutlinesLoaded = effect(() => {
+    this.cadastralUnitFeatures();
+    this.restrictedAreaFeatures();
     untracked(() => this.updateSelectedAreaOverlays());
   });
 
@@ -566,6 +594,8 @@ export class MapComponent implements AfterViewInit, OnDestroy {
     this.map.addLayer(this.withTileLoader(nbicMapPresets.svalbardBaseLayer, this.loadTile));
     this.map.addLayer(this.withTileLoader(nbicMapPresets.janmayenBaseLayer, this.loadTile));
     this.map.adoptLayer(nbicMapPresets.nib.id, this.createNibLayer(), { base: 'regional' });
+    this.map.adoptLayer('svalbardbilder', this.createSvalbardImageryLayer(), { base: 'regional' });
+    this.map.adoptLayer('janmayenbilder', this.createJanMayenImageryLayer(), { base: 'regional' });
   }
 
   /**
@@ -593,6 +623,53 @@ export class MapComponent implements AfterViewInit, OnDestroy {
         crossOrigin: 'anonymous',
         attributions: 'Kartverket',
         tileLoadFunction: (tile, src) => this.loadTile(tile, this.withNibToken(src)),
+      }),
+    });
+  }
+
+  /** Norsk Polarinstitutt's orthophotos of Svalbard, in UTM 33 on their own tile grid. */
+  private createSvalbardImageryLayer(): TileLayer {
+    const extent = MAP_CONSTANTS.SVALBARD_IMAGERY_EXTENT;
+    const resolutions = npolarUtm33Resolutions(MAP_CONSTANTS.SVALBARD_IMAGERY_LEVELS);
+    return new TileLayer({
+      visible: false,
+      extent,
+      source: new WMTS({
+        url: 'https://geodata.npolar.no/arcgis/rest/services/Basisdata/NP_Ortofoto_Svalbard_WMTS_25833/MapServer/WMTS',
+        layer: 'Basisdata_NP_Ortofoto_Svalbard_WMTS_25833',
+        matrixSet: 'default028mm',
+        format: 'image/jpgpng',
+        style: 'default',
+        projection: 'EPSG:25833',
+        tileGrid: new WMTSTileGrid({
+          origin: MAP_CONSTANTS.SVALBARD_IMAGERY_ORIGIN,
+          extent,
+          resolutions,
+          matrixIds: resolutions.map((_, z) => String(z)),
+        }),
+        crossOrigin: 'anonymous',
+        attributions: 'Norsk Polarinstitutt',
+        tileLoadFunction: this.loadTile,
+      }),
+    });
+  }
+
+  /** Norsk Polarinstitutt's satellite images of Jan Mayen, which Artsdatabanken's MapProxy reprojects to UTM 33. */
+  private createJanMayenImageryLayer(): TileLayer {
+    return new TileLayer({
+      visible: false,
+      extent: MAP_CONSTANTS.JAN_MAYEN_IMAGERY_EXTENT,
+      // TMS, because MapProxy sends cache headers for TMS tiles but not for WMS images
+      source: new XYZ({
+        url: 'https://mapproxy.test.artsdatabanken.no/tms/1.0.0/janmayen/EPSG25833/{z}/{x}/{-y}.jpeg',
+        projection: 'EPSG:25833',
+        tileGrid: new TileGrid({
+          extent: MAP_CONSTANTS.JAN_MAYEN_IMAGERY_GRID_EXTENT,
+          resolutions: npolarUtm33Resolutions(MAP_CONSTANTS.JAN_MAYEN_IMAGERY_LEVELS),
+        }),
+        crossOrigin: 'anonymous',
+        attributions: 'Norsk Polarinstitutt, Copernicus Sentinel data',
+        tileLoadFunction: this.loadTile,
       }),
     });
   }
@@ -677,14 +754,22 @@ export class MapComponent implements AfterViewInit, OnDestroy {
   }
 
   private adoptGeolocationControl(): void {
-    if (!this.map) return;
-    this.geolocationControl = createGeolocationControl(
-      this.geolocationControlLabels(),
-      { onClick: () => this.map.zoomToGeolocation(14) },
-      this.mapControls().nativeElement,
-    );
-    this.map.adoptControl(this.geolocationControl, 'geolocation');
-  }
+  if (!this.map) return;
+
+  this.geolocationControl = createGeolocationControl(
+    this.geolocationControlLabels(),
+    {
+      onClick: async () => {
+        const located = await this.map.zoomToGeolocation(14);
+        if (located) this.geolocationActive.set(true);
+        return located;
+      },
+    },
+    this.mapControls().nativeElement,
+  );
+
+  this.map.adoptControl(this.geolocationControl, 'geolocation');
+}
 
   private zoomControlLabels(): ZoomControlLabels {
     return {
@@ -743,6 +828,13 @@ export class MapComponent implements AfterViewInit, OnDestroy {
     this.locationCountFetch$.next(this.locationFilter());
     this.tryApplyRequestedExtent();
     this.rebuildAllLayers();
+    this.restoreActiveLayers(this.mapLayerService.activeLayers());
+  }
+
+  private restoreActiveLayers(layers: MapLayerDto[]): void {
+    for (const layer of layers) {
+      if (!this.mapOverlayLayers.has(layer.id)) this.onMapToolbarMenuItemChange({ layer, visible: true });
+    }
   }
 
   /**
@@ -758,7 +850,10 @@ export class MapComponent implements AfterViewInit, OnDestroy {
     // Kartet kan nettopp ha blitt synlig før OpenLayers' egen ResizeObserver har oppdatert størrelsen.
     this.zoomControl?.getMap()?.updateSize();
     const extent = this.mapView.consumeRequestedExtent();
-    if (extent) this.map.fitExtent(extent, 0);
+    if (!extent) return;
+    this.map.fitExtent(extent, 0);
+    const fitted = this.readValidExtent();
+    if (fitted) this.mapView.currentExtent.set(fitted);
   }
 
   private handleAreaMarkerClick(features: PointerClickFeature[] | null): void {
@@ -1884,12 +1979,14 @@ export class MapComponent implements AfterViewInit, OnDestroy {
     const countyLevelFids = [...new Set([...countyIds, ...selectedOceanAreaFids, ...parentCountyFids])];
     const countyFeatures = this.areasService.buildOverlayFeatures(countyAreas, countyLevelFids);
     const municipalityFeatures = this.areasService.buildOverlayFeatures(municipalityAreas, municipalityIds);
-    const cadastralUnitFeatures = this.areasService.buildCadastralUnitOverlayFeatures(this.cadastralUnitOutlines());
     const combined = JSON.stringify({
       type: 'FeatureCollection',
-      features: [...countyFeatures, ...municipalityFeatures, ...cadastralUnitFeatures],
+      features: [...countyFeatures, ...municipalityFeatures, ...this.cadastralUnitFeatures(), ...this.restrictedAreaFeatures()],
     });
 
+    // Runs on every camera move, and redrawing a large protected area is slow.
+    if (combined === this.selectedAreaOverlay) return;
+    this.selectedAreaOverlay = combined;
     this.map.updateGeoJSONLayer(MAP_CONSTANTS.SELECTED_AREAS_OVERLAY_ID, combined, { mode: 'replace' });
   }
 
@@ -2024,7 +2121,10 @@ export class MapComponent implements AfterViewInit, OnDestroy {
     }
 
     this.mapOverlayLayers.set(layer.id, overlay);
-    this.map.adoptLayer(`backend-map-layer-${layer.id}`, overlay, { role: 'overlay', zIndex: 10 });
+    const order = this.mapLayerService.ensureLayerActivationOrder(layer.id);
+    // Holder kartlagene mellom z-indeks 10 og 11, under observasjonene.
+    const zIndex = 10 + order / (order + 1);
+    this.map.adoptLayer(`backend-map-layer-${layer.id}`, overlay, { role: 'overlay', zIndex });
   }
 
   private cancelRefreshAfterCooldown(layerId: number): void {

@@ -10,6 +10,8 @@ using FluentAssertions;
 using Microsoft.AspNetCore.TestHost;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
+using NetTopologySuite.IO;
+using AreaType = Artskart3.Core.Domain.Enums.AreaType;
 
 namespace Artskart3.Tests.Integration.Tests;
 
@@ -362,6 +364,106 @@ public class LookupEndpointTests : IAsyncLifetime
         var json = await response.Content.ReadAsStringAsync();
         var doc = JsonDocument.Parse(json);
         doc.RootElement.ValueKind.Should().Be(JsonValueKind.Object);
+    }
+
+    // -----------------------------------------------------------------------
+    // GET /api/Lookup/RestrictedAreaOutline
+    // -----------------------------------------------------------------------
+
+    /// <summary>
+    /// Hjørnet midt på sørkanten ligger en halv meter utenfor linjen og forsvinner i forenklingen.
+    /// </summary>
+    [Fact]
+    public async Task GetRestrictedAreaOutline_WithKnownFid_ReturnsSimplifiedOutlineAndExtent()
+    {
+        const string fid = "Naturbase VV99990001";
+        await AddRestrictedAreaAsync(
+            fid, "POLYGON ((262000 6650000, 262500 6650000.5, 263000 6650000, 263000 6651000, 262000 6651000, 262000 6650000))");
+
+        try
+        {
+            var response = await _client.GetAsync("/api/Lookup/RestrictedAreaOutline?fid=Naturbase%20VV99990001");
+
+            response.StatusCode.Should().Be(HttpStatusCode.OK);
+            var doc = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
+            doc.RootElement.GetProperty("fid").GetString().Should().Be(fid);
+            var wkt = doc.RootElement.GetProperty("wktPolygon").GetString();
+            wkt.Should().StartWith("POLYGON").And.NotContain("262500");
+            var extent = doc.RootElement.GetProperty("extent");
+            extent.GetProperty("minX").GetDouble().Should().Be(262000);
+            extent.GetProperty("minY").GetDouble().Should().Be(6650000);
+            extent.GetProperty("maxX").GetDouble().Should().Be(263000);
+            extent.GetProperty("maxY").GetDouble().Should().Be(6651000);
+        }
+        finally
+        {
+            await RemoveAreaAsync(fid);
+        }
+    }
+
+    [Fact]
+    public async Task GetRestrictedAreaOutline_WithEmptyGeometry_Returns404()
+    {
+        const string fid = "Naturbase VV99990003";
+        await AddRestrictedAreaAsync(fid, "POLYGON EMPTY");
+
+        try
+        {
+            var response = await _client.GetAsync("/api/Lookup/RestrictedAreaOutline?fid=Naturbase%20VV99990003");
+
+            response.StatusCode.Should().Be(HttpStatusCode.NotFound);
+        }
+        finally
+        {
+            await RemoveAreaAsync(fid);
+        }
+    }
+
+    private async Task AddRestrictedAreaAsync(string fid, string wkt)
+    {
+        var geometry = new WKTReader().Read(wkt);
+        geometry.SRID = 32633;
+
+        using var scope = _factory.Services.CreateScope();
+        var context = scope.ServiceProvider.GetRequiredService<ArtskartDbContext>();
+        context.Set<Area>().Add(new Area
+        {
+            DocumentId = Guid.NewGuid().ToString("N"),
+            Fid = fid,
+            Name = "Testreservatet",
+            AreaTypeId = (int)AreaType.RestrictedArea,
+            ZoomLevel = 0,
+            ParentFid = "",
+            SyncDateTime = DateTime.UtcNow,
+            Bbox = "bbox",
+            TimeStamp = DateTime.UtcNow,
+            IsCurrent = true,
+            WktPolygon = geometry,
+        });
+        await context.SaveChangesAsync();
+    }
+
+    private async Task RemoveAreaAsync(string fid)
+    {
+        using var scope = _factory.Services.CreateScope();
+        var context = scope.ServiceProvider.GetRequiredService<ArtskartDbContext>();
+        await context.Set<Area>().Where(a => a.Fid == fid).ExecuteDeleteAsync();
+    }
+
+    [Fact]
+    public async Task GetRestrictedAreaOutline_WithUnknownFid_Returns404()
+    {
+        var response = await _client.GetAsync("/api/Lookup/RestrictedAreaOutline?fid=Naturbase%20VV99990002");
+
+        response.StatusCode.Should().Be(HttpStatusCode.NotFound);
+    }
+
+    [Fact]
+    public async Task GetRestrictedAreaOutline_WithBlankFid_Returns400()
+    {
+        var response = await _client.GetAsync("/api/Lookup/RestrictedAreaOutline?fid=%20");
+
+        response.StatusCode.Should().Be(HttpStatusCode.BadRequest);
     }
 
     // -----------------------------------------------------------------------
