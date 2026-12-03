@@ -322,19 +322,33 @@ public static class PublishSql
          """;
 
     /// <summary>
-    /// Områdene lokaliteten ligger i. Rene koblingsrader uten egen tilstand, så de
-    /// settes opp på nytt for lokalitetene i runden.
+    /// Områdene lokaliteten ligger i, for lokalitetene i runden.
+    ///
+    /// DIFFES, OG ENDRINGENE NOTERES I <c>#EndredeLokaliteter</c>. En lokalitet deles av
+    /// alle observasjonene med samme nøkkel, også dem fra tidligere bunter og andre
+    /// runder. Får lokaliteten andre områder, må indeksen bygges om for alle de
+    /// observasjonene, ikke bare for rundens — det gjør
+    /// <see cref="DerivedTableSql"/> ut fra denne tabellen.
     /// </summary>
     private static string LocationAreas => """
+        DROP TABLE IF EXISTS #EndredeLokaliteter;
+        CREATE TABLE #EndredeLokaliteter (LocationId INT NOT NULL);
+
         DELETE la
+        OUTPUT deleted.LocationId INTO #EndredeLokaliteter (LocationId)
         FROM dbo.LocationAreas la
         INNER JOIN dbo.Location l ON l.Id = la.LocationId
-        INNER JOIN #stg_Location s ON s.LookupId = l.LookupId;
+        INNER JOIN #stg_Location s ON s.LookupId = l.LookupId
+        WHERE NOT EXISTS (SELECT 1 FROM #stg_LocationAreas n
+                          WHERE n.LookupId = s.LookupId AND n.AreaId = la.AreaId);
 
         INSERT INTO dbo.LocationAreas (LocationId, AreaId)
+        OUTPUT inserted.LocationId INTO #EndredeLokaliteter (LocationId)
         SELECT DISTINCT l.Id, s.AreaId
         FROM #stg_LocationAreas s
-        INNER JOIN dbo.Location l ON l.LookupId = s.LookupId;
+        INNER JOIN dbo.Location l ON l.LookupId = s.LookupId
+        WHERE NOT EXISTS (SELECT 1 FROM dbo.LocationAreas la
+                          WHERE la.LocationId = l.Id AND la.AreaId = s.AreaId);
         """;
 
     /// <summary>

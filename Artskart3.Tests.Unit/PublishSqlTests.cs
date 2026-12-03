@@ -57,6 +57,20 @@ public class PublishSqlTests
     }
 
     /// <summary>
+    /// Koblingene diffes, og hver lokalitet som fikk eller mistet et område noteres,
+    /// slik at indeksen kan bygges om for alle observasjonene på den.
+    /// </summary>
+    [Fact]
+    public void Omraadekoblingene_diffes_og_endringene_noteres()
+    {
+        var sql = Steg("LocationAreas");
+
+        sql.Should().Contain("OUTPUT deleted.LocationId INTO #EndredeLokaliteter");
+        sql.Should().Contain("OUTPUT inserted.LocationId INTO #EndredeLokaliteter");
+        sql.Should().Contain("WHERE NOT EXISTS");
+    }
+
+    /// <summary>
     /// En parameter skriveren ikke setter gir en kjøretidsfeil midt i en runde. Lista
     /// her er hele kontrakten mellom skriptet og <c>ObservationWriter</c>.
     ///

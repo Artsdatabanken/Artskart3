@@ -60,6 +60,12 @@ DECLARE @DryRun BIT = 1;   -- 1 = rapporter bare, ikke skriv
 -- Begrens til én områdetype hvis du vil prøve i det små først. NULL = alle.
 DECLARE @BareAreaTypeId INT = NULL;
 
+-- Start løkka fra dette området (Area.Id, står som «id» i loggen) etter et
+-- avbrudd. Områdene før det i løkkas rekkefølge hoppes over. NULL = fra start.
+-- Det er trygt å starte fra området som pågikk da du avbrøt: det ble rullet
+-- tilbake og gjøres på nytt.
+DECLARE @FraAreaId INT = NULL;
+
 DECLARE @Start    DATETIME2 = SYSUTCDATETIME();
 DECLARE @Msg      NVARCHAR(400);
 DECLARE @Tall     BIGINT;
@@ -238,6 +244,14 @@ END
 -- lesbar, og gjør at en avbrutt kjøring kan startes på nytt: begge
 -- innsettingene er NOT EXISTS-voktet, og primærnøklene (LocationId, AreaId) og
 -- (ObservationId, EntityTypeId, EntityId) gjør duplikater umulige uansett.
+--
+-- DE TO INNSETTINGENE FOR ET OMRÅDE ER ÉN TRANSAKSJON. Uten den kunne et avbrudd
+-- mellom dem etterlate koblinger uten indeksrader, og en ny kjøring ville ikke
+-- rettet det: da er @Treff 0 for området, og indeksinnsettingen hoppes over.
+-- Med XACT_ABORT ON rulles et halvferdig område tilbake ved avbrudd.
+--
+-- En ny kjøring starter fra begynnelsen og teller alle områdene på nytt. Sett
+-- @FraAreaId for å hoppe over dem som allerede er ferdige.
 -- ===========================================================================
 RAISERROR('--- Del 1 og 2: omraade for omraade ---', 0, 1) WITH NOWAIT;
 
@@ -252,10 +266,33 @@ DECLARE @Foer BIGINT, @Treff BIGINT, @Nye BIGINT, @NyeIdx BIGINT;
 DECLARE @t DATETIME2;
 DECLARE @Teller INT = 0, @AntallOmrader INT;
 
+-- Løkka går i rekkefølgen (AreaTypeId, Id), så startpunktet er begge to.
+DECLARE @FraType INT = NULL;
+IF @FraAreaId IS NOT NULL
+BEGIN
+    SELECT @FraType = a.AreaTypeId
+    FROM dbo.Area a
+    WHERE a.Id = @FraAreaId AND a.IsCurrent = 1 AND a.WktPolygon IS NOT NULL
+      AND (@BareAreaTypeId IS NULL OR a.AreaTypeId = @BareAreaTypeId);
+
+    IF @FraType IS NULL
+    BEGIN
+        SET @Msg = CONCAT('AVBRUTT: @FraAreaId ', @FraAreaId,
+                          ' er ikke et gjeldende omraade med geometri i utvalget.');
+        RAISERROR(@Msg, 16, 1);
+        RETURN;
+    END
+
+    SET @Msg = CONCAT('Starter fra omraade ', @FraAreaId, ' (type ', @FraType, ').');
+    RAISERROR(@Msg, 0, 1) WITH NOWAIT;
+END
+
 SELECT @AntallOmrader = COUNT(*)
 FROM dbo.Area a
 WHERE a.IsCurrent = 1 AND a.WktPolygon IS NOT NULL
-  AND (@BareAreaTypeId IS NULL OR a.AreaTypeId = @BareAreaTypeId);
+  AND (@BareAreaTypeId IS NULL OR a.AreaTypeId = @BareAreaTypeId)
+  AND (@FraType IS NULL OR a.AreaTypeId > @FraType
+       OR (a.AreaTypeId = @FraType AND a.Id >= @FraAreaId));
 
 SET @Msg = CONCAT(@AntallOmrader, ' gjeldende omraader skal gjennomgaas.');
 RAISERROR(@Msg, 0, 1) WITH NOWAIT;
@@ -265,6 +302,8 @@ DECLARE omr CURSOR LOCAL FAST_FORWARD FOR
     FROM dbo.Area a
     WHERE a.IsCurrent = 1 AND a.WktPolygon IS NOT NULL
       AND (@BareAreaTypeId IS NULL OR a.AreaTypeId = @BareAreaTypeId)
+      AND (@FraType IS NULL OR a.AreaTypeId > @FraType
+           OR (a.AreaTypeId = @FraType AND a.Id >= @FraAreaId))
     ORDER BY a.AreaTypeId, a.Id;
 
 OPEN omr;
@@ -303,6 +342,9 @@ BEGIN
 
     IF @DryRun = 0 AND @Treff > 0
     BEGIN
+        -- Begge innsettingene eller ingen, se innledningen til del 1 og 2.
+        BEGIN TRANSACTION;
+
         INSERT INTO dbo.LocationAreas (LocationId, AreaId)
         SELECT l.Id, @Id
         FROM dbo.Location l
@@ -360,6 +402,8 @@ BEGIN
                             AND i.EntityId = @EntityId);
 
         SET @NyeIdx = @@ROWCOUNT;
+
+        COMMIT TRANSACTION;
     END
 
     SET @Sekunder = DATEDIFF(MILLISECOND, @t, SYSUTCDATETIME());
@@ -374,6 +418,7 @@ BEGIN
         SET @Msg = CONCAT(FORMAT(SYSUTCDATETIME(), 'HH:mm:ss'),
                           ' | ', @Teller, '/', @AntallOmrader,
                           ' | type ', @Type,
+                          ' | id ', @Id,
                           ' | ', LEFT(ISNULL(@Navn, @Fid), 34),
                           ' | foer ', FORMAT(@Foer, 'N0'),
                           ' | omrisstreff ', FORMAT(@Treff, 'N0'),
@@ -424,8 +469,9 @@ FROM @Res
 ORDER BY OmrissTreff DESC;
 
 -- Kontroll: koblinger i LocationAreas uten tilsvarende indeksrad. Forventet 0
--- etter en kjøring med @DryRun = 0. Er den ikke 0, stoppet løkka underveis —
--- kjør skriptet på nytt, det er idempotent.
+-- etter en kjøring med @DryRun = 0. Tellingen gjelder alle områder, ikke bare
+-- dem løkka gikk gjennom denne gangen. Er den ikke 0, rettes det ikke av en ny
+-- kjøring: indeksinnsettingen går bare for områder med nye omrisstreff.
 IF @DryRun = 0
 BEGIN
     SELECT @Tall = COUNT_BIG(*)

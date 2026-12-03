@@ -208,42 +208,41 @@ IF @BuildLevel2 = 1 TRUNCATE TABLE dbo.AreaCountCacheLevel2;
 RAISERROR('Bygger geografi-boetter...', 0, 1) WITH NOWAIT;
 SET @T = SYSUTCDATETIME();
 
+-- SIGNATUREN ER EN SHA-256 AV DEN SORTERTE MEDLEMSLISTA, ikke lista selv. En tekst
+-- med fast lengde avkorter i stillhet, og to ulike mengder med samme avkortede tekst
+-- ville fått samme bøtte. Et omriss over hele landet gir tusenvis av områder på én
+-- observasjon, så lista må kunne være lang: VARCHAR(MAX) inn i STRING_AGG løfter
+-- taket på 8 000 byte.
+--
+-- Uttrykket må være tegn for tegn det samme som når signaturen bygges fra
+-- medlemstabellen (nivå 2 alene, lokasjons- og fasettbufferen). MemberId =
+-- type * 1 000 000 + id, så sortering på MemberId er den samme som på
+-- (EntityTypeId, EntityId).
 SELECT ObservationId,
-       CAST(STRING_AGG(CAST(EntityTypeId * 1000000 + EntityId AS VARCHAR(12)), ',')
-            WITHIN GROUP (ORDER BY EntityTypeId, EntityId) AS NVARCHAR(4000)) AS Signatur
+       HASHBYTES('SHA2_256', STRING_AGG(CAST(EntityTypeId * 1000000 + EntityId AS VARCHAR(MAX)), ',')
+            WITHIN GROUP (ORDER BY EntityTypeId, EntityId)) AS Signatur
 INTO #vernsig
 FROM dbo.ObservationEntityIndex WHERE EntityTypeId IN (1, 2, 3, 4, 6)
 GROUP BY ObservationId;
 
--- SIGNATUREN MAA IKKE VAERE AVKORTET.
---
--- CAST til en kort strengtype avkorter I STILLHET. Blir to ulike omraademengder
--- avkortet til samme tekst, faar de SAMME boette-id - og da summerer oppslaget
--- observasjoner som ikke hoerer sammen. Gale tall, ingen feilmelding, stivnet i
--- en tabell. ~9 tegn per medlem gir tak rundt 440 omraader paa en observasjon,
--- altsaa langt utenfor det plausible, men en stille sammenblanding er ikke noe
--- aa risikere paa et "burde ikke skje".
-IF EXISTS (SELECT 1 FROM #vernsig WHERE LEN(Signatur) >= 3990)
-BEGIN
-    RAISERROR('Geografi-signaturen naermer seg 4000 tegn og kan vaere avkortet. Bufferen bygges IKKE. Utvid Signatur eller bytt til en HASHBYTES-signatur.', 16, 1);
-    RETURN;
-END
-
 CREATE TABLE #vernbucket (
-    -- COLLATE DATABASE_DEFAULT: en CREATE TABLE-kolonne i tempdb arver tempdbs
-    -- sortering, mens SELECT INTO arver databasens. Uten dette kolliderer de i joinen.
-    Signatur NVARCHAR(4000) COLLATE DATABASE_DEFAULT,
+    Signatur VARBINARY(32),
+    -- En observasjon med denne signaturen. Medlemmene leses fra den, siden hashen
+    -- ikke kan deles opp igjen.
+    Representant BIGINT NULL,
     BucketId INT);
 
 IF @BuildLevel1 = 1
 BEGIN
-    INSERT #vernbucket (Signatur, BucketId)
-    SELECT Signatur, CAST(ROW_NUMBER() OVER (ORDER BY Signatur) AS INT)
-    FROM (SELECT DISTINCT Signatur FROM #vernsig) q;
+    INSERT #vernbucket (Signatur, Representant, BucketId)
+    SELECT Signatur, Representant, CAST(ROW_NUMBER() OVER (ORDER BY Signatur) AS INT)
+    FROM (SELECT Signatur, MIN(ObservationId) AS Representant FROM #vernsig GROUP BY Signatur) q;
 
     INSERT dbo.AreaCountCacheBucketMember (DimensionId, MemberId, BucketId)
-    SELECT DISTINCT 12, CAST(v.value AS INT), b.BucketId
-    FROM #vernbucket b CROSS APPLY STRING_SPLIT(b.Signatur, ',') v;
+    SELECT DISTINCT 12, i.EntityTypeId * 1000000 + i.EntityId, b.BucketId
+    FROM #vernbucket b
+    JOIN dbo.ObservationEntityIndex i
+      ON i.ObservationId = b.Representant AND i.EntityTypeId IN (1, 2, 3, 4, 6);
 END
 ELSE
 BEGIN
@@ -251,7 +250,7 @@ BEGIN
     -- peker de to nivåene på hver sine bøtter. Derfor leses de tilbake fra
     -- medlemstabellen framfor å nummereres på nytt.
     INSERT #vernbucket (Signatur, BucketId)
-    SELECT CAST(STRING_AGG(CAST(MemberId AS VARCHAR(12)), ',') WITHIN GROUP (ORDER BY MemberId) AS NVARCHAR(4000)), BucketId
+    SELECT HASHBYTES('SHA2_256', STRING_AGG(CAST(MemberId AS VARCHAR(MAX)), ',') WITHIN GROUP (ORDER BY MemberId)), BucketId
     FROM dbo.AreaCountCacheBucketMember WHERE DimensionId = 12 GROUP BY BucketId;
 END
 
@@ -267,38 +266,32 @@ RAISERROR(@Msg, 0, 1) WITH NOWAIT;
 RAISERROR('Bygger prosjekt-boetter...', 0, 1) WITH NOWAIT;
 SET @T = SYSUTCDATETIME();
 
+-- Hash av den sorterte lista, som for geografi over.
 SELECT ObservationId,
-       CAST(STRING_AGG(CAST(ProjectOrgId AS VARCHAR(12)), ',') WITHIN GROUP (ORDER BY ProjectOrgId) AS NVARCHAR(4000)) AS Signatur
+       HASHBYTES('SHA2_256', STRING_AGG(CAST(ProjectOrgId AS VARCHAR(MAX)), ',') WITHIN GROUP (ORDER BY ProjectOrgId)) AS Signatur
 INTO #projsig
 FROM dbo.ObservationProject GROUP BY ObservationId;
 
--- Samme vakt som for geografi-signaturen over, av samme grunn.
-IF EXISTS (SELECT 1 FROM #projsig WHERE LEN(Signatur) >= 3990)
-BEGIN
-    RAISERROR('Prosjekt-signaturen naermer seg 4000 tegn og kan vaere avkortet. Bufferen bygges IKKE. Utvid Signatur eller bytt til en HASHBYTES-signatur.', 16, 1);
-    RETURN;
-END
-
 CREATE TABLE #projbucket (
-    -- COLLATE DATABASE_DEFAULT: en CREATE TABLE-kolonne i tempdb arver tempdbs
-    -- sortering, mens SELECT INTO arver databasens. Uten dette kolliderer de i joinen.
-    Signatur NVARCHAR(4000) COLLATE DATABASE_DEFAULT,
+    Signatur VARBINARY(32),
+    Representant BIGINT NULL,
     BucketId INT);
 
 IF @BuildLevel1 = 1
 BEGIN
-    INSERT #projbucket (Signatur, BucketId)
-    SELECT Signatur, CAST(ROW_NUMBER() OVER (ORDER BY Signatur) AS INT)
-    FROM (SELECT DISTINCT Signatur FROM #projsig) q;
+    INSERT #projbucket (Signatur, Representant, BucketId)
+    SELECT Signatur, Representant, CAST(ROW_NUMBER() OVER (ORDER BY Signatur) AS INT)
+    FROM (SELECT Signatur, MIN(ObservationId) AS Representant FROM #projsig GROUP BY Signatur) q;
 
     INSERT dbo.AreaCountCacheBucketMember (DimensionId, MemberId, BucketId)
-    SELECT DISTINCT 13, CAST(v.value AS INT), b.BucketId
-    FROM #projbucket b CROSS APPLY STRING_SPLIT(b.Signatur, ',') v;
+    SELECT DISTINCT 13, p.ProjectOrgId, b.BucketId
+    FROM #projbucket b
+    JOIN dbo.ObservationProject p ON p.ObservationId = b.Representant;
 END
 ELSE
 BEGIN
     INSERT #projbucket (Signatur, BucketId)
-    SELECT CAST(STRING_AGG(CAST(MemberId AS VARCHAR(12)), ',') WITHIN GROUP (ORDER BY MemberId) AS NVARCHAR(4000)), BucketId
+    SELECT HASHBYTES('SHA2_256', STRING_AGG(CAST(MemberId AS VARCHAR(MAX)), ',') WITHIN GROUP (ORDER BY MemberId)), BucketId
     FROM dbo.AreaCountCacheBucketMember WHERE DimensionId = 13 GROUP BY BucketId;
 END
 

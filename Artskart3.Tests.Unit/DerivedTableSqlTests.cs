@@ -122,6 +122,20 @@ public class DerivedTableSqlTests
         sql.Should().NotContain("UPDATE");
     }
 
+    /// <summary>
+    /// En lokalitet deles med observasjoner utenfor runden. Får den andre områder, må
+    /// deres indeksrader også bygges om, ellers mangler de det nye området.
+    /// </summary>
+    [Fact]
+    public void Indeksen_bygges_om_for_alle_observasjoner_paa_endrede_lokaliteter()
+    {
+        var sql = Steg("ObservationEntityIndex");
+
+        sql.Should().Contain("o.LocationId IN (SELECT LocationId FROM #EndredeLokaliteter)");
+        sql.Should().Contain("INNER JOIN #IndeksObservasjoner x ON x.ObservationId = i.ObservationId");
+        sql.Should().Contain("INNER JOIN #IndeksObservasjoner x ON x.ObservationId = o.Id");
+    }
+
     [Fact]
     public void Indeksen_far_alle_nitten_kolonnene()
     {

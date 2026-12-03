@@ -142,12 +142,32 @@ public static class DerivedTableSql
     ///
     /// EN OBSERVASJON UTEN LOKALITET FÅR INGEN RADER. Den er heller ikke søkbar på
     /// område, og det er riktig: den vet ikke hvor den er.
+    ///
+    /// OBSERVASJONENE PÅ LOKALITETER SOM FIKK ANDRE OMRÅDER BYGGES OGSÅ OM, selv om de
+    /// ikke er i runden. Lokaliteten er delt, og uten dette står observasjoner fra
+    /// tidligere bunter igjen med indeksrader for områdene lokaliteten hadde før.
+    /// <c>#EndredeLokaliteter</c> fylles av <see cref="PublishSql"/>; finnes den ikke,
+    /// gjelder steget bare runden.
     /// </summary>
     private static string EntityIndex => """
+        IF OBJECT_ID('tempdb..#EndredeLokaliteter') IS NULL
+            CREATE TABLE #EndredeLokaliteter (LocationId INT NOT NULL);
+
+        DROP TABLE IF EXISTS #IndeksObservasjoner;
+        CREATE TABLE #IndeksObservasjoner (ObservationId INT NOT NULL PRIMARY KEY);
+
+        INSERT INTO #IndeksObservasjoner (ObservationId)
+        SELECT o.Id
+        FROM dbo.Observation o
+        INNER JOIN #stg_Observation s ON s.ProxyId = o.ProxyId
+        UNION
+        SELECT o.Id
+        FROM dbo.Observation o
+        WHERE o.LocationId IN (SELECT LocationId FROM #EndredeLokaliteter);
+
         DELETE i
         FROM dbo.ObservationEntityIndex i
-        INNER JOIN dbo.Observation o ON o.Id = i.ObservationId
-        INNER JOIN #stg_Observation s ON s.ProxyId = o.ProxyId;
+        INNER JOIN #IndeksObservasjoner x ON x.ObservationId = i.ObservationId;
 
         INSERT INTO dbo.ObservationEntityIndex (
             ObservationId, EntityTypeId, EntityId,
@@ -179,7 +199,7 @@ public static class DerivedTableSql
             o.InstitutionOrgId,
             o.LocationId
         FROM dbo.Observation o
-        INNER JOIN #stg_Observation s ON s.ProxyId = o.ProxyId
+        INNER JOIN #IndeksObservasjoner x ON x.ObservationId = o.Id
         INNER JOIN dbo.Location l ON l.Id = o.LocationId
         INNER JOIN dbo.LocationAreas la ON la.LocationId = l.Id
         INNER JOIN dbo.Area a ON a.Id = la.AreaId
