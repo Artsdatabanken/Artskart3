@@ -73,6 +73,8 @@ public class SearchRepository : ISearchRepository
     /// </summary>
     private readonly IPolygonLocationStore? _polygonStore;
 
+    private readonly IAlienSpeciesCategoryLookup _alienSpeciesCategories;
+
     public SearchRepository(
         IArtsKartDbContext context,
         ILogger<SearchRepository> logger,
@@ -85,6 +87,8 @@ public class SearchRepository : ISearchRepository
         ILocationCountCacheService? locationCountCache = null,
         IPolygonLocationStore? polygonStore = null,
         IMemoryCache? memoryCache = null)
+        IPolygonLocationStore? polygonStore = null,
+        IAlienSpeciesCategoryLookup? alienSpeciesCategories = null)
     {
         _memoryCache = memoryCache;
         _polygonStore = polygonStore;
@@ -97,6 +101,7 @@ public class SearchRepository : ISearchRepository
         _customAreas = customAreas ?? throw new ArgumentNullException(nameof(customAreas));
         _areaCountCache = areaCountCache;
         _locationCountCache = locationCountCache;
+        _alienSpeciesCategories = alienSpeciesCategories ?? AlienSpeciesCategoryLookup.FromDatabase(_context);
     }
     /// <summary>
     /// Searches for taxa by name using a three-level matching strategy:
@@ -788,15 +793,13 @@ public class SearchRepository : ISearchRepository
             // Max(dato) velger én verdi deterministisk. Grenformen tar g.First(),
             // som ved drift kan velge en annen rad — men den driften er en
             // datafeil, ikke et tilfelle noen av stiene skal gi et pent svar på.
-            var listQuery = await ApplyListViewFiltersToEntityIndexAsync(
-                _context.Set<ObservationEntityIndex>()
-                    .AsNoTracking()
-                    .TagWith(QueryHintInterceptor.RecompileTag),
-                filter,
-                customAreaLocationIds,
-                cancellationToken);
             var rader = ApplyAreaFilterToEntityIndex(
-                    listQuery,
+                    ApplyListViewFiltersToEntityIndex(
+                        _context.Set<ObservationEntityIndex>()
+                            .AsNoTracking()
+                            .TagWith(QueryHintInterceptor.RecompileTag),
+                        filter,
+                        customAreaLocationIds),
                     orIds,
                     locationSelection)
                 .Select(idx => new { idx.ObservationId, idx.DateTimeCollected });
@@ -881,11 +884,10 @@ public class SearchRepository : ISearchRepository
         if (NeedsLookupsOutsideAreaListIndexes(filter))
             kilde = kilde.TagWith(QueryHintInterceptor.NoRowGoalTag);
 
-        var rader = await (await ApplyListViewFiltersToEntityIndexAsync(
+        var rader = await ApplyListViewFiltersToEntityIndex(
                 kilde.Where(idx => idx.EntityTypeId == type && idx.EntityId == id),
                 filter,
-                null,
-                cancellationToken))
+                null)
             .OrderByDescending(idx => idx.DateTimeCollected)
             .ThenByDescending(idx => idx.ObservationId)
             .Take(trengs)
@@ -921,14 +923,13 @@ public class SearchRepository : ISearchRepository
         IObservationFilter filter, int[] locationIds, int trengs, CancellationToken cancellationToken)
     {
         var types = LocationAreaEntityTypes;
-        var rader = await (await ApplyListViewFiltersToEntityIndexAsync(
+        var rader = await ApplyListViewFiltersToEntityIndex(
                 _context.Set<ObservationEntityIndex>()
                     .AsNoTracking()
                     .TagWith(QueryHintInterceptor.RecompileTag)
                     .Where(idx => types.Contains(idx.EntityTypeId)),
                 filter,
-                locationIds,
-                cancellationToken))
+                locationIds)
             .GroupBy(idx => idx.ObservationId)
             .Select(g => new { ObservationId = g.Key, Dato = g.Max(idx => idx.DateTimeCollected) })
             .OrderByDescending(x => x.Dato)
@@ -1447,11 +1448,7 @@ public class SearchRepository : ISearchRepository
 
         if (filter.CategoryIds?.Any() == true)
         {
-            query = await ApplyCategoryFilterAsync(
-                query,
-                filter.CategoryIds,
-                cancellationToken,
-                forceAlienSpeciesIndex);
+            query = ApplyCategoryFilter(query, filter.CategoryIds, forceAlienSpeciesIndex);
         }
 
         if (filter.OrganizationIds?.Any() == true)
@@ -1628,11 +1625,13 @@ public class SearchRepository : ISearchRepository
     private async Task<List<ObservationDto>> ProjectObservationsAsync(
         IQueryable<Observation> query, CancellationToken cancellationToken)
     {
-        // Merk: Subspørringene for Institution og MunicipalityId ser ut som korrelerte N+1-spørringer,
-        // men EF Core kompilerer hele LINQ-uttrykket til én enkelt SQL-setning med skalare subselects.
-        // ObservationEntityIndex har PK på (ObservationId, EntityTypeId, EntityId), så hver
-        // subselect er et indeksoppslag på maks 1 rad. Resultatet er allerede begrenset via Take(),
-        // så dette er effektivt nok. Batch-lasting med ekstra round-trip ville vært tregere.
+        // Merk: Subspørringene for Institution, MunicipalityId og fremmedartskategorien ser ut som
+        // korrelerte N+1-spørringer, men EF Core kompilerer hele LINQ-uttrykket til én enkelt
+        // SQL-setning med skalare subselects. ObservationEntityIndex har PK på (ObservationId,
+        // EntityTypeId, EntityId), så hver subselect er et indeksoppslag på maks 1 rad. Resultatet
+        // er allerede begrenset via Take(), så dette er effektivt nok. Batch-lasting med ekstra
+        // round-trip ville vært tregere.
+        var alienSpeciesCategoryIds = _alienSpeciesCategories.Categories.Keys.ToArray();
         return await query.Select(o => new ObservationDto
         {
             Id = o.Id,
@@ -1654,27 +1653,10 @@ public class SearchRepository : ISearchRepository
                 .Select(idx => idx.EntityId.ToString())
                 .FirstOrDefault(),
             TaxonGroupId = o.TaxonGroupId,
-            CategoryId = o.Category != null && o.Category.CategoryType.Name == "Fremmedart" ? null : o.CategoryId,
-            AlienSpeciesCategoryId = o.Taxon.Assessments
-                .Where(a =>
-                    !a.IsDeleted &&
-                    a.IsEffective &&
-                    a.CategoryType.Name == "Fremmedart" &&
-                    a.Area == (
-                        o.Location != null &&
-                        o.Location.Areas.Any(area =>
-                            !area.IsDeleted &&
-                            area.IsCurrent &&
-                            (area.AreaTypeId == (int)AreaType.SvalbardBjørnøyaAndJanMayen ||
-                             (area.AreaTypeId == (int)AreaType.County && area.Fid == "21"))) &&
-                        o.Taxon.Assessments.Any(s =>
-                            !s.IsDeleted &&
-                            s.IsEffective &&
-                            s.CategoryType.Name == "Fremmedart" &&
-                            s.Area == "S")
-                            ? "S"
-                            : "N"))
-                .Select(a => (int?)a.CategoryId)
+            CategoryId = o.CategoryId.HasValue && alienSpeciesCategoryIds.Contains(o.CategoryId.Value) ? null : o.CategoryId,
+            AlienSpeciesCategoryId = _context.Set<ObservationEntityIndex>()
+                .Where(idx => idx.ObservationId == o.Id && idx.AlienSpeciesCategoryId > 0)
+                .Select(idx => idx.AlienSpeciesCategoryId)
                 .FirstOrDefault(),
             DateTimeCollected = o.DateTimeCollected,
             CoordinatePrecisionInMeters = o.CoordinatePrecisionInMeters,
@@ -2260,7 +2242,11 @@ public class SearchRepository : ISearchRepository
             query = query.Where(o => combinedQuery!.Contains(o.Id));
         }
 
-        query = ObservationQueryBuilder.ApplyCategoryFilter(_context, query, filter.CategoryIds);
+        query = ObservationQueryBuilder.ApplyCategoryFilter(
+            _context,
+            query,
+            filter.CategoryIds,
+            id => _alienSpeciesCategories.Categories.ContainsKey(id));
 
         // Geografiske områdefiltre (OR — observasjon i minst ett av områdene). Fylker,
         // kommuner, verneområder og havområder via ObservationEntityIndex, matrikkelenheter
@@ -2711,11 +2697,7 @@ public class SearchRepository : ISearchRepository
             query = query.TagWith(QueryHintInterceptor.RecompileTag);
         }
 
-        var counts = await (await ApplyAttributeFiltersToEntityIndexAsync(
-                query,
-                filter,
-                customAreaLocationIds,
-                cancellationToken))
+        var counts = await ApplyAttributeFiltersToEntityIndex(query, filter, customAreaLocationIds)
             .GroupBy(idx => new { idx.EntityTypeId, idx.EntityId })
             .Select(g => new { g.Key.EntityTypeId, g.Key.EntityId, Count = g.Count() })
             .ToListAsync(cancellationToken);
@@ -2967,11 +2949,7 @@ public class SearchRepository : ISearchRepository
         }
 
         var customAreaLocationIds = await ResolveCustomAreaLocationIdsAsync(filter, cancellationToken);
-        query = await ApplyAttributeFiltersToEntityIndexAsync(
-            query,
-            filter,
-            customAreaLocationIds,
-            cancellationToken);
+        query = ApplyAttributeFiltersToEntityIndex(query, filter, customAreaLocationIds);
 
         // Geografiske filtre via ObservationEntityIndex (OR — observasjon i minst ett av områdene)
         var hasMunicipality = filter.MunicipalityIds?.Any() == true;
@@ -3417,10 +3395,7 @@ public class SearchRepository : ISearchRepository
         }
         if (filter.CategoryIds?.Any() == true && excludeDimensionId != FacetDimensionIds.Category)
         {
-            query = await ApplyCategoryFilterAsync(
-                query,
-                filter.CategoryIds,
-                cancellationToken);
+            query = ApplyCategoryFilter(query, filter.CategoryIds);
         }
         if (filter.BasisOfRecordIds?.Any() == true && excludeDimensionId != FacetDimensionIds.BasisOfRecord)
         {
@@ -3569,16 +3544,15 @@ public class SearchRepository : ISearchRepository
         return query;
     }
 
-    private async Task<IQueryable<ObservationEntityIndex>> ApplyCategoryFilterAsync(
+    private IQueryable<ObservationEntityIndex> ApplyCategoryFilter(
         IQueryable<ObservationEntityIndex> query,
         int[] categoryIds,
-        CancellationToken cancellationToken,
         bool forceAlienSpeciesIndex = false)
     {
         var selectedCategoryIds = categoryIds.Distinct().ToArray();
-        var alienSpeciesCategoryIds = await ObservationQueryBuilder
-            .SelectAlienSpeciesCategoryIds(_context, selectedCategoryIds)
-            .ToArrayAsync(cancellationToken);
+        var alienSpeciesCategoryIds = selectedCategoryIds
+            .Where(_alienSpeciesCategories.Categories.ContainsKey)
+            .ToArray();
         var observationCategoryIds = selectedCategoryIds
             .Except(alienSpeciesCategoryIds)
             .ToArray();
@@ -3670,13 +3644,12 @@ public class SearchRepository : ISearchRepository
         // nesten alltid i samme fylke.
         foreach (var (fylkeEntityId, kommuneEntityIds) in plan)
         {
-            var query = await ApplyAttributeFiltersToEntityIndexAsync(
+            var query = ApplyAttributeFiltersToEntityIndex(
                 _context.Set<ObservationEntityIndex>()
                     .Where(idx => idx.EntityTypeId == (int)ObservationIndexEntityType.Municipality
                                   && kommuneEntityIds.Contains(idx.EntityId)),
                 filter,
-                customAreaLocationIds,
-                cancellationToken);
+                customAreaLocationIds);
 
             var antall = await WithColumnstoreHintAsync(query, HasPeriodRange(filter), q => q
                 .Select(idx => idx.ObservationId)
