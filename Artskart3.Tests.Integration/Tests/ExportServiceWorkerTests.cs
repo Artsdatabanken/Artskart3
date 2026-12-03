@@ -180,11 +180,11 @@ public class ExportServiceWorkerTests
         rows.Select(r => r["Link til funndetaljer"]?.ToString())
             .Should().OnlyContain(u => u != null && u.StartsWith($"{TestBaseUrl}/?observationId="));
 
-        // Taksonhierarkiet hentes fra ITaxonHierarchyService, ikke fra den frosne
-        // tabellen ObservationTaxonHierarchy. Stubben svarer fast per rangnivå.
-        rows.Should().OnlyContain(r => (string?)r["Rekke"] == "Chordata");
-        rows.Should().OnlyContain(r => (string?)r["Orden"] == "Passeriformes");
-        rows.Should().OnlyContain(r => (string?)r["Familie"] == "Paridae");
+        // Rekke, orden og familie slås opp i seed-dataenes taksonhierarki.
+        foreach (var kolonne in new[] { "Rekke", "Orden", "Familie" })
+        {
+            rows.Should().Contain(r => !string.IsNullOrWhiteSpace((string?)r[kolonne]), $"kolonnen {kolonne}");
+        }
 
         // Taksonoppslagene og områdene skal gi verdier for i hvert fall noen rader.
         rows.Should().Contain(r => !string.IsNullOrWhiteSpace((string?)r["Vitenskapelig navn"]));

@@ -154,8 +154,19 @@ public class ExportColumnRegistry
     public List<string> GetDefaultColumnNames() =>
         Columns.Where(c => c.IsDefaultSelected).Select(c => c.Name).ToList();
 
-    public HashSet<string> GetValidColumnNames() =>
-        Columns.Select(c => c.Name).ToHashSet(StringComparer.OrdinalIgnoreCase);
+    private static readonly Dictionary<string, string> CanonicalNames =
+        Columns.ToDictionary(c => c.Name, c => c.Name, StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>
+    /// Gir kolonnenavnene slik de står i <see cref="Columns"/>, uansett store og små
+    /// bokstaver i forespørselen, og dropper ukjente navn. Verdioppslaget og
+    /// overskriftene sammenligner eksakt, så «family» måtte ellers gitt en tom kolonne.
+    /// </summary>
+    public List<string> NormalizeColumnNames(IEnumerable<string> columns) =>
+        columns
+            .Select(c => CanonicalNames.GetValueOrDefault(c))
+            .OfType<string>()
+            .ToList();
 
     /// <summary>
     /// Hva de valgte kolonnene krever at eksporten henter. Et oppslag som ingen
@@ -167,7 +178,10 @@ public class ExportColumnRegistry
 
         bool Any(params string[] names) => names.Any(selected.Contains);
 
-        var taxon = Any("PopularName", "ScientificName", "ScientificNameId", "Author",
+        var ancestors = Any("Family", "Order", "Phylum");
+
+        // Rekke, orden og familie slås opp i det samme taksonoppslaget.
+        var taxon = ancestors || Any("PopularName", "ScientificName", "ScientificNameId", "Author",
             "ExternalTaxonId", "ScientificNameRank");
 
         // SourceUrl, ProjectName og ProjectId leser fra ObservationDetail uten å hete
@@ -187,9 +201,11 @@ public class ExportColumnRegistry
             Organization: Any("PublisherName", "PublisherId", "DatasetName", "DatasetId",
                 "InstitutionCode", "CollectionCode"),
             PopularName: Any("PopularName"),
-            Ancestors: Any("Family", "Order", "Phylum"),
+            Ancestors: ancestors,
             LocationAreas: Any("Municipality", "County", "RestrictedArea"),
-            Geometry: Any(GeometryColumn, GeometryNoteColumn));
+            // Merknaden beskriver forenklingen av Geometri-cellen og har ingen
+            // verdi alene, så den alene skal ikke dra geometrien med.
+            Geometry: Any(GeometryColumn));
     }
 
     /// <summary>

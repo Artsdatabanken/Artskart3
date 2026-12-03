@@ -2807,8 +2807,6 @@ public class SearchRepositoryIntegrationTests : IAsyncLifetime
 
         public List<int> GetTaxonIdsDownToRank(int taxonId, int lowestRankId) =>
             ranks.TryGetValue(taxonId, out var rank) && rank <= lowestRankId ? [taxonId] : [];
-
-        public string? GetScientificNameAtRank(int taxonId, int rankId) => null;
     }
 
     private async Task SeedTestDataAsync()

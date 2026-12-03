@@ -1,4 +1,3 @@
-using Artskart3.Core.Application.Services.Interfaces;
 using NetTopologySuite.Geometries;
 
 namespace Artskart3.Core.Application.Services;
@@ -128,7 +127,8 @@ public sealed record ExportTaxon(
     int ValidScientificNameId,
     string? ValidScientificName,
     string? Authorship,
-    int TaxonRankId)
+    int TaxonRankId,
+    int ParentTaxonId = 0)
 {
     /// <summary>
     /// Som i observasjonsdetaljene: importerte taksonnøkler er Artsdatabankens
@@ -141,22 +141,27 @@ public sealed record ExportTaxon(
         int validScientificNameId,
         string? validScientificName,
         string? authorship,
-        int taxonRankId) =>
+        int taxonRankId,
+        int parentTaxonId = 0) =>
         new(
             externalTaxonId > 0 ? externalTaxonId : taxonId,
             validScientificNameId,
             validScientificName?.Replace("<i>", "").Replace("</i>", ""),
             authorship,
-            taxonRankId);
+            taxonRankId,
+            parentTaxonId);
 }
 
 /// <summary>
 /// Slår opp rekke, orden og familie for et takson, og husker svaret.
 ///
-/// Uten hukommelsen går hvert oppslag oppover foreldrekjeden på nytt — tre
-/// kjedevandringer per rad, i en eksport som kan være 500 000 rader. Antall
-/// DISTINKTE taksa er derimot begrenset av tabellen: 180 087. Bufferen er altså
-/// liten og treffer nesten alltid.
+/// Går oppover i eksportens eget taksonoppslag og ikke i ITaxonHierarchyService,
+/// som utelater slettede taksa. Et funn på et slettet takson, eller med en slettet
+/// forfar i kjeden, ville da fått vitenskapelig navn men tomme rangkolonner.
+///
+/// Uten hukommelsen går hvert oppslag oppover foreldrekjeden på nytt — én
+/// kjedevandring per rad, i en eksport som kan være 500 000 rader. Antall
+/// DISTINKTE taksa er derimot begrenset av tabellen: 180 087.
 /// </summary>
 public sealed class TaxonAncestorNames
 {
@@ -166,20 +171,37 @@ public sealed class TaxonAncestorNames
     public const int OrderRankId = 11;
     public const int FamilyRankId = 15;
 
-    private readonly ITaxonHierarchyService _hierarchy;
+    private readonly IReadOnlyDictionary<int, ExportTaxon> _taxa;
     private readonly Dictionary<int, Names> _cache = [];
 
-    public TaxonAncestorNames(ITaxonHierarchyService hierarchy) => _hierarchy = hierarchy;
+    public TaxonAncestorNames(IReadOnlyDictionary<int, ExportTaxon> taxa) => _taxa = taxa;
 
+    /// <summary>
+    /// Taksonet selv teller med: er funnet bestemt til familie, er familien
+    /// taksonets eget navn.
+    /// </summary>
     public Names Get(int taxonId)
     {
         if (_cache.TryGetValue(taxonId, out var names)) return names;
 
-        names = new Names(
-            _hierarchy.GetScientificNameAtRank(taxonId, PhylumRankId),
-            _hierarchy.GetScientificNameAtRank(taxonId, OrderRankId),
-            _hierarchy.GetScientificNameAtRank(taxonId, FamilyRankId));
+        string? phylum = null, order = null, family = null;
+        var visited = new HashSet<int>();
+        var currentId = taxonId;
 
+        // visited beskytter mot sykluser i foreldrekjeden
+        while (currentId != 0 && visited.Add(currentId) && _taxa.TryGetValue(currentId, out var taxon))
+        {
+            switch (taxon.TaxonRankId)
+            {
+                case PhylumRankId: phylum ??= taxon.ValidScientificName; break;
+                case OrderRankId: order ??= taxon.ValidScientificName; break;
+                case FamilyRankId: family ??= taxon.ValidScientificName; break;
+            }
+
+            currentId = taxon.ParentTaxonId;
+        }
+
+        names = new Names(phylum, order, family);
         _cache[taxonId] = names;
         return names;
     }

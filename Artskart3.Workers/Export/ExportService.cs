@@ -112,8 +112,7 @@ public class ExportService
             throw new InvalidOperationException($"Ugyldig filter: {sizeError}");
         }
 
-        var validColumns = _columnRegistry.GetValidColumnNames();
-        columns = columns.Where(c => validColumns.Contains(c)).ToList();
+        columns = _columnRegistry.NormalizeColumnNames(columns);
 
         if (columns.Count == 0)
         {
@@ -443,7 +442,8 @@ public class ExportService
                     t.ValidScientificNameId,
                     t.ValidScientificName,
                     t.ValidScientificNameAuthorship,
-                    t.TaxonRankId
+                    t.TaxonRankId,
+                    t.ParentTaxonId
                 })
                 .ToDictionaryAsync(
                     t => t.Id,
@@ -453,7 +453,8 @@ public class ExportService
                         t.ValidScientificNameId,
                         t.ValidScientificName,
                         t.ValidScientificNameAuthorship,
-                        t.TaxonRankId),
+                        t.TaxonRankId,
+                        t.ParentTaxonId),
                     cancellationToken);
         }
 
@@ -530,7 +531,7 @@ public class ExportService
             BasisOfRecordNames = basisOfRecords,
             BehaviorNames = behaviors,
             PopularNames = popularNames,
-            Ancestors = requirements.Ancestors ? new TaxonAncestorNames(_taxonHierarchy) : null,
+            Ancestors = requirements.Ancestors ? new TaxonAncestorNames(taxa) : null,
             WebAppBaseUrl = _options.WebAppBaseUrl
         };
     }

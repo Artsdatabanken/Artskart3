@@ -962,8 +962,6 @@ public class ObservationQueryBuilderTests
         public List<int> GetDescendantSpeciesIds(int taxonId) => [];
 
         public List<int> GetTaxonIdsDownToRank(int taxonId, int lowestRankId) => [];
-
-        public string? GetScientificNameAtRank(int taxonId, int rankId) => null;
     }
 
     private static Observation CreateObservation(int id, int? datasetOrgId = null, int taxonId = 1, int locationId = 1) =>

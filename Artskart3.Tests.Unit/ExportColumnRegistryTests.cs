@@ -1,6 +1,4 @@
-using Artskart3.Core.Application.DTOs;
 using Artskart3.Core.Application.Services;
-using Artskart3.Core.Application.Services.Interfaces;
 using Artskart3.Core.Domain.Entities;
 using FluentAssertions;
 using NetTopologySuite.Geometries;
@@ -64,6 +62,14 @@ public class ExportColumnRegistryTests
     }
 
     [Fact]
+    public void NormalizeColumnNames_GirKanoniskeNavnOgDropperUkjente()
+    {
+        new ExportColumnRegistry()
+            .NormalizeColumnNames(["family", "GEOMETRY", "Id", "finnesikke"])
+            .Should().Equal("Family", "Geometry", "Id");
+    }
+
+    [Fact]
     public void GetRequirements_HenterIngentingNarIngenKolonneSpor()
     {
         var krav = ExportColumnRegistry.GetRequirements(["Id", "OccurrenceId", "NodeId"]);
@@ -86,12 +92,29 @@ public class ExportColumnRegistryTests
             PopularName: true, Ancestors: true, LocationAreas: true, Geometry: true));
     }
 
-    [Theory]
-    [InlineData("Geometry")]
-    [InlineData("GeometryNote")]
-    public void GetRequirements_GeometriKrevesAvBeggeGeometrikolonner(string kolonne)
+    [Fact]
+    public void GetRequirements_GeometriKrevesAvGeometrikolonnen()
     {
-        ExportColumnRegistry.GetRequirements([kolonne]).Geometry.Should().BeTrue();
+        ExportColumnRegistry.GetRequirements(["Geometry"]).Geometry.Should().BeTrue();
+    }
+
+    [Fact]
+    public void GetRequirements_MerknadenAleneHenterIkkeGeometri()
+    {
+        // Merknaden beskriver bare forenklingen av Geometri-cellen.
+        ExportColumnRegistry.GetRequirements(["GeometryNote"]).Geometry.Should().BeFalse();
+    }
+
+    [Theory]
+    [InlineData("Family")]
+    [InlineData("Order")]
+    [InlineData("Phylum")]
+    public void GetRequirements_RangkolonneneKreverTaksonoppslaget(string kolonne)
+    {
+        var krav = ExportColumnRegistry.GetRequirements([kolonne]);
+
+        krav.Ancestors.Should().BeTrue();
+        krav.Taxon.Should().BeTrue();
     }
 
     [Theory]
@@ -350,17 +373,49 @@ public class ExportColumnRegistryTests
     }
 
     [Fact]
-    public void Forfedre_SlasOppEnGangPerTakson()
+    public void Forfedre_GarOppoverIForeldrekjeden()
     {
-        var hierarchy = new TellendeHierarki();
-        var ancestors = new TaxonAncestorNames(hierarchy);
+        var ancestors = new TaxonAncestorNames(Hierarki());
 
-        ancestors.Get(1).Should().Be(new TaxonAncestorNames.Names("Chordata", "Passeriformes", "Paridae"));
-        ancestors.Get(1);
-        ancestors.Get(1);
+        ancestors.Get(5).Should().Be(new TaxonAncestorNames.Names("Chordata", "Passeriformes", "Paridae"));
+    }
 
-        // Tre rangnivåer for det første oppslaget, ingenting etterpå.
-        hierarchy.Kall.Should().Be(3);
+    [Fact]
+    public void Forfedre_TaksonetSelvTellerMed()
+    {
+        var ancestors = new TaxonAncestorNames(Hierarki());
+
+        ancestors.Get(4).Family.Should().Be("Paridae");
+        ancestors.Get(3).Should().Be(new TaxonAncestorNames.Names("Chordata", "Passeriformes", null));
+    }
+
+    [Fact]
+    public void Forfedre_UkjentTaksonGirTommeNavn()
+    {
+        new TaxonAncestorNames(Hierarki()).Get(999).Should().Be(new TaxonAncestorNames.Names(null, null, null));
+    }
+
+    [Fact]
+    public void Forfedre_SyklusIKjedenStopperVandringen()
+    {
+        var taxa = new Dictionary<int, ExportTaxon>
+        {
+            [1] = ExportTaxon.Create(1, 0, 1, "A", null, 15, parentTaxonId: 2),
+            [2] = ExportTaxon.Create(2, 0, 2, "B", null, 11, parentTaxonId: 1)
+        };
+
+        new TaxonAncestorNames(taxa).Get(1).Should().Be(new TaxonAncestorNames.Names(null, "B", "A"));
+    }
+
+    [Fact]
+    public void Forfedre_FarIkkeHtmlTagger()
+    {
+        var taxa = new Dictionary<int, ExportTaxon>
+        {
+            [1] = ExportTaxon.Create(1, 0, 1, "<i>Paridae</i>", null, 15)
+        };
+
+        new TaxonAncestorNames(taxa).Get(1).Family.Should().Be("Paridae");
     }
 
     [Fact]
@@ -400,27 +455,13 @@ public class ExportColumnRegistryTests
         return observation;
     }
 
-    /// <summary>Teller oppslag, slik at bufferen i TaxonAncestorNames kan måles.</summary>
-    private sealed class TellendeHierarki : ITaxonHierarchyService
+    /// <summary>Chordata → Passeriformes → Paridae → Parus → Parus major.</summary>
+    private static Dictionary<int, ExportTaxon> Hierarki() => new()
     {
-        public int Kall { get; private set; }
-
-        public string? GetScientificNameAtRank(int taxonId, int rankId)
-        {
-            Kall++;
-            return rankId switch
-            {
-                3 => "Chordata",
-                11 => "Passeriformes",
-                15 => "Paridae",
-                _ => null
-            };
-        }
-
-        public int? GetTaxonRankId(int taxonId) => 22;
-        public List<TaxonTreeNodeDto> GetChildren(int? parentTaxonId) => [];
-        public List<TaxonAncestryDto> GetAncestries(IEnumerable<int> taxonIds) => [];
-        public List<int> GetDescendantSpeciesIds(int taxonId) => [];
-        public List<int> GetTaxonIdsDownToRank(int taxonId, int lowestRankId) => [];
-    }
+        [1] = ExportTaxon.Create(1, 0, 1, "Chordata", null, TaxonAncestorNames.PhylumRankId),
+        [3] = ExportTaxon.Create(3, 0, 3, "Passeriformes", null, TaxonAncestorNames.OrderRankId, parentTaxonId: 1),
+        [4] = ExportTaxon.Create(4, 0, 4, "Paridae", null, TaxonAncestorNames.FamilyRankId, parentTaxonId: 3),
+        [6] = ExportTaxon.Create(6, 0, 6, "Parus", null, 20, parentTaxonId: 4),
+        [5] = ExportTaxon.Create(5, 0, 5, "Parus major", null, 22, parentTaxonId: 6)
+    };
 }

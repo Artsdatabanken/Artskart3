@@ -19,17 +19,4 @@ internal sealed class StubTaxonHierarchyService : ITaxonHierarchyService
     public List<int> GetDescendantSpeciesIds(int taxonId) => [];
 
     public List<int> GetTaxonIdsDownToRank(int taxonId, int lowestRankId) => [];
-
-    /// <summary>
-    /// Fast svar per rangnivå, uavhengig av taksonet. Nok til å vise at eksporten
-    /// faktisk spør tjenesten om Rekke, Orden og Familie — testdatabasen har ikke
-    /// et taksonhierarki å gå oppover i.
-    /// </summary>
-    public string? GetScientificNameAtRank(int taxonId, int rankId) => rankId switch
-    {
-        3 => "Chordata",
-        11 => "Passeriformes",
-        15 => "Paridae",
-        _ => null
-    };
 }

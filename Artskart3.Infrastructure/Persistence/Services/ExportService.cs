@@ -55,13 +55,12 @@ public class ExportService : IExportService
         var softLimit = _configuration.GetValue("CsvExport:Limits:SoftRowLimit", 50_000);
         var hardLimit = _configuration.GetValue("CsvExport:Limits:HardRowLimit", 100_000);
 
-        // Estimert filstørrelse: ~500 bytes per rad skalert etter andel valgte kolonner,
-        // pluss CSV-overhead (skilletegn, linjeskift, header-rad og sep-hint)
-        var totalColumns = _columnRegistry.GetAllColumns().Count;
+        // Målt på en ekte eksport med standardsettet (68 kolonner, 4 416 rader):
+        // 1 192 byte per rad, altså ~18 byte per kolonne medregnet skilletegn. Store
+        // polygoner kan gjøre filen større; punktgeometrier gjorde det ikke.
+        const int bytesPerColumn = 18;
         var selectedCount = columns.Count > 0 ? columns.Count : _columnRegistry.GetDefaultColumnNames().Count;
-        var columnRatio = (double)selectedCount / totalColumns;
-        var csvOverheadPerRow = selectedCount + 1; // semikolon mellom kolonner + \r\n
-        var estimatedSize = (long)(count * (500 * columnRatio + csvOverheadPerRow));
+        var estimatedSize = (long)count * selectedCount * bytesPerColumn;
 
         return new ExportSummaryDto
         {
