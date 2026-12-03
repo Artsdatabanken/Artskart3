@@ -37,6 +37,7 @@ export type CreateSavedFilterRequestDto = components['schemas']['CreateSavedFilt
 export type MapExtentDto = components['schemas']['MapExtentDto'];
 export type CadastralUnitDto = components['schemas']['CadastralUnitDto'];
 export type AreaSearchResultDto = components['schemas']['AreaSearchResultDto'];
+export type RestrictedAreaOutlineDto = components['schemas']['RestrictedAreaOutlineDto'];
 export type MapLayerDto = components['schemas']['MapLayerDto'];
 export type CustomAreaLookupDto = components['schemas']['CustomAreaLookupDto'];
 

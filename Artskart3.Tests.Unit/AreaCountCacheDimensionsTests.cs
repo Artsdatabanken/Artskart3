@@ -19,8 +19,11 @@ public class AreaCountCacheDimensionsTests
         public List<TaxonTreeNodeDto> GetChildren(int? parentTaxonId) => [];
         public List<int> GetDescendantSpeciesIds(int taxonId) => [];
 
-        public List<int> GetDescendantIdsAtRank(int taxonId, int targetRankId) =>
-            ordersUnder?.TryGetValue(taxonId, out var o) == true ? o : [];
+        // Taksonet selv (på orden eller høyere) og det som ligger under det ned til orden.
+        public List<int> GetTaxonIdsDownToRank(int taxonId, int lowestRankId) =>
+            (ranks.TryGetValue(taxonId, out var r) && r <= lowestRankId ? [taxonId] : new List<int>())
+                .Concat(ordersUnder?.TryGetValue(taxonId, out var o) == true ? o : [])
+                .ToList();
 
         public string? GetScientificNameAtRank(int taxonId, int rankId) => null;
 
@@ -98,7 +101,7 @@ public class AreaCountCacheDimensionsTests
         // må bufferen bygges på nytt OG @SchemaVersion i Scripts/BuildAreaCountCache.sql
         // oppdateres. Uten det vil en nybygget buffer bli ignorert uten at noen skjønner
         // hvorfor — den feiler stille, bare tregt.
-        AreaCountCacheDimensions.SchemaVersion.Should().Be(945914384);
+        AreaCountCacheDimensions.SchemaVersion.Should().Be(1176128919);
     }
 
     // -----------------------------------------------------------------------
@@ -304,12 +307,13 @@ public class AreaCountCacheDimensionsTests
     }
 
     [Fact]
-    public void Takson_over_ordensniva_loses_til_ordener()
+    public void Takson_over_ordensniva_loses_til_seg_selv_og_ordenene_under()
     {
+        // Klassen selv er bøtta for observasjonene under den som mangler orden.
         var taxa = new Taxa(
             new Dictionary<int, int> { [7] = 6 },                       // klasse
             new Dictionary<int, List<int>> { [7] = [500, 501] });
-        Values(Select("Takson", new LocationSearchFilterDto { TaxonIds = [7] }, taxa)).Should().BeEquivalentTo([500, 501]);
+        Values(Select("Takson", new LocationSearchFilterDto { TaxonIds = [7] }, taxa)).Should().BeEquivalentTo([7, 500, 501]);
     }
 
     [Fact]
@@ -325,12 +329,13 @@ public class AreaCountCacheDimensionsTests
     }
 
     [Fact]
-    public void Takson_uten_underliggende_ordener_kan_ikke_besvares()
+    public void Takson_uten_underliggende_ordener_velger_sin_egen_boette()
     {
-        // F.eks. en liten rekke uten videre inndeling. Å la den falle bort stille ville
-        // gitt ufiltrerte tall — samme feilen som Cephalorhyncha-testen fanget.
+        // F.eks. en liten rekke uten videre inndeling. Observasjonene har rekken som
+        // OrderTaxonId, så bøtta finnes — og utvalget er aldri tomt, slik at filteret
+        // ikke kan falle bort stille (jf. Cephalorhyncha).
         var taxa = new Taxa(new Dictionary<int, int> { [40] = 3 });
-        Select("Takson", new LocationSearchFilterDto { TaxonIds = [40] }, taxa).IsCacheable.Should().BeFalse();
+        Values(Select("Takson", new LocationSearchFilterDto { TaxonIds = [40] }, taxa)).Should().Equal(40);
     }
 
     [Fact]

@@ -18,7 +18,7 @@ internal sealed class StubTaxonHierarchyService : ITaxonHierarchyService
 
     public List<int> GetDescendantSpeciesIds(int taxonId) => [];
 
-    public List<int> GetDescendantIdsAtRank(int taxonId, int targetRankId) => [];
+    public List<int> GetTaxonIdsDownToRank(int taxonId, int lowestRankId) => [];
 
     public string? GetScientificNameAtRank(int taxonId, int rankId) => null;
 }

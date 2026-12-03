@@ -34,10 +34,11 @@ public interface ITaxonHierarchyService
     List<int> GetDescendantSpeciesIds(int taxonId);
 
     /// <summary>
-    /// Returnerer alle etterkommere på et gitt rangnivå for et taxonId.
-    /// Brukes for å konvertere f.eks. klasse til underliggende ordener.
+    /// Taksonet selv og alle etterkommere med rang <paramref name="lowestRankId"/> eller
+    /// høyere (lavere rang-id). For orden (11) er det verdiene ObservationEntityIndex
+    /// kan ha i OrderTaxonId for observasjoner under taksonet.
     /// </summary>
-    List<int> GetDescendantIdsAtRank(int taxonId, int targetRankId);
+    List<int> GetTaxonIdsDownToRank(int taxonId, int lowestRankId);
 
     /// <summary>
     /// Vitenskapelig navn på taksonet selv eller på nærmeste forfader på et gitt

@@ -221,6 +221,10 @@
     "activeSelections": "Har aktive filtervalg",
     "removeFilterAriaLabel": "Fjern filter {{filter}}",
     "searchAndFilter": "Søk og filter",
+    "facetCounts": {
+      "updating": "Oppdaterer antall funn i filteret.",
+      "updateFailed": "Kunne ikke oppdatere antall funn i filteret. Endre filteret eller åpne en gruppe for å prøve igjen."
+    },
     "categoryType": {
       "Fremmedart": "Fremmedartslista",
       "Rødliste": "Rødlista"
@@ -589,6 +593,10 @@
     "loading": "Henter registreringer …",
     "error": "Kunne ikke hente registreringene.",
     "retry": "Prøv igjen",
+    "categorySummary": {
+      "redList": "Arter med rødlistekategori {{codes}}.",
+      "alienSpecies": "Arter med fremmedartskategori {{codes}}."
+    },
     "categories": {
       "NE": "Ikke vurdert",
       "NA": "Ikke egnet",

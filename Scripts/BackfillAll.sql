@@ -466,11 +466,13 @@ WHILE @CurrentId <= @MaxId
 BEGIN
     SET @BatchEnd = @CurrentId + @BatchSize - 1;
 
+    -- OrderTaxonId får nærmeste høyere takson når ordenen mangler. Filtre på klasse
+    -- og høyere gjøres om til verdier i denne kolonnen, se ObservationEntityIndex.
     UPDATE idx
     SET idx.SpeciesTaxonId = h.SpeciesTaxonId,
         idx.GenusTaxonId   = h.GenusTaxonId,
         idx.FamilyTaxonId  = h.FamilyTaxonId,
-        idx.OrderTaxonId   = h.OrderTaxonId
+        idx.OrderTaxonId   = COALESCE(h.OrderTaxonId, h.SuperorderTaxonId, h.CohortTaxonId, h.InfraclassTaxonId, h.SubclassTaxonId, h.ClassTaxonId, h.SuperclassTaxonId, h.SubphylumTaxonId, h.PhylumTaxonId, h.SubkingdomTaxonId, h.KingdomTaxonId)
     FROM dbo.ObservationEntityIndex idx
     INNER JOIN dbo.ObservationTaxonHierarchy h ON h.ObservationId = idx.ObservationId
     WHERE idx.ObservationId >= @CurrentId AND idx.ObservationId <= @BatchEnd
@@ -485,7 +487,7 @@ BEGIN
       AND (   (idx.SpeciesTaxonId IS NULL AND h.SpeciesTaxonId IS NOT NULL)
            OR (idx.GenusTaxonId   IS NULL AND h.GenusTaxonId   IS NOT NULL)
            OR (idx.FamilyTaxonId  IS NULL AND h.FamilyTaxonId  IS NOT NULL)
-           OR (idx.OrderTaxonId   IS NULL AND h.OrderTaxonId   IS NOT NULL))
+           OR (idx.OrderTaxonId   IS NULL AND COALESCE(h.OrderTaxonId, h.SuperorderTaxonId, h.CohortTaxonId, h.InfraclassTaxonId, h.SubclassTaxonId, h.ClassTaxonId, h.SuperclassTaxonId, h.SubphylumTaxonId, h.PhylumTaxonId, h.SubkingdomTaxonId, h.KingdomTaxonId) IS NOT NULL))
     OPTION (RECOMPILE);
 
     SET @Rows = @@ROWCOUNT;
@@ -511,9 +513,9 @@ END
 -- ===========================================================================
 -- SEKSJON E: CompleteFilter
 --
--- E1 Observation.InstitutionOrgId + CollectionOrgId  (begge verifisert 1:1)
+-- E1 Observation.InstitutionOrgId + DatasetOrgId  (begge verifisert 1:1)
 -- E2 ObservationDataset                              (datasett er IKKE 1:1)
--- E3 OEI.InstitutionOrgId + CollectionOrgId          (leser E1)
+-- E3 OEI.InstitutionOrgId + DatasetOrgId          (leser E1)
 -- E4 OEI.BehaviorId                                  (verifisert 1:1, tinyint)
 --
 -- E3 avhenger av E1, så rekkefølgen er ikke valgfri.
@@ -552,7 +554,7 @@ BEGIN
     RAISERROR('IX_OrgRel_Obs_Org opprettet.', 0, 1) WITH NOWAIT;
 END
 
-RAISERROR('=== SEKSJON E1: Observation.InstitutionOrgId + CollectionOrgId ===', 0, 1) WITH NOWAIT;
+RAISERROR('=== SEKSJON E1: Observation.InstitutionOrgId + DatasetOrgId ===', 0, 1) WITH NOWAIT;
 
 SELECT @CurrentId = ISNULL((SELECT LastCompletedId FROM dbo.BackfillProgress
                             WHERE Section = 'E1_ObservationOrgColumns'), @MinId - 1) + 1;
@@ -566,12 +568,12 @@ BEGIN
     -- MAX(CASE ...) er trygt fordi begge typer er verifisert 1:1 per observasjon.
     UPDATE o
     SET o.InstitutionOrgId = x.InstitutionOrgId,
-        o.CollectionOrgId  = x.CollectionOrgId
+        o.DatasetOrgId  = x.DatasetOrgId
     FROM dbo.Observation o
     INNER JOIN (
         SELECT r.ObservationId,
                MAX(CASE WHEN g.OrganizationTypeId = 1 THEN r.OrganizationId END) AS InstitutionOrgId,
-               MAX(CASE WHEN g.OrganizationTypeId = 2 THEN r.OrganizationId END) AS CollectionOrgId
+               MAX(CASE WHEN g.OrganizationTypeId = 2 THEN r.OrganizationId END) AS DatasetOrgId
         FROM dbo.OrganizationRelation r
         INNER JOIN dbo.Organization g ON g.Id = r.OrganizationId
         WHERE r.ObservationId >= @CurrentId AND r.ObservationId <= @BatchEnd
@@ -581,8 +583,8 @@ BEGIN
     WHERE o.Id >= @CurrentId AND o.Id <= @BatchEnd
       -- Begge kolonnene sjekkes. Med bare InstitutionOrgId som markør ville en
       -- observasjon med institusjon men uten samling fått markøren brukt opp og
-      -- CollectionOrgId stående NULL for godt.
-      AND (o.InstitutionOrgId IS NULL OR o.CollectionOrgId IS NULL)
+      -- DatasetOrgId stående NULL for godt.
+      AND (o.InstitutionOrgId IS NULL OR o.DatasetOrgId IS NULL)
     OPTION (RECOMPILE);
 
     SET @Rows = @@ROWCOUNT;
@@ -656,7 +658,7 @@ BEGIN
     DROP INDEX IX_OrgRel_Obs_Org ON dbo.OrganizationRelation;
 END
 
-RAISERROR('=== SEKSJON E3: OEI InstitutionOrgId + CollectionOrgId ===', 0, 1) WITH NOWAIT;
+RAISERROR('=== SEKSJON E3: OEI InstitutionOrgId + DatasetOrgId ===', 0, 1) WITH NOWAIT;
 
 SELECT @CurrentId = ISNULL((SELECT LastCompletedId FROM dbo.BackfillProgress
                             WHERE Section = 'E3_EntityIndexOrgColumns'), @MinId - 1) + 1;
@@ -669,14 +671,14 @@ BEGIN
 
     UPDATE idx
     SET idx.InstitutionOrgId = o.InstitutionOrgId,
-        idx.CollectionOrgId  = o.CollectionOrgId
+        idx.DatasetOrgId  = o.DatasetOrgId
     FROM dbo.ObservationEntityIndex idx
     INNER JOIN dbo.Observation o ON o.Id = idx.ObservationId
     WHERE idx.ObservationId >= @CurrentId AND idx.ObservationId <= @BatchEnd
       -- Samme oppfyllbarhetsregel som seksjon D: treff bare rader der kilden har
       -- en verdi indeksen mangler, slik at raden ikke matcher etterpå.
       AND (   (idx.InstitutionOrgId IS NULL AND o.InstitutionOrgId IS NOT NULL)
-           OR (idx.CollectionOrgId  IS NULL AND o.CollectionOrgId  IS NOT NULL))
+           OR (idx.DatasetOrgId  IS NULL AND o.DatasetOrgId  IS NOT NULL))
     OPTION (RECOMPILE);
 
     SET @Rows = @@ROWCOUNT;
@@ -807,11 +809,24 @@ BEGIN
 
     CREATE NONCLUSTERED COLUMNSTORE INDEX IX_OEI_Columnstore
     ON dbo.ObservationEntityIndex
+        -- LocationId MAA vaere med. Locations-endepunktene grupperer paa den, og
+        -- den finnes ellers bare i klyngeindeksen - ikke som include i
+        -- IX_OEI_AreaListView. Uten den her maa planen skanne klyngeindeksen, og
+        -- da blir spoerringen tregere for hver kolonne som legges paa tabellen.
+        -- Maalt 18.11.2026: Locations/oslo 7 889 ms uten, se nedenfor.
         (ObservationId, EntityTypeId, EntityId,
+         LocationId,
          TaxonGroupId, CategoryId, BasisOfRecordId, RegistrationStatusId,
          HasMediaFiles, DateTimeCollected, CoordinatePrecisionInMeters,
-         SpeciesTaxonId, GenusTaxonId, FamilyTaxonId, OrderTaxonId,
-         InstitutionOrgId, CollectionOrgId, BehaviorId)
+         InstitutionOrgId, DatasetOrgId, BehaviorId,
+         -- FilterMask-bitene og maaneden. Uten dem kan ikke columnstore dekke
+         -- aggregeringen, og planen faller til en skanning av klyngeindeksen -
+         -- maalt 18.11.2026 til 55,4 millioner rader og 19-21 s per kall for
+         -- AreaCounts med fire tunge filtre, mot 901 ms i baselinen. Hvert case
+         -- som regredierte inneholdt minst ett av disse filtrene.
+         ChangedByAnnotation, Introduced, Sensitive, UncertainIdentification,
+         MonthCollected, HiddenByAnnotation,
+         SpeciesTaxonId, GenusTaxonId, FamilyTaxonId, OrderTaxonId)
     WITH (MAXDOP = 4);
 
     RAISERROR('IX_OEI_Columnstore opprettet.', 0, 1) WITH NOWAIT;
@@ -919,7 +934,7 @@ SELECT 2, 'D: OEI taksonrangkolonner',
         WHERE (idx.SpeciesTaxonId IS NULL AND h.SpeciesTaxonId IS NOT NULL)
            OR (idx.GenusTaxonId   IS NULL AND h.GenusTaxonId   IS NOT NULL)
            OR (idx.FamilyTaxonId  IS NULL AND h.FamilyTaxonId  IS NOT NULL)
-           OR (idx.OrderTaxonId   IS NULL AND h.OrderTaxonId   IS NOT NULL))
+           OR (idx.OrderTaxonId   IS NULL AND COALESCE(h.OrderTaxonId, h.SuperorderTaxonId, h.CohortTaxonId, h.InfraclassTaxonId, h.SubclassTaxonId, h.ClassTaxonId, h.SuperclassTaxonId, h.SubphylumTaxonId, h.PhylumTaxonId, h.SubkingdomTaxonId, h.KingdomTaxonId) IS NOT NULL))
 UNION ALL
 SELECT 3, 'E1: Observation.InstitutionOrgId',
        (SELECT COUNT_BIG(*) FROM dbo.Observation o
@@ -928,9 +943,9 @@ SELECT 3, 'E1: Observation.InstitutionOrgId',
                       JOIN dbo.Organization g ON g.Id = r.OrganizationId
                       WHERE r.ObservationId = o.Id AND g.OrganizationTypeId = 1))
 UNION ALL
-SELECT 4, 'E1: Observation.CollectionOrgId',
+SELECT 4, 'E1: Observation.DatasetOrgId',
        (SELECT COUNT_BIG(*) FROM dbo.Observation o
-        WHERE o.CollectionOrgId IS NULL
+        WHERE o.DatasetOrgId IS NULL
           AND EXISTS (SELECT 1 FROM dbo.OrganizationRelation r
                       JOIN dbo.Organization g ON g.Id = r.OrganizationId
                       WHERE r.ObservationId = o.Id AND g.OrganizationTypeId = 2))
@@ -946,11 +961,11 @@ SELECT 5, 'E2: ObservationDataset',
                           WHERE d.ObservationId = r.ObservationId
                             AND d.DatasetOrgId  = r.OrganizationId))
 UNION ALL
-SELECT 6, 'E3: OEI InstitutionOrgId/CollectionOrgId',
+SELECT 6, 'E3: OEI InstitutionOrgId/DatasetOrgId',
        (SELECT COUNT_BIG(*) FROM dbo.ObservationEntityIndex idx
         JOIN dbo.Observation o ON o.Id = idx.ObservationId
         WHERE (idx.InstitutionOrgId IS NULL AND o.InstitutionOrgId IS NOT NULL)
-           OR (idx.CollectionOrgId  IS NULL AND o.CollectionOrgId  IS NOT NULL))
+           OR (idx.DatasetOrgId  IS NULL AND o.DatasetOrgId  IS NOT NULL))
 UNION ALL
 -- BehaviorId kan ikke kontrolleres med «IS NULL»: ~73 % av observasjonene har
 -- ingen atferd, og NULL er da riktig sluttilstand. Kilden avgjør.

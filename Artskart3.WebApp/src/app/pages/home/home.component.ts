@@ -72,7 +72,6 @@ export class HomeComponent {
   readonly filterPanelWidth = signal(this.minWidth);
 
   private readonly HANDLE_HEIGHT = this.getCSSVar('--home-handle-height', 56);
-  private readonly OPEN_GAP = this.getCSSVar('--home-open-gap', 24);
   private readonly filterSheet = viewChild.required<ElementRef<HTMLElement>>('filterSheet');
   readonly isFilterOpen = signal(false);
   readonly isDragging = signal(false);
@@ -284,7 +283,7 @@ export class HomeComponent {
   onHandlePointerDown(event: PointerEvent): void {
     this.isDragging.set(true);
     this.dragStartY = event.clientY;
-    this.dragStartTranslate = this.isFilterOpen() ? this.OPEN_GAP : this.getCollapsedTranslateY();
+    this.dragStartTranslate = this.isFilterOpen() ? 0 : this.getCollapsedTranslateY();
     this.dragTranslatePx.set(this.dragStartTranslate);
 
     const handle = event.currentTarget as Element | null;
@@ -295,7 +294,7 @@ export class HomeComponent {
     if (!this.isDragging()) return;
     const collapsedTranslateY = this.getCollapsedTranslateY();
     const deltaY = event.clientY - this.dragStartY;
-    const nextTranslateY = Math.min(Math.max(this.dragStartTranslate + deltaY, this.OPEN_GAP), collapsedTranslateY);
+    const nextTranslateY = Math.min(Math.max(this.dragStartTranslate + deltaY, 0), collapsedTranslateY);
     this.dragTranslatePx.set(nextTranslateY);
   }
 

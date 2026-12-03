@@ -23,6 +23,7 @@
       egendefinert - polygoner tegnet i kartet, alene og med utvalgte filtre
       skjult     - kun skjulte og alle funn, alene og med utvalgte filtre
       oppslag    - typeahead-endepunktene, som ikke tar filterkropp
+      fasett     - tallene i filterpanelet. Bare dette laget kjører FacetCounts
 
     Lagene deler seg ogsaa etter hvilken kodesti de treffer. Omraadebufferen dekker
     ett og to filtre; trippel og kvadruppel gaar garantert til databasen. Enkelt- og
@@ -542,6 +543,58 @@ function New-PerfCaseMatrix {
         })
     }
 
+    # --- Lag 10: tallene i filterpanelet -------------------------------------
+    # Eget lag, sist, med egne nøkler. Kjørte FacetCounts på casene over, ville
+    # spørringene varmet opp bufferpoolen for målingene som kommer etter, og gamle
+    # baselinjer vært vanskeligere å sammenligne med.
+    #
+    # Casene er valgt etter kilden tallene kommer fra. Varianten en-gruppe ber om atferd,
+    # som ingen av filtrene bruker, så gruppens eget valg ikke endrer dekningen:
+    #   buffer    ingen-filter og dekket
+    #   telling   bred og bred-fylke har to og tre filtre, mer enn bufferen dekker
+    #   lokasjon  historiske og egendefinerte områder telles alltid. Egendefinerte
+    #             områder enten som liste eller delt i områder og en kant
+    #   maske     skjulte funn, fra bufferen
+    $fasettCase = @(
+        @{ Navn = 'ingen-filter';       Keys = @() },
+        @{ Navn = 'dekket';             Keys = @('taksongruppe:tung') },
+        @{ Navn = 'bred';               Keys = @('taksongruppe:tung', 'kategori:tung') },
+        @{ Navn = 'historisk';          Keys = @('historisk:tung') },
+        @{ Navn = 'egendefinert-liste'; Keys = @('egendefinert:tung') },
+        @{ Navn = 'egendefinert-delt';  Keys = @('egendefinert:delt') }
+    )
+    if ($Level -ne 'Quick') {
+        $fasettCase += @(
+            @{ Navn = 'bred-fylke';                     Keys = @('taksongruppe:tung', 'kategori:tung', 'fylke:tung') },
+            @{ Navn = 'historisk-taksongruppe';         Keys = @('historisk:tung', 'taksongruppe:tung') },
+            @{ Navn = 'egendefinert-delt-taksongruppe'; Keys = @('egendefinert:delt', 'taksongruppe:tung') },
+            @{ Navn = 'egendefinert-maks';              Keys = @('egendefinert:maks') },
+            @{ Navn = 'skjult';                         Keys = @('skjult:kun') }
+        )
+    }
+
+    $alleDims = @(@($dims) + @($Fixtures.historisk) + @($egendefinert) + @($skjult) | Where-Object { $null -ne $_ })
+    foreach ($f in $fasettCase) {
+        $caseKey = "fasett:$($f.Navn)"
+
+        # New-PerfCase krever minst ett nivå.
+        if ($f.Keys.Count -eq 0) {
+            $cases.Add([PSCustomObject]@{
+                CaseKey = $caseKey; Layer = 'fasett'; Dimensions = ''
+                Label = 'uten filter'; Filter = @{}; LookupPath = $null
+            })
+            continue
+        }
+
+        $tiers = @($f.Keys | ForEach-Object { Get-PerfTierByKey -Dimensions $alleDims -Key $_ } | Where-Object { $_ })
+        if ($tiers.Count -ne $f.Keys.Count) {
+            Write-Warning "${caseKey}: mangler nivå, hoppes over"
+            continue
+        }
+
+        $cases.Add((New-PerfCase -Layer 'fasett' -Tiers $tiers -KeyOverride $caseKey))
+    }
+
     return $cases
 }
 
@@ -557,8 +610,13 @@ function Test-PerfEndpointRunsCase {
 
         Er begge satt maa begge stemme. Oppslagscasene gaar aldri hit; de kjoerer
         sitt eget GET-kall i Run.ps1.
+
+        Fasett-laget og FacetCounts hører bare sammen med hverandre. Uten den regelen
+        ville endepunktene uten begrensninger målt fasett-casene på nytt.
     #>
     param([Parameter(Mandatory)] $Endpoint, [Parameter(Mandatory)] $Case)
+
+    if (($Case.Layer -eq 'fasett') -ne ($Endpoint.Endpoint -eq 'FacetCounts')) { return $false }
 
     if ($Endpoint.Layers   -and $Endpoint.Layers   -notcontains $Case.Layer)   { return $false }
     if ($Endpoint.CaseKeys -and $Endpoint.CaseKeys -notcontains $Case.CaseKey) { return $false }
@@ -767,6 +825,16 @@ function New-PerfEndpointMatrix {
                   Path = '/api/Search/Observation'
                   Extra = @{ pageNumber = 1; resultsPerPage = 100 } })
     }
+
+    # Tallene i filterpanelet. Med alle gruppene åpne er spørrestrengen den samme som
+    # frontend sender. Egendefinerte områder slås opp og bufres ved første kall, så med
+    # -Layer fasett er oppslaget med i den kalde tiden for en-gruppe.
+    $m.Add(@{ Endpoint = 'FacetCounts'; Variant = 'en-gruppe'
+              Path = '/api/Search/FacetCounts?dimensions=behavior'; Extra = @{} })
+    $m.Add(@{ Endpoint = 'FacetCounts'; Variant = 'alle-grupper'
+              Path = '/api/Search/FacetCounts?dimensions=basisOfRecord,behavior,category,institution,registrationStatus,taxonGroup' +
+                     '&boolFilters=changedByAnnotation,sensitive,withImages&includeAreas=true'
+              Extra = @{} })
 
     return $m
 }

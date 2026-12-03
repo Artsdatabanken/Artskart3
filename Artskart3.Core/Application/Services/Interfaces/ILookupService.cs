@@ -17,6 +17,7 @@ public interface ILookupService
     Task<string?> GetArtskart2BookmarkAsync(Guid id, CancellationToken cancellationToken = default);
     Task<IEnumerable<AreaSearchResultDto>> SearchAreasAsync(string search, int maxCount, CancellationToken cancellationToken = default);
     Task<AreaSearchResultDto?> GetAreaByIdAsync(int id, CancellationToken cancellationToken = default);
+    Task<RestrictedAreaOutlineDto?> GetRestrictedAreaOutlineAsync(string fid, CancellationToken cancellationToken = default);
     Task<CatalogNumberMatchDto?> GetCatalogNumberByObservationIdsAsync(int[] observationIds, CancellationToken cancellationToken = default);
     Task<IEnumerable<TaxonGroupDto>> GetTaxonGroupsAsync(CancellationToken cancellationToken = default);
     Task<IEnumerable<BehaviorDto>> GetBehaviorsAsync(CancellationToken cancellationToken = default);

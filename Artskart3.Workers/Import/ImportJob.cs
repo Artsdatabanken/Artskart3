@@ -63,14 +63,16 @@ namespace Artskart3.Workers.Import;
 /// heller enn å oppdatere kolonne for kolonne.
 ///
 /// TELLEBUFFERNE MÅ UGYLDIGGJØRES FØR FØRSTE RAD SKRIVES, IKKE BARE BYGGES ETTERPÅ
-/// Område- og lokasjonsbufferen er førstegangsbygget av migrasjonen RebuildCountCaches.
-/// Herfra er det importen som eier dem, og rekkefølgen er det som avgjør om de er
+/// Område- og lokasjonsbufferen er førstegangsbygget av migrasjonen RebuildCountCaches,
+/// og fasett-bufferen av BuildFacetCountCacheAfterListViewIndex. Herfra er det importen som eier dem, og rekkefølgen er det som avgjør om de er
 /// trege eller FEIL:
 ///
-///   1. Sett Status bort fra 'Ready' i AreaCountCacheState og LocationCountCacheState
+///   1. Sett Status bort fra 'Ready' i AreaCountCacheState, LocationCountCacheState og
+///      FacetCountCacheState
 ///   2. Importer
 ///   3. Bygg bufferne på nytt (se Scripts/BuildAreaCountCache.sql, deretter
-///      BuildLocationCountCache.sql — rekkefølgen er et krav)
+///      BuildLocationCountCache.sql og BuildFacetCountCache.sql — områdebufferen må
+///      bygges først)
 ///
 /// Uten steg 1 svarer bufferne fra gamle tall i hele import- og byggevinduet.
 /// Kontrakten er at bufferen skal gi NØYAKTIG det tellingen gir (se

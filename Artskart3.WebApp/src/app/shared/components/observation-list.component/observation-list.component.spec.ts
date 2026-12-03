@@ -107,9 +107,34 @@ describe('Observation grouping', () => {
 
   it('deduplicates badges and dots without discarding mixed-category records', () => {
     const groups = tree([record(1), record(2), record(3, { categoryCode: 'EN' })]);
-    expect(groups[0].children[0].badges.map((badge) => badge.code)).toEqual(['EN', 'VU']);
-    expect(groups[0].children[0].children[0].badges.map((badge) => badge.code)).toEqual(['EN', 'VU']);
+    expect(groups[0].children[0].badges.map((badge) => badge.code)).toEqual(['VU', 'EN']);
+    expect(groups[0].children[0].children[0].badges.map((badge) => badge.code)).toEqual(['VU', 'EN']);
     expect(groups[0].count).toBe(3);
+  });
+
+  it('orders dots from least to most severe and summarises them per category type', () => {
+    const groups = buildObservationTree(
+      [
+        record(1, { categoryCode: 'EN' }),
+        record(2, { categoryCode: 'SE', categoryTypeId: 2 }),
+        record(3, { categoryCode: 'unexpected' }),
+        record(4, { categoryCode: 'LC' }),
+        record(5, { categoryCode: 'LO', categoryTypeId: 2 }),
+        record(6, { categoryCode: 'NT' }),
+      ],
+      'taxonGroup',
+      'no',
+      (key, params) => (params ? `${key}: ${params['codes']}` : key),
+      String,
+    );
+    const status = groups[0].children[0];
+    expect(status.badges.map((badge) => badge.code)).toEqual(['LC', 'NT', 'EN', 'LO', 'SE', 'unexpected']);
+    expect(status.categorySummary).toEqual([
+      'observationList.categorySummary.redList: LC, NT, EN',
+      'observationList.categorySummary.alienSpecies: LO, SE',
+      'observationList.unknownCategory (unexpected)',
+    ]);
+    expect(status.children[0].categorySummary).toBeUndefined();
   });
 
   it('handles scientific and unknown values without losing observations', () => {
@@ -219,6 +244,20 @@ describe('ObservationList', () => {
     expect(component.location()?.areas).toBe('');
     fixture.componentRef.setInput('selection', { key: 2, kind: 'selection', locationIds: [5, 6], geometryLabel: 'UTM33 1, 2' });
     expect(component.location()).toBeNull();
+  });
+
+  it('shows the coordinate precision in the header only for a single location', async () => {
+    const headerPrecision = () => fixture.nativeElement.querySelector('.header .precision');
+    expect(headerPrecision()).toBeNull();
+
+    fixture.componentRef.setInput('observationList', [record(1, { coordinatePrecision: 100 }), record(2, { coordinatePrecision: 100 })]);
+    await fixture.whenStable();
+    expect(component.location()?.coordinatePrecision).toBe(100);
+    expect(headerPrecision()).not.toBeNull();
+
+    fixture.componentRef.setInput('selection', { key: 2, kind: 'selection', locationIds: [5, 6], geometryLabel: 'UTM33 1, 2' });
+    await fixture.whenStable();
+    expect(headerPrecision()).toBeNull();
   });
 
   it('shows explicit loading and error states and emits retry', async () => {

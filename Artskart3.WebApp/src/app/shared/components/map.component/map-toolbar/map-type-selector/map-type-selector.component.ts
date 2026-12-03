@@ -41,8 +41,11 @@ export class MapTypeSelectorComponent {
   }
 
   getToggleButtonAriaLabel(): string {
-    const selectedKey = this.mapTypeOptions.find((opt) => opt.layerId === this.selectedLayerId)?.label || '';
-    const selectedLabel = this.translate.instant(selectedKey);
-    return this.translate.instant('mapToolbar.selectMapTypeAriaLabel', { mapType: selectedLabel });
+    const selected = this.mapTypeOptions.find((opt) => opt.layerId === this.selectedLayerId);
+    const mapType = [selected?.label, selected?.description]
+      .filter((key): key is string => !!key)
+      .map((key) => this.translate.instant(key))
+      .join(', ');
+    return this.translate.instant('mapToolbar.selectMapTypeAriaLabel', { mapType });
   }
 }

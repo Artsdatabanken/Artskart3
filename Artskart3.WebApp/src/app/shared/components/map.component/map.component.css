@@ -8,7 +8,8 @@
   position: relative;
   height: 100%;
   width: 100%;
-  container-type: inline-size;
+  /* Also the size container for the toolbar legend: Safari 18 and older make a container a stacking context, so one on the toolbar would put its buttons under the map */
+  container-type: size;
   container-name: map;
   --adb-focus-outer: #262f31;
 }
@@ -164,6 +165,18 @@
 
   ::ng-deep .artskart-geolocation {
     bottom: calc(var(--home-handle-height, 56px) + 160px);
+  }
+
+  /* Clear of the legend button (map-toolbar) and the zoom buttons */
+  ::ng-deep .ol-scale-line {
+    left: var(--adb-spacing-md);
+    bottom: calc(var(--home-handle-height, 56px) + 64px);
+  }
+
+  ::ng-deep .ol-attribution {
+    right: 60px;
+    bottom: calc(var(--home-handle-height, 56px) + 24px);
+    max-width: calc(100% - 124px);
   }
 }
 

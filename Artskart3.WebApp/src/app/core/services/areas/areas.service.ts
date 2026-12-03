@@ -12,7 +12,7 @@ import { Injectable, inject } from '@angular/core';
 import { Observable } from 'rxjs';
 import { map } from 'rxjs/operators';
 import { AreaMarkerFeature, LocationPolygonDto } from '@shared/models/area/area-marker.model';
-import { AreaMarkerDto, CadastralUnitDto, HiddenObservationFilter, LocationCountResult } from '@shared/types/api.types';
+import { AreaMarkerDto, CadastralUnitDto, HiddenObservationFilter, LocationCountResult, RestrictedAreaOutlineDto } from '@shared/types/api.types';
 import { AbbreviateNumberHelper } from '@shared/helpers/number/abbreviate-number.helper';
 import { ZoomConfig } from '@shared/helpers/zoom/zoom-config';
 import { RegistrationStatus, registrationStatusFromId } from '@shared/helpers/registration-status/registration-status';
@@ -471,6 +471,10 @@ export class AreasService {
 
   buildCadastralUnitOverlayFeatures(cadastralUnits: CadastralUnitDto[]): unknown[] {
     return cadastralUnits.flatMap((unit) => this.buildOutlineFeature(unit.wktPolygon, { name: unit.id, fid: unit.id }, 4) ?? []);
+  }
+
+  buildRestrictedAreaOverlayFeatures(outlines: RestrictedAreaOutlineDto[]): unknown[] {
+    return outlines.flatMap((outline) => this.buildOutlineFeature(outline.wktPolygon, { name: outline.fid, fid: outline.fid }, 4) ?? []);
   }
 
   private buildOutlineFeature(wkt: string | null | undefined, properties: Record<string, unknown>, strokeWidth: number): unknown {

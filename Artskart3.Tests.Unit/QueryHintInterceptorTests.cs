@@ -40,6 +40,17 @@ public class QueryHintInterceptorTests
         "OPTION (RECOMPILE, USE HINT('DISABLE_BATCH_MODE_MEMORY_GRANT_FEEDBACK', 'DISABLE_ROW_MODE_MEMORY_GRANT_FEEDBACK'))";
 
     [Fact]
+    public void Den_samlede_fasett_tellingen_faar_recompile_og_minnetak()
+    {
+        QueryHintInterceptor.Rewrite("""
+            -- listview-search
+            -- facet-combinations
+
+            SELECT 1
+            """).Should().EndWith("OPTION (RECOMPILE, MAX_GRANT_PERCENT = 50)");
+    }
+
+    [Fact]
     public void Listevisningen_faar_recompile()
     {
         QueryHintInterceptor.Rewrite(ListevisningsSql).Should().EndWith("OPTION (RECOMPILE)");

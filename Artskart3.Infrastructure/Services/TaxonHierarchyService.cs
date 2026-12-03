@@ -230,11 +230,11 @@ public class TaxonHierarchyService : ITaxonHierarchyService, IHostedService, IDi
         return result;
     }
 
-    public List<int> GetDescendantIdsAtRank(int taxonId, int targetRankId)
+    public List<int> GetTaxonIdsDownToRank(int taxonId, int lowestRankId)
     {
         EnsureInitialized();
         var result = new List<int>();
-        CollectDescendantsAtRank(taxonId, targetRankId, result);
+        CollectTaxaDownToRank(taxonId, lowestRankId, result);
         return result;
     }
 
@@ -273,19 +273,18 @@ public class TaxonHierarchyService : ITaxonHierarchyService, IHostedService, IDi
         }
     }
 
-    private void CollectDescendantsAtRank(int taxonId, int targetRankId, List<int> result)
+    // Går gjennom hele undertreet: en node uten rang kan ligge mellom en klasse og
+    // ordenene under den.
+    private void CollectTaxaDownToRank(int taxonId, int lowestRankId, List<int> result)
     {
-        if (_taxons.TryGetValue(taxonId, out var taxon) && taxon.TaxonRankId == targetRankId)
-        {
+        if (_taxons.TryGetValue(taxonId, out var taxon) && taxon.TaxonRankId >= 1 && taxon.TaxonRankId <= lowestRankId)
             result.Add(taxonId);
-            return; // Ikke gå dypere — vi har funnet riktig nivå
-        }
 
         if (_childrenByParent.TryGetValue(taxonId, out var childIds))
         {
             foreach (var childId in childIds)
             {
-                CollectDescendantsAtRank(childId, targetRankId, result);
+                CollectTaxaDownToRank(childId, lowestRankId, result);
             }
         }
     }

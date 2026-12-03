@@ -38,21 +38,22 @@
         }
       </span>
       @if (node.kind === 'status' || node.kind === 'species') {
-        <span class="categories">
+        <span #categories class="categories">
           @for (badge of node.badges; track badge.code) {
             @if (node.kind === 'species') {
               <app-risk-category-badge [code]="badge.code" [label]="badge.code + ': ' + badge.label" />
             } @else {
-              <span
-                class="dot"
-                [class]="badge.code"
-                [attr.title]="badge.code + ': ' + badge.label"
-                role="img"
-                [attr.aria-label]="badge.code + ': ' + badge.label"
-              ></span>
+              <span class="dot" [class]="badge.code" role="img" [attr.aria-label]="badge.code + ': ' + badge.label"></span>
             }
           }
         </span>
+        @if (node.categorySummary?.length) {
+          <app-tooltip [anchor]="categories">
+            @for (line of node.categorySummary; track $index) {
+              <div>{{ line }}</div>
+            }
+          </app-tooltip>
+        }
       }
       @if (node.kind === 'group') {
         <span class="group-detail">{{ 'observationList.registrations' | translate: { number: node.count } }}</span>
