@@ -75,6 +75,41 @@ public class ObservationFilterTypesTests
             .Should().Be("hiddenObservations");
     }
 
+    public static TheoryData<string> FilterProperties =>
+        new(typeof(IObservationFilter).GetProperties().Select(property => property.Name));
+
+    /// <summary>
+    /// Feiler når et nytt felt i IObservationFilter mangler i ObservationFilterTypes. Kall med bare
+    /// det feltet ville ellers blitt telt som <see cref="ObservationFilterTypes.None"/>.
+    /// </summary>
+    [Theory]
+    [MemberData(nameof(FilterProperties))]
+    public void Of_GivesEveryFilterPropertyItsOwnType(string property)
+    {
+        var filter = new ObservationSearchFilterDto();
+        if (property == nameof(IObservationFilter.IncludeDescendantTaxa)) filter.TaxonIds = [1];
+        var without = ObservationFilterTypes.Of(filter);
+
+        var dtoProperty = typeof(ObservationSearchFilterDto).GetProperty(property)!;
+        dtoProperty.SetValue(filter, ValueThatIsNotTheDefault(dtoProperty.PropertyType));
+
+        ObservationFilterTypes.Of(filter).Should().NotBe(without, $"{property} trenger en type i ObservationFilterTypes");
+    }
+
+    private static object ValueThatIsNotTheDefault(Type type) => type switch
+    {
+        _ when type == typeof(int[]) => new[] { 1 },
+        _ when type == typeof(string[]) => new[] { "1" },
+        _ when type == typeof(string) => "POLYGON((0 0,1 0,1 1,0 0))",
+        _ when type == typeof(int?) => 1,
+        _ when type == typeof(bool?) => true,
+        _ when type == typeof(bool) => false,
+        _ when type == typeof(HiddenObservationFilter) => HiddenObservationFilter.Include,
+        _ when type == typeof(PeriodDto) => new PeriodDto { From = 2000 },
+        _ when type == typeof(CoordinatePrecisionDto) => new CoordinatePrecisionDto { To = 100 },
+        _ => throw new InvalidOperationException($"Testen mangler en verdi for {type.Name}."),
+    };
+
     [Fact]
     public void Of_WithEveryFilterSet_ListsAllTypesWithinTheColumnLength()
     {

@@ -1,4 +1,6 @@
+using System.Reflection;
 using Artskart3.Api.Configuration;
+using Artskart3.Api.Controllers;
 using Artskart3.Api.Filters;
 using Artskart3.Core.Application.DTOs;
 using Artskart3.Core.Application.Services;
@@ -10,6 +12,7 @@ using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Mvc.Abstractions;
 using Microsoft.AspNetCore.Mvc.Controllers;
 using Microsoft.AspNetCore.Mvc.Filters;
+using Microsoft.AspNetCore.Mvc.Routing;
 using Microsoft.AspNetCore.Routing;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
@@ -83,6 +86,33 @@ public class SlowQueryLoggingFilterTests
         await RunAsync(new Dictionary<string, object?>(), [typeof(LocationSearchFilterDto)], aborted.Token);
 
         (await SingleLogAsync()).Cancelled.Should().BeTrue();
+    }
+
+    /// <summary>
+    /// Artssøket venter på NorTaxa og hører ikke hjemme her, men et nytt søk med filter gjør det.
+    /// </summary>
+    [Fact]
+    public void SearchController_LogsSlowRequestsForExactlyTheActionsThatTakeAFilter()
+    {
+        var onController = typeof(SearchController).GetCustomAttributes<ServiceFilterAttribute>()
+            .Any(attribute => attribute.ServiceType == typeof(SlowQueryLoggingFilter));
+
+        var mismatches = typeof(SearchController)
+            .GetMethods(BindingFlags.Public | BindingFlags.Instance | BindingFlags.DeclaredOnly)
+            .Where(method => method.GetCustomAttributes<HttpMethodAttribute>().Any())
+            .Select(method => new
+            {
+                method.Name,
+                TakesFilter = method.GetParameters().Any(parameter =>
+                    typeof(IObservationFilter).IsAssignableFrom(parameter.ParameterType) ||
+                    parameter.ParameterType == typeof(ObservationListInfoRequestDto)),
+                Logged = onController || method.GetCustomAttributes<ServiceFilterAttribute>()
+                    .Any(attribute => attribute.ServiceType == typeof(SlowQueryLoggingFilter)),
+            })
+            .Where(action => action.TakesFilter != action.Logged)
+            .Select(action => action.Name);
+
+        mismatches.Should().BeEmpty();
     }
 
     private Task RunAsync(Dictionary<string, object?> arguments, params Type[] parameterTypes) =>

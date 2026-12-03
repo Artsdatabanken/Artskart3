@@ -20,7 +20,6 @@ namespace Artskart3.Api.Controllers;
 // kan koste; denne begrenser hvor mange slike kall én klient kan ha i gang
 // samtidig. Se policyen i Program.cs.
 [EnableRateLimiting(SearchConstants.SearchRateLimitPolicy)]
-[ServiceFilter(typeof(SlowQueryLoggingFilter))]
 public class SearchController : ControllerBase
 {
     private readonly ISearchService _searchService;
@@ -78,6 +77,7 @@ public class SearchController : ControllerBase
     /// Defaults to MaxResults = 1000.
     /// </summary>
     [HttpPost("Locations")]
+    [ServiceFilter(typeof(SlowQueryLoggingFilter))]
     [Produces("application/json")]
     public async Task GetObservationLocations([FromBody] LocationSearchFilterDto? filter = null, CancellationToken cancellationToken = default)
     {
@@ -116,6 +116,7 @@ public class SearchController : ControllerBase
     /// pre-aggregated area layers and direct location clustering.
     /// </summary>
     [HttpPost("LocationCount")]
+    [ServiceFilter(typeof(SlowQueryLoggingFilter))]
     [Produces("application/json")]
     public async Task<ActionResult<LocationCountDto>> GetLocationCount([FromBody] LocationSearchFilterDto? filter = null, CancellationToken cancellationToken = default)
     {
@@ -151,6 +152,7 @@ public class SearchController : ControllerBase
     /// PageNumber and ResultsPerPage must both be provided, or both be omitted.
     /// </summary>
     [HttpPost("Observation")]
+    [ServiceFilter(typeof(SlowQueryLoggingFilter))]
     [Produces("application/json")]
     public async Task<ActionResult<PagedObservationResponseDto>> GetObservations([FromBody] ObservationSearchFilterDto? filter = null, CancellationToken cancellationToken = default)
     {
@@ -202,6 +204,7 @@ public class SearchController : ControllerBase
     /// Bruker samme lookahead-paginering som <see cref="GetObservations"/>. PageNumber og ResultsPerPage er påkrevd.
     /// </summary>
     [HttpPost("ObservationImages")]
+    [ServiceFilter(typeof(SlowQueryLoggingFilter))]
     [Produces("application/json")]
     public async Task<ActionResult<PagedObservationImageResponseDto>> GetObservationImages([FromBody] ObservationSearchFilterDto filter, CancellationToken cancellationToken = default)
     {
@@ -242,6 +245,7 @@ public class SearchController : ControllerBase
     }
 
     [HttpPost("ObservationList")]
+    [ServiceFilter(typeof(SlowQueryLoggingFilter))]
     [Produces("application/json")]
     [ProducesResponseType(StatusCodes.Status200OK, Type = typeof(IEnumerable<ObservationListInfoDto>))]
     public async Task<ActionResult<IEnumerable<ObservationListInfoDto>>> GetObservationListInfo([FromBody] ObservationListInfoRequestDto request,
@@ -282,6 +286,7 @@ public class SearchController : ControllerBase
     /// When filters are provided, observation counts are computed dynamically.
     /// </summary>
     [HttpPost("AreaMarkers")]
+    [ServiceFilter(typeof(SlowQueryLoggingFilter))]
     [Produces("application/json")]
     public async Task<ActionResult<AreaMarkerDto[]>> GetAreaMarkers([FromQuery] int zoomLevel = 1, [FromBody] LocationSearchFilterDto? filter = null, CancellationToken cancellationToken = default)
     {
@@ -339,6 +344,7 @@ public class SearchController : ControllerBase
     /// Supports ETag-based caching — returns 304 Not Modified when counts haven't changed.
     /// </summary>
     [HttpPost("AreaCounts")]
+    [ServiceFilter(typeof(SlowQueryLoggingFilter))]
     [Produces("application/json")]
     public async Task<IActionResult> GetAreaCounts(
         [FromQuery] int zoomLevel = 1,
@@ -405,6 +411,7 @@ public class SearchController : ControllerBase
     /// <param name="filter">Filteret slik det står i panelet.</param>
     /// <param name="cancellationToken">Avbrytelse.</param>
     [HttpPost("FacetCounts")]
+    [ServiceFilter(typeof(SlowQueryLoggingFilter))]
     [EnableRateLimiting(SearchConstants.FacetCountRateLimitPolicy)]
     [Produces("application/json")]
     public async Task<ActionResult<FacetCountsResponseDto>> GetFacetCounts(
@@ -643,6 +650,7 @@ public class SearchController : ControllerBase
     /// Rectangular/square polygons (grid-cell precision squares) are excluded automatically.
     /// </summary>
     [HttpPost("LocationPolygons")]
+    [ServiceFilter(typeof(SlowQueryLoggingFilter))]
     [Produces("application/json")]
     [ProducesResponseType(typeof(IEnumerable<LocationPolygonDto>), StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status400BadRequest)]

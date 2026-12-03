@@ -53,11 +53,12 @@ public class GlobalExceptionFilterTests
     }
 
     [Fact]
-    public void OnException_WhenTheClientHasGone_Returns499WithoutLogging()
+    public void OnException_WhenTheClientHasGone_Returns499AndLogsTheExceptionAtDebug()
     {
         using var aborted = new CancellationTokenSource();
         aborted.Cancel();
-        var context = CreateExceptionContext(new InvalidOperationException("Operation cancelled by user"));
+        var exception = new InvalidOperationException("Operation cancelled by user");
+        var context = CreateExceptionContext(exception);
         context.HttpContext.RequestAborted = aborted.Token;
 
         _sut.OnException(context);
@@ -65,7 +66,10 @@ public class GlobalExceptionFilterTests
         context.Result.Should().BeOfType<StatusCodeResult>()
             .Which.StatusCode.Should().Be(StatusCodes.Status499ClientClosedRequest);
         context.ExceptionHandled.Should().BeTrue();
-        _loggerMock.Invocations.Should().BeEmpty();
+        _loggerMock.Verify(l => l.Log(LogLevel.Debug, It.IsAny<EventId>(), It.IsAny<It.IsAnyType>(),
+            exception, It.IsAny<Func<It.IsAnyType, Exception?, string>>()), Times.Once);
+        _loggerMock.Verify(l => l.Log(It.Is<LogLevel>(level => level > LogLevel.Debug), It.IsAny<EventId>(), It.IsAny<It.IsAnyType>(),
+            It.IsAny<Exception?>(), It.IsAny<Func<It.IsAnyType, Exception?, string>>()), Times.Never);
     }
 
     [Fact]

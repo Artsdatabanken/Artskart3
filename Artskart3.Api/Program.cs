@@ -128,8 +128,13 @@ try
             var erEksport = sti.StartsWith("/api/export/csv", StringComparison.OrdinalIgnoreCase);
             var erAnnotering = sti.StartsWith("/api/observations/", StringComparison.OrdinalIgnoreCase) &&
                 sti.EndsWith("/annotations", StringComparison.OrdinalIgnoreCase);
+            var erFilterbruk = sti.StartsWith("/api/FilterUsage", StringComparison.OrdinalIgnoreCase);
 
-            if (erSoek)
+            if (erFilterbruk)
+            {
+                logger.LogDebug("Filter usage queue is full ({Path})", sti);
+            }
+            else if (erSoek)
             {
                 logger.LogWarning("Search request queue is full ({Path})", sti);
                 await context.HttpContext.Response.WriteAsJsonAsync(

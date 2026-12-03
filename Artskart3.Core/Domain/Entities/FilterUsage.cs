@@ -6,6 +6,7 @@ namespace Artskart3.Core.Domain.Entities;
 /// </summary>
 public class FilterUsage
 {
+    /// <summary>Datoen i UTC, som <see cref="SlowQueryLog.OccurredAt"/>.</summary>
     public DateOnly Day { get; set; }
     public string FilterTypes { get; set; } = null!;
     public int AppliedCount { get; set; }

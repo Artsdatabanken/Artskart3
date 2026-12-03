@@ -18,6 +18,8 @@ public class SlowQueryLoggingFilter : IAsyncActionFilter
         DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull,
     };
 
+    private static readonly TimeSpan SaveTimeout = TimeSpan.FromSeconds(5);
+
     private readonly ILogger<SlowQueryLoggingFilter> _logger;
     private readonly IOptions<SlowQueryLoggingOptions> _options;
     private readonly IServiceScopeFactory _scopeFactory;
@@ -91,8 +93,9 @@ public class SlowQueryLoggingFilter : IAsyncActionFilter
                 using var scope = _scopeFactory.CreateScope();
                 var dbContext = scope.ServiceProvider.GetRequiredService<ArtskartDbContext>();
                 dbContext.SlowQueryLogs.Add(logEntry);
-                // Ikke RequestAborted: også kall klienten avbrøt skal lagres.
-                await dbContext.SaveChangesAsync(CancellationToken.None);
+                // Ikke RequestAborted, så også avbrutte kall lagres. Kallet holder søkeplassen til lagringen er ferdig.
+                using var saveTimeout = new CancellationTokenSource(SaveTimeout);
+                await dbContext.SaveChangesAsync(saveTimeout.Token);
             }
             catch (Exception ex)
             {
