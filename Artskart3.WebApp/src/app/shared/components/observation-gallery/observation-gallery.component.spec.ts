@@ -2,6 +2,7 @@ import { TestBed } from '@angular/core/testing';
 import { TranslateModule } from '@ngx-translate/core';
 import { ObservationGalleryComponent } from './observation-gallery.component';
 import { webUrl } from '../image-viewer/image-source';
+import { LoggingService } from '../../logging.service';
 
 describe('ObservationGallery', () => {
   it('uses origin first, falls back exactly once, then exposes unavailable state', async () => {
@@ -12,11 +13,14 @@ describe('ObservationGallery', () => {
     fixture.componentRef.setInput('images', [image]);
     await fixture.whenStable();
     const component = fixture.componentInstance;
+    const logWarn = vi.spyOn(TestBed.inject(LoggingService), 'warn').mockImplementation(() => undefined);
     expect(component.source(image)).toBe(image.origin);
     component.fail(image, image.origin);
     expect(component.source(image)).toBe('/api/observations/42/media/7/image');
     component.fail(image, '/api/observations/42/media/7/image');
     expect(component.source(image)).toBeNull();
+    expect(logWarn).toHaveBeenCalledTimes(2);
+    expect(logWarn).toHaveBeenCalledWith('Observation image unavailable', 'ObservationGallery', { observationId: 42, mediaId: 7 });
     await fixture.whenStable();
     expect(fixture.nativeElement.querySelector('.photo')).toBeNull();
     expect(fixture.nativeElement.querySelector('[role="status"]')).not.toBeNull();
@@ -76,6 +80,7 @@ describe('ObservationGallery', () => {
     await fixture.whenStable();
     expect(enlargeButtons()).toBe(1);
 
+    vi.spyOn(TestBed.inject(LoggingService), 'warn').mockImplementation(() => undefined);
     fixture.componentInstance.fail(original, original.origin);
     await fixture.whenStable();
     element.querySelectorAll('.photo img').forEach((img) => img.dispatchEvent(new Event('load')));

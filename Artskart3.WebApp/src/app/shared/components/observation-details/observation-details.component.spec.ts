@@ -3,6 +3,7 @@ import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { TranslateModule, TranslateService } from '@ngx-translate/core';
 import { Observable, of, throwError } from 'rxjs';
 import '@artsdatabanken/components';
+import { LoggingService } from '@shared/logging.service';
 import { ObservationService } from '@shared/services/observation/observation.service';
 import { ObservationAnnotationDto } from '@shared/types/api.types';
 import { ObservationDetailsComponent } from './observation-details.component';
@@ -18,7 +19,10 @@ describe('ObservationDetails', () => {
     getAnnotations.mockReset().mockReturnValue(of([]));
   });
 
-  afterEach(() => localStorage.clear());
+  afterEach(() => {
+    localStorage.clear();
+    vi.restoreAllMocks();
+  });
 
   async function settle(fixture: ComponentFixture<ObservationDetailsComponent>): Promise<void> {
     await fixture.whenStable();
@@ -404,7 +408,9 @@ describe('ObservationDetails', () => {
 
   it('offers a retry when annotations fail, and fetches them again when the details are retried', async () => {
     getAnnotations.mockReturnValueOnce(throwError(() => new HttpErrorResponse({ status: 502 })));
+    const logWarn = vi.spyOn(LoggingService.prototype, 'warn').mockImplementation(() => undefined);
     const fixture = await create();
+    expect(logWarn).toHaveBeenCalledWith('Annotations unavailable', 'ObservationDetails', { id: 42, error: expect.any(HttpErrorResponse) });
     const element: HTMLElement = fixture.nativeElement;
     const block = () => element.querySelector('.annotations');
     expect(block()!.closest('adb-accordion-item')!.getAttribute('heading')).toBe('observationDetails.sections.annotations');

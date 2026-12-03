@@ -7,6 +7,12 @@ class ResizeObserverStub {
 
 globalThis.ResizeObserver = ResizeObserverStub as unknown as typeof ResizeObserver;
 
+// jsdom has no canvas and returns null anyway, but prints a "Not implemented" message first.
+HTMLCanvasElement.prototype.getContext = () => null;
+
+// Lit skips warnings whose code is already in this set; the design system's components load Lit's dev build in tests.
+(globalThis as { litIssuedWarnings?: Set<string> }).litIssuedWarnings = new Set(['dev-mode']);
+
 // Newer Node versions ship a global localStorage that shadows jsdom's and is undefined without --localstorage-file
 // Required if running Node version 26
 if (typeof globalThis.localStorage === 'undefined') {

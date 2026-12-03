@@ -3,6 +3,7 @@ import { HttpErrorResponse } from '@angular/common/http';
 import { By } from '@angular/platform-browser';
 import { TranslateModule } from '@ngx-translate/core';
 import { Observable, of, throwError } from 'rxjs';
+import { LoggingService } from '@shared/logging.service';
 import { ObservationService } from '@shared/services/observation/observation.service';
 import { ObservationDetailDto } from '@shared/types/api.types';
 import { ObservationDetailsComponent } from '../observation-details/observation-details.component';
@@ -64,18 +65,22 @@ describe('ListObservationDetails', () => {
 
   it('reports a missing observation as not found', async () => {
     getDetail.mockReturnValue(throwError(() => new HttpErrorResponse({ status: 404 })));
+    const logWarn = vi.spyOn(TestBed.inject(LoggingService), 'warn').mockImplementation(() => undefined);
     fixture.componentRef.setInput('observationId', 9);
     await fixture.whenStable();
 
     expect(details().state()).toBe('notFound');
     expect(details().detail()).toBeNull();
+    expect(logWarn).toHaveBeenCalledWith('Observation not found', 'ListObservationDetails', null);
   });
 
   it('loads again when retrying after a failure', async () => {
     getDetail.mockReturnValueOnce(throwError(() => new HttpErrorResponse({ status: 500 })));
+    const logError = vi.spyOn(TestBed.inject(LoggingService), 'error').mockImplementation(() => undefined);
     fixture.componentRef.setInput('observationId', 9);
     await fixture.whenStable();
     expect(details().state()).toBe('error');
+    expect(logError).toHaveBeenCalledWith('Failed to load observation details', 'ListObservationDetails', expect.any(HttpErrorResponse));
 
     details().retry.emit();
     await fixture.whenStable();

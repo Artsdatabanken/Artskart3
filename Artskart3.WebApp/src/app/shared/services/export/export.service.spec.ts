@@ -1,5 +1,5 @@
 import { TestBed } from '@angular/core/testing';
-import { provideHttpClient, withInterceptors } from '@angular/common/http';
+import { HttpErrorResponse, provideHttpClient, withInterceptors } from '@angular/common/http';
 import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
 import { firstValueFrom, of } from 'rxjs';
 import { TranslateService } from '@ngx-translate/core';
@@ -43,6 +43,7 @@ describe('ExportService', () => {
   afterEach(() => {
     httpTesting.verify();
     localStorage.removeItem(STORAGE_KEY);
+    vi.restoreAllMocks();
   });
 
   it('claims anonymous exports before fetching authenticated history', async () => {
@@ -68,11 +69,13 @@ describe('ExportService', () => {
   });
 
   it('fetches history even when the claim fails', async () => {
+    const consoleError = vi.spyOn(console, 'error').mockImplementation(() => undefined);
     const historyPromise = firstValueFrom(service.getHistory());
 
     httpTesting.expectOne('/api/export/csv/claim-anonymous').flush('Server error', { status: 500, statusText: 'Server Error' });
     httpTesting.expectOne('/api/export/csv/history').flush([]);
     await expect(historyPromise).resolves.toEqual([]);
+    expect(consoleError).toHaveBeenCalledWith('Kunne ikke overføre anonyme eksporter', expect.any(HttpErrorResponse));
   });
 
   it('does not claim when there is no stored token', async () => {
@@ -97,6 +100,7 @@ describe('ExportService', () => {
   });
 
   it('attempts a claim again when the anonymous token changes', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => undefined);
     const firstHistory = firstValueFrom(service.getHistory());
     httpTesting.expectOne('/api/export/csv/claim-anonymous').flush('Server error', { status: 500, statusText: 'Server Error' });
     httpTesting.expectOne('/api/export/csv/history').flush([]);
