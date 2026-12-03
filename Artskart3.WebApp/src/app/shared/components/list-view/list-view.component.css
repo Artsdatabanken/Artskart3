@@ -144,6 +144,7 @@
     &[aria-current] td:first-child {
       box-shadow: inset 4px 0 0 var(--adb-border-brand-4);
     }
+  }
 }
 
 /* The table fills its container; 1% makes this column only as wide as its content. */
