@@ -19,8 +19,9 @@ import { AlertService } from '../../shared/services/alert/alert.service';
 import { SharedSavedFilterDto } from '../../shared/types/api.types';
 import { CustomAreaDrawingService } from '../../shared/services/custom-area-drawing/custom-area-drawing.service';
 import { FilterLinkService } from '../../shared/services/filter-link/filter-link.service';
-import { ShareFilterService } from '../../shared/services/share-filter/share-filter.service';
+import { RememberedFilterService } from '../../shared/services/remembered-filter/remembered-filter.service';
 import { MapViewService } from '../../shared/services/map-view/map-view.service';
+import { FilterStateService } from '../../shared/services/filter-state/filter-state.service';
 
 describe('HomeComponent', () => {
   let fixture: ComponentFixture<HomeComponent>;
@@ -40,7 +41,7 @@ describe('HomeComponent', () => {
   };
   const alertService = { showError: vi.fn(), showSuccess: vi.fn(), showInfo: vi.fn() };
   const filterLinkService = { apply: vi.fn().mockResolvedValue(undefined) };
-  const shareFilter = { restoreAfterLogin: vi.fn().mockResolvedValue(false) };
+  const rememberedFilter = { start: vi.fn().mockResolvedValue(false) };
 
   async function create(filterId: string | null): Promise<void> {
     await createWithParams(filterId ? { savedFilter: filterId } : {});
@@ -60,7 +61,7 @@ describe('HomeComponent', () => {
         { provide: SavedFilterService, useValue: savedFilterService },
         { provide: AlertService, useValue: alertService },
         { provide: FilterLinkService, useValue: filterLinkService },
-        { provide: ShareFilterService, useValue: shareFilter },
+        { provide: RememberedFilterService, useValue: rememberedFilter },
       ],
     })
       .overrideComponent(HomeComponent, {
@@ -85,7 +86,7 @@ describe('HomeComponent', () => {
 
   beforeEach(() => {
     vi.clearAllMocks();
-    shareFilter.restoreAfterLogin.mockReset().mockResolvedValue(false);
+    rememberedFilter.start.mockReset().mockResolvedValue(false);
     session = [{ type: 'sub', value: '1' }];
   });
 
@@ -141,19 +142,88 @@ describe('HomeComponent', () => {
     expect(savedFilterService.activate).toHaveBeenCalledWith(savedFilter);
   });
 
+  describe('husket filter', () => {
+    it('henter fram filteret fra før sidelastingen', async () => {
+      await create(null);
+
+      expect(rememberedFilter.start).toHaveBeenCalledWith(true);
+    });
+
+    it('lar en filterlenke i URL-en vinne over det huskede filteret', async () => {
+      await createWithParams({ filter: '{"taxonIds":[26016]}' });
+
+      expect(rememberedFilter.start).toHaveBeenCalledWith(false);
+    });
+
+    it('lar et delt filter i URL-en vinne over det huskede filteret', async () => {
+      savedFilterService.getShared.mockReturnValue(of(savedFilter));
+
+      await create('abc');
+
+      expect(rememberedFilter.start).toHaveBeenCalledWith(false);
+    });
+
+    it('åpner observasjonen i URL-en igjen etter at filteret er hentet fram, siden kartet lukker detaljene', async () => {
+      rememberedFilter.start.mockImplementation(async () => {
+        TestBed.inject(FilterStateService).periodFrom.set(2000);
+        return true;
+      });
+
+      await createWithParams({ observationId: '7' });
+      await render();
+
+      expect(router.navigate.mock.calls.map(([, extras]) => extras.queryParams)).toEqual([
+        { observationId: null, occurrenceId: null },
+        { observationId: '7', occurrenceId: null },
+      ]);
+    });
+
+    it('slår opp occurrenceId-en i URL-en igjen etter at filteret er hentet fram', async () => {
+      rememberedFilter.start.mockImplementation(async () => {
+        TestBed.inject(FilterStateService).periodFrom.set(2000);
+        return true;
+      });
+
+      await createWithParams({ occurrenceId: 'urn:catalog:O:V:123' });
+      await render();
+
+      expect(router.navigate.mock.calls.map(([, extras]) => extras.queryParams)).toEqual([
+        { observationId: null, occurrenceId: null },
+        { observationId: null, occurrenceId: 'urn:catalog:O:V:123' },
+      ]);
+    });
+
+    it('lar detaljene være når det huskede filteret er det samme som før', async () => {
+      rememberedFilter.start.mockResolvedValue(true);
+
+      await createWithParams({ observationId: '7' });
+      await render();
+
+      expect(router.navigate).not.toHaveBeenCalled();
+    });
+
+    it('åpner ikke delingsdialogen etter en vanlig sidelasting', async () => {
+      rememberedFilter.start.mockResolvedValue(true);
+
+      await create(null);
+
+      expect(fixture.componentInstance.showShareFilterModal()).toBe(false);
+    });
+  });
+
   describe('deling etter innlogging', () => {
     it('åpner delingsdialogen igjen og fjerner merket fra URL-en når brukeren kommer tilbake fra innloggingen', async () => {
-      shareFilter.restoreAfterLogin.mockResolvedValue(true);
+      rememberedFilter.start.mockResolvedValue(true);
 
       await createWithParams({ shareLogin: '1' });
 
-      expect(shareFilter.restoreAfterLogin).toHaveBeenCalledWith(true);
+      expect(rememberedFilter.start).toHaveBeenCalledWith(true);
       expect(router.navigate).toHaveBeenCalledWith([], expect.objectContaining({ queryParams: { shareLogin: null }, replaceUrl: true }));
       expect(fixture.componentInstance.showShareFilterModal()).toBe(true);
     });
 
     it('åpner dialogen uten å vente på kartet, som kanskje er skjult bak listen', async () => {
-      shareFilter.restoreAfterLogin.mockImplementation(async () => {
+      rememberedFilter.start.mockImplementation(async () => {
         TestBed.inject(MapViewService).requestFit([1, 2, 3, 4]);
         return true;
       });
@@ -165,19 +235,18 @@ describe('HomeComponent', () => {
     });
 
     it('legger filteret tilbake uten dialog når brukeren kom tilbake utlogget', async () => {
-      shareFilter.restoreAfterLogin.mockResolvedValue(true);
+      rememberedFilter.start.mockResolvedValue(true);
       session = null;
 
       await createWithParams({ shareLogin: '1' });
 
-      expect(shareFilter.restoreAfterLogin).toHaveBeenCalledWith(true);
+      expect(rememberedFilter.start).toHaveBeenCalledWith(true);
       expect(fixture.componentInstance.showShareFilterModal()).toBe(false);
     });
 
-    it('ber om å forkaste et lagret filter når sidelastingen ikke kommer fra delingsinnloggingen', async () => {
-      await create(null);
+    it('åpner ikke dialogen når det ikke fantes noe filter å hente fram', async () => {
+      await createWithParams({ shareLogin: '1' });
 
-      expect(shareFilter.restoreAfterLogin).toHaveBeenCalledWith(false);
       expect(fixture.componentInstance.showShareFilterModal()).toBe(false);
     });
   });
