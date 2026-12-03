@@ -19,6 +19,15 @@
   }
 }
 
+.loading-state {
+  position: absolute;
+  inset: 0;
+  z-index: 10;
+  display: grid;
+  place-items: center;
+  background: transparent;
+}
+
 .details-panel {
   flex: 0 0 28rem;
   display: flex;
@@ -77,6 +86,7 @@
 }
 
 .table-container {
+  position: relative;
   flex: 1;
   overflow: auto;
   padding-bottom: calc(var(--adb-spacing-lg) * 3);

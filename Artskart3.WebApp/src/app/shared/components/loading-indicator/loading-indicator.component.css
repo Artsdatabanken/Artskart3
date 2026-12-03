@@ -10,9 +10,9 @@
   gap: var(--adb-spacing-sm);
   width: 306px;
   height: 238px;
-  border-radius: var(--radius-md, 8px);
-  background: rgba(38, 47, 49, 0.5);
-  color: #ffffff;
+  border-radius: var(--adb-radius-md);
+  background: color-mix(in srgb, var(--adb-backdrop-color) 50%, transparent);
+  color: var(--adb-text-base-invert);
   pointer-events: none;
 }
 
@@ -25,9 +25,9 @@
 }
 
 .loading-indicator--inline {
-  position: relative;
   display: inline-flex;
   flex-direction: row;
+  align-items: center;
   width: auto;
   height: auto;
   gap: var(--adb-spacing-2xsm);
@@ -36,8 +36,8 @@
 }
 
 .loading-indicator--inline .loading-indicator__spinner {
-  width: 1.5rem;
-  height: 1.5rem;
+  --loader-size: 1.5rem;
+  --loader-border-size: 4px;
 }
 
 .loading-indicator--inline .loading-indicator__text {
@@ -46,11 +46,45 @@
 }
 
 .loading-indicator__spinner {
-  width: 80px;
-  height: 80.044px;
-  display: inline-block;
-  animation: artskart-spin 0.75s linear infinite;
-  flex-shrink: 0;
+  width: var(--loader-size, 80px);
+  aspect-ratio: 1;
+  position: relative;
+  flex: 0 0 var(--loader-size, 80px);
+  isolation: isolate;
+  --loader-border-size: 8px;
+}
+
+.loading-indicator__spinner span,
+.loading-indicator__spinner span::before,
+.loading-indicator__spinner span::after {
+  position: absolute;
+  inset: 0;
+  box-sizing: border-box;
+  width: 100%;
+  height: 100%;
+  margin: auto;
+  border-radius: 50%;
+}
+
+.loading-indicator__spinner span {
+  animation: loading-indicator-rotate 2.5s linear infinite;
+}
+
+.loading-indicator__spinner span::before,
+.loading-indicator__spinner span::after {
+  content: '';
+  border: var(--loader-border-size) solid transparent;
+}
+
+.loading-indicator__spinner span::before {
+  border-color: var(--adb-border-base-subtle);
+  clip-path: inset(50% 50% 0 0);
+  animation: loading-indicator-arc 2.5s cubic-bezier(0.77, 0, 0.175, 1) infinite;
+}
+
+.loading-indicator__spinner span::after {
+  z-index: -1;
+  border-color: var(--adb-border-brand-2);
 }
 
 .loading-indicator__text {
@@ -59,17 +93,24 @@
   font-size: var(--adb-font-size-4);
   font-weight: var(--adb-font-weight-medium);
   line-height: 1.2;
-  color: #ffffff;
+  color: var(--adb-text-base-invert);
 }
 
-@keyframes artskart-spin {
+@keyframes loading-indicator-rotate {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@keyframes loading-indicator-arc {
   to {
     transform: rotate(360deg);
   }
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .loading-indicator__spinner {
+  .loading-indicator__spinner span,
+  .loading-indicator__spinner span::before {
     animation: none;
   }
 }
