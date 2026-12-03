@@ -13,6 +13,7 @@ kjøre når som helst; alt som skriver skal avklares først, og mot hvilken inst
 | `BuildLocationCountCache.sql` | Bygger lokasjonsbufferen (`LocationCountCacheLevel1`) | **Ja** | Samme som over, men **alltid etter** `BuildAreaCountCache.sql` — den låner bøttene derfra og nekter å bygge på foreldede. ~6 min over 134 mill. kilderader |
 | `BackfillOceanAndSvalbardAreas.sql` | Målrettet reparasjon av indeksen for områdetype 4 og 6 | **Ja** | Engangsverktøy — se *Reparasjon* under |
 | `RebuildLocationAreasForAreaTypes.sql` | Regner `LocationAreas` på nytt ved romlig snitt | **Ja** | Engangsverktøy — se *Reparasjon* under |
+| `RebuildLocationAreasFromFootprints.sql` | Kobler områder fra lokalitetens omriss for alt som alt er importert, og fyller indeksradene som følger | **Ja** | Engangsverktøy — én gang etter at `ImportGeometryStep` gikk over til omrissoppslag. Kjør med `@DryRun = 1` først |
 | `VerifyLocationCountCache.sql` | Avstemmer lokasjonsbufferen mot tellingen, lokasjon for lokasjon | Nei | Etter hver bygging av bufferen |
 | `CheckAreaIndexDrift.sql` | Avstemmer `ObservationEntityIndex` mot `Area` | Nei | Etter hver `Area`-oppdatering — se *Drift* under |
 | `CheckAreaHierarchyInvariant.sql` | Kontrollerer at hver kommunerad har fylkesraden for sitt fylke | Nei | Fra pipelinen, og etter hvert skript som skriver til indeksen — se *Invarianten* under |

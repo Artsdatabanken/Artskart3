@@ -121,7 +121,24 @@ public class ObservationWriter : IObservationWriter
         }
         catch
         {
-            await transaksjon.RollbackAsync(CancellationToken.None);
+            // ROLLBACKEN SKAL IKKE SPISE FEILEN. Røk forbindelsen, eller avbrøt
+            // serveren transaksjonen selv, er den alt «zombiet», og da kaster
+            // RollbackAsync «This SqlTransaction has completed». Uten denne
+            // skjermingen er det den feilen som bobler opp, og den egentlige
+            // årsaken — tidsavbruddet eller bruddet — er tapt. Transaksjonen er
+            // rullet tilbake av serveren i det tilfellet, så det er ingenting å
+            // rydde opp i; vi logger og slipper den opprinnelige feilen videre.
+            try
+            {
+                await transaksjon.RollbackAsync(CancellationToken.None);
+            }
+            catch (Exception tilbakerullingsfeil)
+            {
+                _logger.LogWarning(
+                    tilbakerullingsfeil,
+                    "Tilbakerullingen etter en publiseringsfeil mislyktes. "
+                    + "Transaksjonen var alt avsluttet. Feilen under er den egentlige arsaken.");
+            }
 
             throw;
         }
