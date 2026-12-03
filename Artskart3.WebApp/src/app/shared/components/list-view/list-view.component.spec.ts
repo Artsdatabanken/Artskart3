@@ -50,6 +50,9 @@ describe('ListViewComponent', () => {
     const indicator = fixture.debugElement.query(By.directive(LoadingIndicatorComponent));
     expect(indicator).toBeTruthy();
     expect(indicator.componentInstance.active()).toBe(true);
+    expect(fixture.nativeElement.querySelector('.loading-state')).toBeTruthy();
+    expect(fixture.nativeElement.querySelector('.loading-state').parentElement.classList).toContain('table-container');
+    expect(fixture.nativeElement.querySelector('.observations-table')).toBeNull();
   });
 
   it('should initialize with page 1', () => {
@@ -66,7 +69,7 @@ describe('ListViewComponent', () => {
 
   it('only reports no results after a successful empty response', async () => {
     expect(component.hasNoResults()).toBe(false);
-    
+
     await respond([]);
     expect(component.hasNoResults()).toBe(true);
   });

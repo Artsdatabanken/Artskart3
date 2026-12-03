@@ -57,6 +57,11 @@
   margin: 1rem 0 0 auto;
 }
 
+.observation-list > app-loading-indicator {
+  display: block;
+  margin-block-start: var(--adb-spacing-md);
+}
+
 .retry {
   border: 1px solid currentColor;
   border-radius: 1rem;

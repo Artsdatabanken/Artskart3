@@ -10,18 +10,20 @@
     />
   }
   <div class="results">
-    <app-loading-indicator
-      [active]="observationsResource.isLoading()"
-      [variant]="'inline'"
-      [label]="'observationList.loading' | translate"
-    />
-
-    @if (observationsResource.error()) {
+    @if (observationsResource.error() && !observationsResource.isLoading()) {
       <p class="status-message error">{{ 'common.error' | translate }}</p>
     }
 
-    @if (observationsResource.hasValue()) {
-      <div class="table-container">
+    <div class="table-container">
+      @if (observationsResource.isLoading()) {
+        <div class="loading-state">
+          <app-loading-indicator
+            [active]="true"
+            variant="inline"
+            [label]="'observationList.loading' | translate"
+          />
+        </div>
+      } @else {
         <table class="observations-table">
           <thead>
             <tr>
@@ -45,70 +47,75 @@
             </tr>
           </thead>
           <tbody lang="no">
-            @for (obs of observationsResource.value().items; track obs.id ?? $index) {
-              <tr [attr.aria-current]="(openObservationId() !== null && obs.id === openObservationId()) || null">
-                <td class="observation-column">
-                  <div class="observation-actions">
-                    <adb-button
-                      class="show-details"
-                      variant="secondary"
-                      size="sm"
-                      [attr.lang]="translate.currentLang"
-                      [attr.data-observation-id]="obs.id"
-                      (click)="openDetails(obs)"
-                      >{{ 'listView.showDetails' | translate }}&ngsp;<ng-container
-                        [ngTemplateOutlet]="observationName"
-                        [ngTemplateOutletContext]="{ $implicit: obs }"
-                    /></adb-button>
-                    <a
-                      class="adb-link show-on-map"
-                      [attr.lang]="translate.currentLang"
-                      [routerLink]="[]"
-                      [queryParams]="{ observationId: obs.id, occurrenceId: null }"
-                      queryParamsHandling="merge"
-                      (click)="showOnMap(obs, $event)"
-                      >{{ 'listView.showOnMap' | translate }}&ngsp;<ng-container
-                        [ngTemplateOutlet]="observationName"
-                        [ngTemplateOutletContext]="{ $implicit: obs }"
-                    /></a>
-                  </div>
-                </td>
-                <td>{{ obs.preferredPopularName }}</td>
-                <td [innerHTML]="obs.scientificName"></td>
-                <td>{{ obs.author }}</td>
-                <td>{{ obs.taxonGroupId | lookupName: taxonGroupNameMap() }}</td>
-                <td>
-                  @let category = getCategory(obs.categoryId);
-                  @if (category) {
-                    <span class="risk-category-cell">
-                      @if (category.code) {
-                        <app-risk-category-badge [code]="category.code" aria-hidden="true" />
-                        {{ 'observationList.categories.' + category.code | translate }}
-                      } @else {
-                        {{ category.name }}
-                      }
-                    </span>
-                  }
-                </td>
-                <td>{{ obs.basisOfRecordId | lookupName: basisOfRecordNameMap() }}</td>
-                <td class="right">{{ obs.individualCount }}</td>
-                <td>{{ obs.behaviorId | lookupName: behaviorNameMap() }}</td>
-                <td>{{ obs.dateTimeCollected | localeDate: translate.currentLang }}</td>
-                <td>{{ formatCollectors(obs.collector) }}</td>
-                <td>{{ obs.locality }}</td>
-                <td class="right">{{ obs.coordinatePrecisionInMeters | meterUnit: translate.currentLang }}</td>
-                <td>{{ getAreaName(obs.municipalityId) }}</td>
-                <td>{{ getAreaName(obs.countyId) }}</td>
-                <td>{{ obs.institution }}</td>
-                <td>{{ obs.dataset }}</td>
-              </tr>
-            } @empty {
-              <tr>
-                <td colspan="17" class="empty-message">{{ 'listView.noResults' | translate }}</td>
-              </tr>
+            @if (observationsResource.hasValue()) {
+              @for (obs of observationsResource.value().items; track obs.id ?? $index) {
+                <tr [attr.aria-current]="(openObservationId() !== null && obs.id === openObservationId()) || null">
+                  <td class="observation-column">
+                    <div class="observation-actions">
+                      <adb-button
+                        class="show-details"
+                        variant="secondary"
+                        size="sm"
+                        [attr.lang]="translate.currentLang"
+                        [attr.data-observation-id]="obs.id"
+                        (click)="openDetails(obs)"
+                        >{{ 'listView.showDetails' | translate }}&ngsp;<ng-container
+                          [ngTemplateOutlet]="observationName"
+                          [ngTemplateOutletContext]="{ $implicit: obs }"
+                      /></adb-button>
+                      <a
+                        class="adb-link show-on-map"
+                        [attr.lang]="translate.currentLang"
+                        [routerLink]="[]"
+                        [queryParams]="{ observationId: obs.id, occurrenceId: null }"
+                        queryParamsHandling="merge"
+                        (click)="showOnMap(obs, $event)"
+                        >{{ 'listView.showOnMap' | translate }}&ngsp;<ng-container
+                          [ngTemplateOutlet]="observationName"
+                          [ngTemplateOutletContext]="{ $implicit: obs }"
+                      /></a>
+                    </div>
+                  </td>
+                  <td>{{ obs.preferredPopularName }}</td>
+                  <td [innerHTML]="obs.scientificName"></td>
+                  <td>{{ obs.author }}</td>
+                  <td>{{ obs.taxonGroupId | lookupName: taxonGroupNameMap() }}</td>
+                  <td>
+                    @let category = getCategory(obs.categoryId);
+                    @if (category) {
+                      <span class="risk-category-cell">
+                        @if (category.code) {
+                          <app-risk-category-badge [code]="category.code" aria-hidden="true" />
+                          {{ 'observationList.categories.' + category.code | translate }}
+                        } @else {
+                          {{ category.name }}
+                        }
+                      </span>
+                    }
+                  </td>
+                  <td>{{ obs.basisOfRecordId | lookupName: basisOfRecordNameMap() }}</td>
+                  <td class="right">{{ obs.individualCount }}</td>
+                  <td>{{ obs.behaviorId | lookupName: behaviorNameMap() }}</td>
+                  <td>{{ obs.dateTimeCollected | localeDate: translate.currentLang }}</td>
+                  <td>{{ formatCollectors(obs.collector) }}</td>
+                  <td>{{ obs.locality }}</td>
+                  <td class="right">{{ obs.coordinatePrecisionInMeters | meterUnit: translate.currentLang }}</td>
+                  <td>{{ getAreaName(obs.municipalityId) }}</td>
+                  <td>{{ getAreaName(obs.countyId) }}</td>
+                  <td>{{ obs.institution }}</td>
+                  <td>{{ obs.dataset }}</td>
+                </tr>
+              } @empty {
+                <tr>
+                  <td colspan="17" class="empty-message">{{ 'listView.noResults' | translate }}</td>
+                </tr>
+              }
             }
           </tbody>
         </table>
+      }
+
+      @if (!observationsResource.isLoading() && observationsResource.hasValue()) {
         <adb-pagination
           class="pagination"
           [attr.current-page]="pageNumber()"
@@ -120,8 +127,8 @@
           (page-change)="onPageChange($any($event).detail.page)"
           (page-size-change)="onPageSizeChange($any($event).detail.pageSize)"
         />
-      </div>
-    }
+      }
+    </div>
   </div>
 </div>
 
