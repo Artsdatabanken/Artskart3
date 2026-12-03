@@ -57,16 +57,22 @@ namespace Artskart3.Tests.Unit;
 /// byggemigrasjonen. Å flytte den koster et nytt bygg i hvert miljø der den alt har
 /// kjørt, og det er bortkastet når ingenting den trenger er endret.
 ///
+/// TABELLER SKRIPTENE IKKE NEVNER, ER OGSÅ UNNTATT
+/// En ny tabell, eller en ny kolonne i en tabell som ikke står i noe skript
+/// byggemigrasjonen kjører, kan ikke stoppe den. Tas tabellen senere i bruk i et
+/// skript, feiler vakten igjen.
+///
 /// NÅR DENNE FEILER
-/// Noen har lagt til en senere migrasjon som gjør mer enn å endre indekser. Rå SQL
-/// teller med, siden testen ikke kan se hva den gjør. Flytt byggemigrasjonen bakerst
+/// Noen har lagt til en senere migrasjon som gjør mer enn å endre indekser eller
+/// tabeller skriptene ikke nevner. Rå SQL teller med, siden testen ikke kan se hva
+/// den gjør. Flytt byggemigrasjonen bakerst
 /// igjen — gi den et nytt tidsstempel — ikke endre denne testen. Alternativet er at
 /// neste tomme database stopper på samme måte.
 /// </summary>
 public class CountCacheBuildMigrationTests
 {
     [Fact]
-    public void Etter_byggemigrasjonen_kommer_bare_indeksendringer()
+    public void Etter_byggemigrasjonen_kommer_ingenting_skriptene_kan_merke()
     {
         var migrasjoner = typeof(Byggemigrasjonen).Assembly
             .GetTypes()
@@ -88,18 +94,19 @@ public class CountCacheBuildMigrationTests
 
         var senere = migrasjoner.SkipWhile(t => t != typeof(Byggemigrasjonen)).Skip(1);
 
-        senere.SelectMany(AndreEndringerEnnIndekser).Should().BeEmpty(
+        senere.SelectMany(EndringerSkripteneKanMerke).Should().BeEmpty(
             "byggemigrasjonen leser byggeskriptene som de ser ut nå, så alle kolonnene de " +
             "bruker må finnes når den kjører. Flytt byggemigrasjonen bakerst med et nytt " +
             "tidsstempel, tøm den gamle, og pek aliaset Byggemigrasjonen på den nye.");
     }
 
     [Fact]
-    public void Vakten_slipper_gjennom_indekser_men_ikke_kolonner_eller_raa_sql()
+    public void Vakten_slipper_gjennom_indekser_og_tabeller_skriptene_ikke_nevner()
     {
-        AndreEndringerEnnIndekser(typeof(LagerIndeks)).Should().BeEmpty();
-        AndreEndringerEnnIndekser(typeof(LeggerTilKolonne)).Should().ContainSingle();
-        AndreEndringerEnnIndekser(typeof(KjorerRaaSql)).Should().ContainSingle();
+        EndringerSkripteneKanMerke(typeof(LagerIndeks)).Should().BeEmpty();
+        EndringerSkripteneKanMerke(typeof(LagerTabellSkripteneIkkeNevner)).Should().BeEmpty();
+        EndringerSkripteneKanMerke(typeof(LeggerTilKolonne)).Should().ContainSingle();
+        EndringerSkripteneKanMerke(typeof(KjorerRaaSql)).Should().ContainSingle();
     }
 
     /// <summary>
@@ -166,10 +173,26 @@ public class CountCacheBuildMigrationTests
             : [];
     }
 
-    private static IEnumerable<string> AndreEndringerEnnIndekser(Type migrasjon) =>
+    private static IEnumerable<string> EndringerSkripteneKanMerke(Type migrasjon) =>
         ((Migration)Activator.CreateInstance(migrasjon)!).UpOperations
             .Where(o => o is not (CreateIndexOperation or DropIndexOperation))
+            .Where(o => !GjelderTabellSkripteneIkkeNevner(o))
             .Select(o => $"{migrasjon.Name}: {o.GetType().Name}");
+
+    private static bool GjelderTabellSkripteneIkkeNevner(MigrationOperation operasjon) => operasjon switch
+    {
+        CreateTableOperation tabell => !NevntIByggeskriptene(tabell.Name),
+        AddColumnOperation kolonne => !NevntIByggeskriptene(kolonne.Table),
+        _ => false,
+    };
+
+    private static bool NevntIByggeskriptene(string tabell) =>
+        Regex.IsMatch(Byggeskriptene.Value, $@"\b{Regex.Escape(tabell)}\b", RegexOptions.IgnoreCase);
+
+    private static readonly Lazy<string> Byggeskriptene = new(() => string.Join('\n',
+        ((Migration)Activator.CreateInstance(typeof(Byggemigrasjonen))!).UpOperations
+            .OfType<SqlOperation>()
+            .Select(o => o.Sql)));
 
     private sealed class LagerIndeks : Migration
     {
@@ -177,10 +200,16 @@ public class CountCacheBuildMigrationTests
             migrationBuilder.CreateIndex("IX_Test", "Observation", "Id");
     }
 
+    private sealed class LagerTabellSkripteneIkkeNevner : Migration
+    {
+        protected override void Up(MigrationBuilder migrationBuilder) =>
+            migrationBuilder.CreateTable("NyTabell", table => new { Id = table.Column<int>(nullable: false) });
+    }
+
     private sealed class LeggerTilKolonne : Migration
     {
         protected override void Up(MigrationBuilder migrationBuilder) =>
-            migrationBuilder.AddColumn<int>("NyKolonne", "Observation", nullable: false, defaultValue: 0);
+            migrationBuilder.AddColumn<int>("NyKolonne", "ObservationEntityIndex", nullable: false, defaultValue: 0);
     }
 
     private sealed class KjorerRaaSql : Migration

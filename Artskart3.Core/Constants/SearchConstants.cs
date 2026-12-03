@@ -37,6 +37,7 @@ public static class SearchConstants
     public const string SearchRateLimitPolicy = "search";
     public const string CadastralLookupRateLimitPolicy = "cadastral-lookup";
     public const string FacetCountRateLimitPolicy = "facet-counts";
+    public const string FilterUsageRateLimitPolicy = "filter-usage";
 
     // Hvor langt ut i treffmengden paginering kan nå: (PageNumber - 1) * ResultsPerPage.
     //

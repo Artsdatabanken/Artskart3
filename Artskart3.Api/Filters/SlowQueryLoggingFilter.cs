@@ -1,5 +1,9 @@
 using System.Diagnostics;
+using System.Text.Json;
+using System.Text.Json.Serialization;
 using Artskart3.Api.Configuration;
+using Artskart3.Core.Application.DTOs;
+using Artskart3.Core.Application.Services;
 using Artskart3.Core.Domain.Entities;
 using Artskart3.Infrastructure.Data;
 using Microsoft.AspNetCore.Mvc.Filters;
@@ -9,6 +13,11 @@ namespace Artskart3.Api.Filters;
 
 public class SlowQueryLoggingFilter : IAsyncActionFilter
 {
+    private static readonly JsonSerializerOptions RequestBodyJson = new()
+    {
+        DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull,
+    };
+
     private readonly ILogger<SlowQueryLoggingFilter> _logger;
     private readonly IOptions<SlowQueryLoggingOptions> _options;
     private readonly IServiceScopeFactory _scopeFactory;
@@ -43,6 +52,7 @@ public class SlowQueryLoggingFilter : IAsyncActionFilter
         {
             var endpoint = $"{context.Controller.GetType().Name.Replace("Controller", "")}/{context.ActionDescriptor.RouteValues["action"]}";
             var requestPath = context.HttpContext.Request.Path + context.HttpContext.Request.QueryString;
+            var cancelled = context.HttpContext.RequestAborted.IsCancellationRequested;
 
             string? requestBody = null;
             if (context.ActionArguments.Count > 0)
@@ -52,11 +62,11 @@ public class SlowQueryLoggingFilter : IAsyncActionFilter
                     .ToDictionary(kvp => kvp.Key, kvp => kvp.Value);
                 try
                 {
-                    requestBody = System.Text.Json.JsonSerializer.Serialize(serializableArgs);
+                    requestBody = JsonSerializer.Serialize(serializableArgs, RequestBodyJson);
                 }
                 catch
                 {
-                    requestBody = System.Text.Json.JsonSerializer.Serialize(
+                    requestBody = JsonSerializer.Serialize(
                         serializableArgs.ToDictionary(kvp => kvp.Key, kvp => kvp.Value?.GetType().Name ?? "null"));
                 }
             }
@@ -68,6 +78,8 @@ public class SlowQueryLoggingFilter : IAsyncActionFilter
                 ThresholdMs = options.ThresholdMs,
                 RequestPath = requestPath,
                 RequestBody = requestBody?.Length > 4000 ? requestBody[..4000] : requestBody,
+                FilterTypes = FilterTypesOf(context),
+                Cancelled = cancelled,
                 OccurredAt = DateTime.UtcNow
             };
 
@@ -79,7 +91,8 @@ public class SlowQueryLoggingFilter : IAsyncActionFilter
                 using var scope = _scopeFactory.CreateScope();
                 var dbContext = scope.ServiceProvider.GetRequiredService<ArtskartDbContext>();
                 dbContext.SlowQueryLogs.Add(logEntry);
-                await dbContext.SaveChangesAsync(context.HttpContext.RequestAborted);
+                // Ikke RequestAborted: også kall klienten avbrøt skal lagres.
+                await dbContext.SaveChangesAsync(CancellationToken.None);
             }
             catch (Exception ex)
             {
@@ -87,8 +100,29 @@ public class SlowQueryLoggingFilter : IAsyncActionFilter
             }
 
             _logger.LogWarning(
-                "Slow query detected: {Endpoint} took {ElapsedMs}ms (threshold: {ThresholdMs}ms)",
-                endpoint, elapsedMs, options.ThresholdMs);
+                "Slow query detected: {Endpoint} took {ElapsedMs}ms (threshold: {ThresholdMs}ms, cancelled: {Cancelled})",
+                endpoint, elapsedMs, options.ThresholdMs, cancelled);
         }
     }
+
+    /// <summary>Null for handlinger uten filter. Et filter som mangler i kallet, gir <see cref="ObservationFilterTypes.None"/>.</summary>
+    private static string? FilterTypesOf(ActionExecutingContext context)
+    {
+        if (!context.ActionDescriptor.Parameters.Any(parameter => TakesFilter(parameter.ParameterType)))
+            return null;
+
+        var filter = context.ActionArguments.Values
+            .Select(argument => argument switch
+            {
+                IObservationFilter observationFilter => observationFilter,
+                ObservationListInfoRequestDto request => request.Filter,
+                _ => null,
+            })
+            .FirstOrDefault(observationFilter => observationFilter != null);
+
+        return ObservationFilterTypes.Of(filter);
+    }
+
+    private static bool TakesFilter(Type parameterType) =>
+        typeof(IObservationFilter).IsAssignableFrom(parameterType) || parameterType == typeof(ObservationListInfoRequestDto);
 }

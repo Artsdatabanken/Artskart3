@@ -221,6 +221,14 @@ try
             limiter.QueueProcessingOrder = System.Threading.RateLimiting.QueueProcessingOrder.OldestFirst;
         });
 
+        // Én liten skriving per filtersteg, se FilterUsageController.
+        options.AddConcurrencyLimiter(SearchConstants.FilterUsageRateLimitPolicy, limiter =>
+        {
+            limiter.PermitLimit = 8;
+            limiter.QueueLimit = 32;
+            limiter.QueueProcessingOrder = System.Threading.RateLimiting.QueueProcessingOrder.OldestFirst;
+        });
+
         // Token kan roteres, og klient-IP er ikke betrodd her. Grensen deles
         // derfor mellom anonyme kall på hver API-instans.
         options.AddPolicy(ExportConstants.AnonymousExportStartRateLimitPolicy, context =>

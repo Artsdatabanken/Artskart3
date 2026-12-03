@@ -16,6 +16,7 @@ import { SavedFilterService } from '../../shared/services/saved-filter/saved-fil
 import { FilterLinkService } from '../../shared/services/filter-link/filter-link.service';
 import { SHARE_LOGIN_PARAM, ShareFilterService } from '../../shared/services/share-filter/share-filter.service';
 import { SearchFilterService } from '../../shared/services/search-filter/search-filter.service';
+import { FilterUsageService } from '../../shared/services/filter-usage/filter-usage.service';
 import { CustomAreaDrawingService } from '../../shared/services/custom-area-drawing/custom-area-drawing.service';
 import { ExportService } from '../../shared/services/export/export.service';
 import { AlertService } from '../../shared/services/alert/alert.service';
@@ -116,6 +117,8 @@ export class HomeComponent {
   private readonly cancelSummary$ = new Subject<void>();
 
   constructor() {
+    inject(FilterUsageService).start();
+
     effect(() => {
       const noResults = this.listView()?.hasNoResults() ?? false;
       untracked(() => this.setNoResultsAlert(noResults));

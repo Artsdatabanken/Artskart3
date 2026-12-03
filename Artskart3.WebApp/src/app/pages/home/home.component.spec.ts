@@ -21,6 +21,7 @@ import { CustomAreaDrawingService } from '../../shared/services/custom-area-draw
 import { FilterLinkService } from '../../shared/services/filter-link/filter-link.service';
 import { ShareFilterService } from '../../shared/services/share-filter/share-filter.service';
 import { MapViewService } from '../../shared/services/map-view/map-view.service';
+import { FilterUsageService } from '../../shared/services/filter-usage/filter-usage.service';
 
 describe('HomeComponent', () => {
   let fixture: ComponentFixture<HomeComponent>;
@@ -41,6 +42,7 @@ describe('HomeComponent', () => {
   const alertService = { showError: vi.fn(), showSuccess: vi.fn(), showInfo: vi.fn() };
   const filterLinkService = { apply: vi.fn().mockResolvedValue(undefined) };
   const shareFilter = { restoreAfterLogin: vi.fn().mockResolvedValue(false) };
+  const filterUsage = { start: vi.fn() };
 
   async function create(filterId: string | null): Promise<void> {
     await createWithParams(filterId ? { savedFilter: filterId } : {});
@@ -61,6 +63,7 @@ describe('HomeComponent', () => {
         { provide: AlertService, useValue: alertService },
         { provide: FilterLinkService, useValue: filterLinkService },
         { provide: ShareFilterService, useValue: shareFilter },
+        { provide: FilterUsageService, useValue: filterUsage },
       ],
     })
       .overrideComponent(HomeComponent, {
@@ -275,5 +278,11 @@ describe('HomeComponent', () => {
       [],
       expect.objectContaining({ queryParams: { filter: null, savedFilter: '0193f4d2-8c1a-7c3e-9b2a-4f5e6d7c8b9a' }, replaceUrl: true }),
     );
+  });
+
+  it('starts reporting filter usage', async () => {
+    await create(null);
+
+    expect(filterUsage.start).toHaveBeenCalledOnce();
   });
 });

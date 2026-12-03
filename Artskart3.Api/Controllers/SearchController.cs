@@ -20,6 +20,7 @@ namespace Artskart3.Api.Controllers;
 // kan koste; denne begrenser hvor mange slike kall én klient kan ha i gang
 // samtidig. Se policyen i Program.cs.
 [EnableRateLimiting(SearchConstants.SearchRateLimitPolicy)]
+[ServiceFilter(typeof(SlowQueryLoggingFilter))]
 public class SearchController : ControllerBase
 {
     private readonly ISearchService _searchService;
@@ -151,7 +152,6 @@ public class SearchController : ControllerBase
     /// </summary>
     [HttpPost("Observation")]
     [Produces("application/json")]
-    [ServiceFilter(typeof(SlowQueryLoggingFilter))]
     public async Task<ActionResult<PagedObservationResponseDto>> GetObservations([FromBody] ObservationSearchFilterDto? filter = null, CancellationToken cancellationToken = default)
     {
         filter ??= new ObservationSearchFilterDto();
@@ -203,7 +203,6 @@ public class SearchController : ControllerBase
     /// </summary>
     [HttpPost("ObservationImages")]
     [Produces("application/json")]
-    [ServiceFilter(typeof(SlowQueryLoggingFilter))]
     public async Task<ActionResult<PagedObservationImageResponseDto>> GetObservationImages([FromBody] ObservationSearchFilterDto filter, CancellationToken cancellationToken = default)
     {
         if (!ValidateObservationSearchFilter(filter, out var validationError))
@@ -408,7 +407,6 @@ public class SearchController : ControllerBase
     [HttpPost("FacetCounts")]
     [EnableRateLimiting(SearchConstants.FacetCountRateLimitPolicy)]
     [Produces("application/json")]
-    [ServiceFilter(typeof(SlowQueryLoggingFilter))]
     public async Task<ActionResult<FacetCountsResponseDto>> GetFacetCounts(
         [FromQuery] string? dimensions = null,
         [FromQuery] string? boolFilters = null,
