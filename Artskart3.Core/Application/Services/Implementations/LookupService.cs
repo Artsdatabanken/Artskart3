@@ -58,6 +58,11 @@ public class LookupService : ILookupService
         return _lookupRepository.GetOrganizationByIdAsync(id, cancellationToken);
     }
 
+    public Task<string?> GetArtskart2BookmarkAsync(Guid id, CancellationToken cancellationToken = default)
+    {
+        return _lookupRepository.GetArtskart2BookmarkAsync(id, cancellationToken);
+    }
+
     public Task<IEnumerable<AreaSearchResultDto>> SearchAreasAsync(string search, int maxCount, CancellationToken cancellationToken = default)
     {
         return _lookupRepository.SearchAreasAsync(search, maxCount, cancellationToken);
@@ -66,6 +71,11 @@ public class LookupService : ILookupService
     public Task<AreaSearchResultDto?> GetAreaByIdAsync(int id, CancellationToken cancellationToken = default)
     {
         return _lookupRepository.GetAreaByIdAsync(id, cancellationToken);
+    }
+
+    public Task<RestrictedAreaOutlineDto?> GetRestrictedAreaOutlineAsync(string fid, CancellationToken cancellationToken = default)
+    {
+        return _lookupRepository.GetRestrictedAreaOutlineAsync(fid, cancellationToken);
     }
 
     public Task<CatalogNumberMatchDto?> GetCatalogNumberByObservationIdsAsync(int[] observationIds, CancellationToken cancellationToken = default)

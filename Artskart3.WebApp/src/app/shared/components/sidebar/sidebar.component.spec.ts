@@ -11,6 +11,13 @@ import { AuthService } from '../../services/auth/auth.service';
 import { SavedFilterService } from '../../services/saved-filter/saved-filter.service';
 import { SavedFilterDto } from '../../types/api.types';
 import { AutocompleteComponent } from '../autocomplete/autocomplete.component';
+import { FacetCountService, FacetCountsResponse } from '../../services/facet-count/facet-count.service';
+import { ViewPreferencesService } from '../../services/view-preferences/view-preferences.service';
+import { MapViewService } from '../../services/map-view/map-view.service';
+
+function sectionTitle(item: Element): string | undefined {
+  return item.querySelector(':scope > [slot="heading"]')?.textContent?.trim();
+}
 
 describe('SidebarComponent', () => {
   let component: SidebarComponent;
@@ -71,6 +78,20 @@ describe('SidebarComponent', () => {
     fixture.detectChanges();
   });
 
+  afterEach(() => localStorage.clear());
+
+  function filterSection(name: string): HTMLElement & { open: boolean } {
+    return fixture.nativeElement.querySelector(`adb-accordion-item[data-filter-section="${name}"]`);
+  }
+
+  // The design system's accordion isn't defined in these tests, so the toggle it fires is played here.
+  function toggleSection(name: string, open: boolean): void {
+    const item = filterSection(name);
+    item.open = open;
+    item.dispatchEvent(new Event('toggle', { bubbles: true }));
+    fixture.detectChanges();
+  }
+
   async function flushAll(categoryTypes: unknown[] = mockCategoryTypes, areaResponse: object = mockAreaResponse) {
     httpTesting.expectOne('/api/Lookup/Categories').flush(categoryTypes);
     httpTesting.expectOne('/api/Lookup/Areas').flush(areaResponse);
@@ -102,7 +123,7 @@ describe('SidebarComponent', () => {
     await flushAll();
     const accordionItems = fixture.nativeElement.querySelectorAll(':scope > .sidebar-content > adb-accordion > adb-accordion-item');
     const categoriesItem = Array.from(accordionItems).find(
-      (el) => (el as Element).getAttribute('heading') === 'sidebar.categories',
+      (el) => sectionTitle(el as Element) === 'sidebar.categories',
     );
     expect(categoriesItem).toBeTruthy();
   });
@@ -111,11 +132,11 @@ describe('SidebarComponent', () => {
     await flushAll();
     const accordionItems = fixture.nativeElement.querySelectorAll(':scope > .sidebar-content > adb-accordion > adb-accordion-item');
     const categoriesItem = Array.from(accordionItems).find(
-      (el) => (el as Element).getAttribute('heading') === 'sidebar.categories',
+      (el) => sectionTitle(el as Element) === 'sidebar.categories',
     ) as Element;
     expect(categoriesItem).toBeTruthy();
     expect(categoriesItem.querySelector('adb-accordion')).toBeFalsy();
-    const headings = categoriesItem.querySelectorAll('h6.category-section-heading');
+    const headings = categoriesItem.querySelectorAll('h6.section-subheading');
     expect(headings.length).toBe(2);
     const flatLists = categoriesItem.querySelectorAll('.category-flat');
     expect(flatLists.length).toBe(2);
@@ -192,8 +213,9 @@ describe('SidebarComponent', () => {
 
     it('orders the area section: custom area, protected area, cadastral unit, county and municipality', async () => {
       await flushAll();
-      const headings = Array.from(fixture.nativeElement.querySelectorAll('h6.area-section-heading') as NodeListOf<Element>, (h) =>
-        h.textContent?.trim(),
+      const headings = Array.from(
+        fixture.nativeElement.querySelectorAll('[data-filter-section="areas"] h6.section-subheading') as NodeListOf<Element>,
+        (h) => h.textContent?.trim(),
       );
       expect(headings.slice(0, 4)).toEqual([
         'sidebar.customArea.heading',
@@ -207,6 +229,54 @@ describe('SidebarComponent', () => {
       component.onRestrictedAreaSelected({ id: 400, fid: 'Naturbase VV00001234', name: 'Ytre Hvaler nasjonalpark', isCurrent: true });
 
       expect(filterState.selectedRestrictedAreaIds()).toEqual(['Naturbase VV00001234']);
+    });
+
+    describe('zooming to a picked protected area', () => {
+      const area = { id: 400, fid: 'Naturbase VV00001234', name: 'Ytre Hvaler nasjonalpark', isCurrent: true };
+      const outline = {
+        fid: area.fid,
+        wktPolygon: 'POLYGON ((1000 2000, 1400 2000, 1400 2200, 1000 2000))',
+        extent: { minX: 1000, minY: 2000, maxX: 1400, maxY: 2200 },
+      };
+
+      function flushOutline(fid = area.fid, response: object = outline) {
+        httpTesting.expectOne((req) => req.url === '/api/Lookup/RestrictedAreaOutline' && req.params.get('fid') === fid).flush(response);
+      }
+
+      it('fits the map to the area with a margin once its outline has loaded', () => {
+        component.onRestrictedAreaSelected(area);
+        flushOutline();
+
+        expect(TestBed.inject(MapViewService).requestedExtent()).toEqual([900, 1900, 1500, 2300]);
+      });
+
+      it('zooms to the latest pick even when an earlier pick loads after it', () => {
+        const smallArea = { id: 401, fid: 'Naturbase VV00005678', name: 'Lite naturreservat', isCurrent: true };
+        component.onRestrictedAreaSelected(area);
+        component.onRestrictedAreaSelected(smallArea);
+
+        flushOutline(smallArea.fid, { fid: smallArea.fid, wktPolygon: '', extent: { minX: 0, minY: 0, maxX: 40, maxY: 40 } });
+        flushOutline();
+
+        expect(TestBed.inject(MapViewService).requestedExtent()).toEqual([-10, -10, 50, 50]);
+      });
+
+      it('does not zoom when the area was removed before its outline loaded', () => {
+        component.onRestrictedAreaSelected(area);
+        filterState.removeRestrictedArea(area.fid);
+        flushOutline();
+
+        expect(TestBed.inject(MapViewService).requestedExtent()).toBeNull();
+      });
+
+      it('does not zoom away from a saved filter opened while the outline loaded', () => {
+        const mapView = TestBed.inject(MapViewService);
+        component.onRestrictedAreaSelected(area);
+        mapView.requestFit([0, 0, 50, 50]);
+        flushOutline();
+
+        expect(mapView.requestedExtent()).toEqual([0, 0, 50, 50]);
+      });
     });
 
     describe('historical area limit', () => {
@@ -247,7 +317,7 @@ describe('SidebarComponent', () => {
       await flushAll();
       const accordionItems = fixture.nativeElement.querySelectorAll('adb-accordion-item');
       const institutionItem = Array.from(accordionItems).find(
-        (el) => (el as Element).getAttribute('heading') === 'sidebar.institutions',
+        (el) => sectionTitle(el as Element) === 'sidebar.institutions',
       );
       expect(institutionItem).toBeTruthy();
     });
@@ -272,7 +342,7 @@ describe('SidebarComponent', () => {
       await flushAll();
       const accordionItems = fixture.nativeElement.querySelectorAll('adb-accordion-item');
       const behaviorItem = Array.from(accordionItems).find(
-        (el) => (el as Element).getAttribute('heading') === 'sidebar.behaviors',
+        (el) => sectionTitle(el as Element) === 'sidebar.behaviors',
       );
       expect(behaviorItem).toBeTruthy();
     });
@@ -297,7 +367,7 @@ describe('SidebarComponent', () => {
       await flushAll();
       const accordionItems = fixture.nativeElement.querySelectorAll('adb-accordion-item');
       const basisOfRecordItem = Array.from(accordionItems).find(
-        (el) => (el as Element).getAttribute('heading') === 'sidebar.basisOfRecords',
+        (el) => sectionTitle(el as Element) === 'sidebar.basisOfRecords',
       );
       expect(basisOfRecordItem).toBeTruthy();
     });
@@ -321,7 +391,7 @@ describe('SidebarComponent', () => {
   it('shows no "select all" for a category type without categories', async () => {
     await flushAll([...mockCategoryTypes, { id: 3, name: 'Tom', categories: [] }]);
     const accordionItems = Array.from(fixture.nativeElement.querySelectorAll('adb-accordion-item')) as Element[];
-    const categoriesItem = accordionItems.find((el) => el.getAttribute('heading') === 'sidebar.categories')!;
+    const categoriesItem = accordionItems.find((el) => sectionTitle(el) === 'sidebar.categories')!;
     const lists = Array.from(categoriesItem.querySelectorAll('.category-flat'));
     expect(lists.map((list) => list.querySelector('.select-all') !== null)).toEqual([true, true, false]);
   });
@@ -329,7 +399,7 @@ describe('SidebarComponent', () => {
   describe('select all', () => {
     function accordionItem(heading: string): Element {
       const items = Array.from(fixture.nativeElement.querySelectorAll('adb-accordion-item')) as Element[];
-      return items.find((el) => el.getAttribute('heading') === heading)!;
+      return items.find((el) => sectionTitle(el) === heading)!;
     }
 
     function selectAll(heading: string, index = 0): Element {
@@ -442,7 +512,7 @@ describe('SidebarComponent', () => {
       await flushAll();
       const accordionItems = fixture.nativeElement.querySelectorAll('adb-accordion-item');
       const periodItem = Array.from(accordionItems).find(
-        (el) => (el as Element).getAttribute('heading') === 'sidebar.period',
+        (el) => sectionTitle(el as Element) === 'sidebar.period',
       );
       expect(periodItem).toBeTruthy();
     });
@@ -619,8 +689,7 @@ describe('SidebarComponent', () => {
   });
 
   it('bryteren for underliggende taksa oppdaterer filteret', () => {
-    component.onTaxonTreeToggle();
-    fixture.detectChanges();
+    toggleSection('taxonTree', true);
 
     const toggle = fixture.nativeElement.querySelectorAll('.taxon-tree-options adb-switch')[0];
     toggle.checked = false;
@@ -635,7 +704,7 @@ describe('SidebarComponent', () => {
     const sectionsWithIndicator = () =>
       sectionItems()
         .filter((item) => item.hasAttribute('indicator'))
-        .map((item) => item.getAttribute('heading'));
+        .map((item) => sectionTitle(item));
 
     beforeEach(() => flushAll());
 
@@ -729,8 +798,7 @@ describe('SidebarComponent', () => {
     });
 
     it('oppdaterer og lagrer valget når bryteren endres', () => {
-      component.onTaxonTreeToggle();
-      fixture.detectChanges();
+      toggleSection('taxonTree', true);
 
       const toggle = fixture.nativeElement.querySelectorAll('.taxon-tree-options adb-switch')[1];
       toggle.checked = true;
@@ -738,6 +806,51 @@ describe('SidebarComponent', () => {
 
       expect(component.showScientificNames()).toBe(true);
       expect(localStorage.getItem(storageKey)).toBe('true');
+    });
+  });
+
+  describe('remembering open sections', () => {
+    it('opens the sections the user left open', () => {
+      toggleSection('taxonGroups', true);
+      toggleSection('period', true);
+      toggleSection('taxonGroups', false);
+
+      fixture = TestBed.createComponent(SidebarComponent);
+      fixture.detectChanges();
+
+      expect(filterSection('taxonGroups').open).toBe(false);
+      expect(filterSection('period').open).toBe(true);
+    });
+
+    it('starts the taxon tree when its section was left open', () => {
+      TestBed.inject(ViewPreferencesService).setFilterSectionOpen('taxonTree', true);
+
+      fixture = TestBed.createComponent(SidebarComponent);
+      fixture.detectChanges();
+
+      expect(fixture.componentInstance.taxonTreeOpened()).toBe(true);
+      expect(fixture.nativeElement.querySelector('.taxon-tree-options')).toBeTruthy();
+    });
+
+    it('starts the taxon tree whenever its section opens, and keeps it once closed', () => {
+      TestBed.inject(ViewPreferencesService).setFilterSectionOpen('taxonTree', true);
+      fixture.detectChanges();
+      expect(fixture.nativeElement.querySelector('.taxon-tree-options')).toBeTruthy();
+
+      toggleSection('taxonTree', false);
+
+      expect(component.taxonTreeOpened()).toBe(true);
+      expect(fixture.nativeElement.querySelector('.taxon-tree-options')).toBeTruthy();
+    });
+
+    it('keeps a section open when an accordion nested in it is closed', async () => {
+      await flushAll();
+      toggleSection('areas', true);
+      const county = filterSection('areas').querySelector('adb-accordion adb-accordion-item') as HTMLElement & { open: boolean };
+      county.open = false;
+      county.dispatchEvent(new Event('toggle', { bubbles: true }));
+
+      expect(TestBed.inject(ViewPreferencesService).openFilterSections().has('areas')).toBe(true);
     });
   });
 
@@ -766,6 +879,7 @@ describe('SidebarComponent', () => {
 
       expect(section('institutions').open).toBe(true);
       expect(scrollIntoView.mock.contexts).toEqual([section('institutions')]);
+      expect(TestBed.inject(ViewPreferencesService).openFilterSections().has('institutions')).toBe(true);
     });
 
     it('unfolds the counties where only some municipalities are selected', async () => {
@@ -838,6 +952,136 @@ describe('SidebarComponent', () => {
       expect(section('institutions').open).toBe(true);
     });
   });
+
+  describe('fasett-tall', () => {
+    type AccordionItem = HTMLElement & { open: boolean };
+    const originalScrollIntoView = Element.prototype.scrollIntoView;
+
+    beforeEach(() => {
+      Element.prototype.scrollIntoView = vi.fn();
+    });
+
+    afterEach(() => {
+      Element.prototype.scrollIntoView = originalScrollIntoView;
+    });
+
+    const section = (name: string): AccordionItem =>
+      fixture.nativeElement.querySelector(`adb-accordion-item[data-filter-section="${name}"]`);
+
+    function toggle(item: AccordionItem, open: boolean) {
+      item.open = open;
+      item.dispatchEvent(new Event('toggle', { bubbles: true }));
+    }
+
+    const settle = async () => {
+      await new Promise((resolve) => setTimeout(resolve, 300));
+      fixture.detectChanges();
+    };
+
+    const response = (count: number): FacetCountsResponse => ({
+      dimensions: [{ key: 'taxonGroup', source: 'cache', buckets: [{ id: 1, count }] }],
+      boolFilters: [],
+      areas: [],
+    });
+
+    const expectFacetRequest = () => httpTesting.expectOne((r) => r.url === '/api/Search/FacetCounts');
+
+    it('lar områdetallene være på når et fylke foldes ut og sammen', async () => {
+      await flushAll();
+      const setAreasOpen = vi.spyOn(TestBed.inject(FacetCountService), 'setAreasOpen');
+      const county = section('areas').querySelector<AccordionItem>('adb-accordion adb-accordion-item')!;
+
+      toggle(section('areas'), true);
+      toggle(county, true);
+      toggle(county, false);
+      expect(setAreasOpen.mock.calls).toEqual([[true]]);
+
+      toggle(section('areas'), false);
+      expect(setAreasOpen.mock.calls).toEqual([[true], [false]]);
+    });
+
+    it('henter tall for seksjoner som er husket åpne fra forrige besøk', () => {
+      TestBed.inject(ViewPreferencesService).setFilterSectionOpen('categories', true);
+      const setDimensionOpen = vi.spyOn(TestBed.inject(FacetCountService), 'setDimensionOpen');
+
+      TestBed.createComponent(SidebarComponent);
+
+      expect(setDimensionOpen.mock.calls).toEqual([['category', true]]);
+    });
+
+    it('henter tall for en seksjon som åpnes fra et filtermerke, til den lukkes', async () => {
+      await flushAll();
+      const setDimensionOpen = vi.spyOn(TestBed.inject(FacetCountService), 'setDimensionOpen');
+
+      await component.onOpenFilter('basisOfRecords');
+      expect(setDimensionOpen.mock.calls).toEqual([
+        ['basisOfRecord', true],
+        ['registrationStatus', true],
+      ]);
+
+      setDimensionOpen.mockClear();
+      toggle(section('basisOfRecords'), false);
+      expect(setDimensionOpen.mock.calls).toEqual([
+        ['basisOfRecord', false],
+        ['registrationStatus', false],
+      ]);
+    });
+
+    it('henter områdetall og ja/nei-tall når seksjonene åpnes fra et filtermerke', async () => {
+      await flushAll();
+      const service = TestBed.inject(FacetCountService);
+      const setAreasOpen = vi.spyOn(service, 'setAreasOpen');
+      const setBoolGroupOpen = vi.spyOn(service, 'setBoolGroupOpen');
+
+      await component.onOpenFilter('areas');
+      await component.onOpenFilter('otherProperties');
+
+      expect(setAreasOpen.mock.calls).toEqual([[true]]);
+      expect(setBoolGroupOpen.mock.calls).toEqual([
+        ['withImages', true],
+        ['sensitive', true],
+        ['changedByAnnotation', true],
+      ]);
+    });
+
+    it('oppdaterer tallet i panelet når filteret endres', async () => {
+      await flushAll();
+      const content = fixture.nativeElement.querySelector('.sidebar-content') as HTMLElement;
+      const pill = () => section('taxonGroups').querySelector('.facet-count')!.textContent!.trim();
+
+      toggle(section('taxonGroups'), true);
+      await settle();
+      expectFacetRequest().flush(response(42));
+      fixture.detectChanges();
+      expect(pill()).toBe('42');
+
+      filterState.toggleCategory(10);
+      fixture.detectChanges();
+      expect(content.classList).toContain('facet-counts-stale');
+
+      await settle();
+      const request = expectFacetRequest();
+      expect(request.request.body.categoryIds).toEqual([10]);
+      request.flush(response(7));
+      fixture.detectChanges();
+
+      expect(pill()).toBe('7');
+      expect(content.classList).not.toContain('facet-counts-stale');
+    });
+
+    it('sier fra når tallene ikke kunne oppdateres', async () => {
+      await flushAll();
+      const status = fixture.nativeElement.querySelector('.facet-count-status') as HTMLElement;
+
+      toggle(section('taxonGroups'), true);
+      await settle();
+      expectFacetRequest().flush('feil', { status: 500, statusText: 'Server Error' });
+      fixture.detectChanges();
+
+      expect(status.textContent).toContain('sidebar.facetCounts.updateFailed');
+      expect(status.classList).not.toContain('sr-only');
+    });
+  });
 });
 
 describe('SidebarComponent – lagrede filtre', () => {
@@ -884,6 +1128,19 @@ describe('SidebarComponent – lagrede filtre', () => {
     const button = Array.from(fixture.nativeElement.querySelectorAll('adb-button') as NodeListOf<HTMLElement>).find(
       (b) => b.textContent!.trim() === 'savedFilters.saveButton',
     )!;
+    button.click();
+
+    expect(emitted).toHaveBeenCalled();
+  });
+
+  it('viser delingsknappen også for anonyme brukere og sier fra når den trykkes', () => {
+    const emitted = vi.fn();
+    fixture.componentInstance.shareFilterRequested.subscribe(emitted);
+
+    const button = fixture.nativeElement.querySelector('.sidebar-actions adb-icon-button') as HTMLElement;
+    expect(button.getAttribute('aria-label')).toBe('shareFilter.button');
+    expect(button.parentElement!.classList).toContain('map-control-tooltip-anchor');
+    expect(button.parentElement!.querySelector('.map-control-tooltip')?.textContent?.trim()).toBe('shareFilter.tooltip');
     button.click();
 
     expect(emitted).toHaveBeenCalled();

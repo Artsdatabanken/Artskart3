@@ -11,6 +11,7 @@ namespace Artskart3.Tests.Integration.Tests;
 public class SavedFilterEndpointTests : IAsyncLifetime
 {
     private const string BaseUrl = "/api/User/SavedFilters";
+    private const string SharedUrl = "/api/SavedFilters";
 
     private readonly CustomWebApplicationFactory _factory;
     private readonly HttpClient _client;
@@ -252,6 +253,69 @@ public class SavedFilterEndpointTests : IAsyncLifetime
         response.StatusCode.Should().Be(HttpStatusCode.NoContent);
         var filters = await _client.GetFromJsonAsync<List<SavedFilterDto>>(BaseUrl);
         filters!.Single(f => f.Id == created.Id).IsDefault.Should().BeFalse();
+    }
+
+    // -----------------------------------------------------------------------
+    // GET /api/SavedFilters/{id}
+    // -----------------------------------------------------------------------
+
+    [Fact]
+    public async Task GetSharedFilter_WithoutLogin_ReturnsNameFilterAndExtent()
+    {
+        var request = Request("Delt filter");
+        request.Extent = new MapExtentDto { MinX = 100000, MinY = 6900000, MaxX = 400000, MaxY = 7200000 };
+        var createResponse = await _client.PostAsJsonAsync(BaseUrl, request);
+        var created = (await createResponse.Content.ReadFromJsonAsync<SavedFilterDto>())!;
+        using var anonymous = CreateAnonymousClient();
+
+        var response = await anonymous.GetAsync($"{SharedUrl}/{created.Id}");
+
+        response.StatusCode.Should().Be(HttpStatusCode.OK);
+        var shared = await response.Content.ReadFromJsonAsync<SharedSavedFilterDto>();
+        shared!.Id.Should().Be(created.Id);
+        shared.Name.Should().Be("Delt filter");
+        shared.Filter.TaxonGroupIds.Should().Equal(1);
+        shared.Extent.Should().BeEquivalentTo(request.Extent);
+    }
+
+    [Fact]
+    public async Task GetSharedFilter_OtherUsersFilter_Returns200()
+    {
+        using var otherClient = CreateClient(Guid.NewGuid());
+        var created = await CreateAsync(_client, "deles med andre");
+
+        var response = await otherClient.GetAsync($"{SharedUrl}/{created.Id}");
+
+        response.StatusCode.Should().Be(HttpStatusCode.OK);
+    }
+
+    [Fact]
+    public async Task GetSharedFilter_DeletedFilter_Returns404()
+    {
+        var created = await CreateAsync(_client, "slettet før deling");
+        await _client.DeleteAsync($"{BaseUrl}/{created.Id}");
+        using var anonymous = CreateAnonymousClient();
+
+        var response = await anonymous.GetAsync($"{SharedUrl}/{created.Id}");
+
+        response.StatusCode.Should().Be(HttpStatusCode.NotFound);
+    }
+
+    [Fact]
+    public async Task GetSharedFilter_UnknownId_Returns404()
+    {
+        using var anonymous = CreateAnonymousClient();
+
+        var response = await anonymous.GetAsync($"{SharedUrl}/{Guid.NewGuid()}");
+
+        response.StatusCode.Should().Be(HttpStatusCode.NotFound);
+    }
+
+    private HttpClient CreateAnonymousClient()
+    {
+        var client = _factory.CreateClient();
+        client.DefaultRequestHeaders.Add("X-CSRF", "1");
+        return client;
     }
 
     private HttpClient CreateClient(Guid userId)

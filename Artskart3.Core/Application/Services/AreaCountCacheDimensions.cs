@@ -43,9 +43,21 @@ public readonly record struct DimensionSelection(bool IsActive, bool IsCacheable
     public static DimensionSelection Of(BucketSelection buckets) => new(true, true, buckets);
 }
 
-/// <summary>Det et utvalg trenger for å leses ut av et filter.</summary>
+/// <summary>
+/// Det et utvalg trenger for å leses ut av et filter.
+///
+/// Filteret er <see cref="IObservationFilter"/>, ikke <see cref="LocationSearchFilterDto"/>,
+/// slik at samme register kan lese både lokasjons- og observasjonsfilteret. Fasett-tallene
+/// kommer fra <see cref="ObservationSearchFilterDto"/>, og uten dette måtte registeret
+/// duplisseres per DTO. Alle dimensjonene leser bare felter som finnes på grensesnittet.
+///
+/// MERK at kartutsnittet ikke er med i grensesnittet. Det er riktig for fasett-tallene,
+/// som med vilje ikke følger utsnittet, men betyr at et <see cref="LocationSearchFilterDto"/>
+/// sendt hit får sin <c>Envelope</c> stilltiende ignorert — kalleren må selv ta hensyn
+/// til utsnittet, som <c>AreaCountCacheService</c> gjør via cellene.
+/// </summary>
 public sealed record CacheDimensionContext(
-    LocationSearchFilterDto Filter,
+    IObservationFilter Filter,
     ITaxonHierarchyService TaxonHierarchy,
     IAreaHierarchyService AreaHierarchy);
 
@@ -273,8 +285,8 @@ public static class AreaCountCacheDimensions
     {
         // UTEN UNDERLIGGENDE TAKSA KAN BUFFEREN IKKE SVARE
         //
-        // Bøtta er OrderTaxonId, altså ordenen observasjonen ligger under — den
-        // teller alltid etterkommerne med. Ber filteret om BARE de valgte taksa,
+        // Bøtta er OrderTaxonId, altså ordenen observasjonen ligger under (eller
+        // nærmeste høyere takson) — den teller alltid etterkommerne med. Ber filteret om BARE de valgte taksa,
         // finnes det ingen bøtte som uttrykker det, og et oppslag ville gitt
         // ordenens tall: raskt og for høyt. Spørringen regner det riktig.
         if (c.Filter.TaxonIds?.Length > 0 && !c.Filter.IncludeDescendantTaxa)
@@ -302,11 +314,9 @@ public static class AreaCountCacheDimensions
             if (rankId > TaxonRankOrder)
                 return DimensionSelection.NotCacheable;
 
-            var descendants = c.TaxonHierarchy.GetDescendantIdsAtRank(taxonId, TaxonRankOrder);
-            if (descendants.Count == 0)
-                return DimensionSelection.NotCacheable;
-
-            orderIds.UnionWith(descendants);
+            // Over orden: observasjoner uten orden har bøtta til nærmeste høyere
+            // takson, så taksonet selv og alt under det ned til orden dekker alle.
+            orderIds.UnionWith(c.TaxonHierarchy.GetTaxonIdsDownToRank(taxonId, TaxonRankOrder));
         }
 
         return DimensionSelection.Of(new BucketSet(orderIds.ToArray()));
@@ -402,8 +412,10 @@ public static class AreaCountCacheDimensions
     /// LocationCountCacheLevel1.
     /// 3: HiddenByAnnotation i Mask. I en eldre buffer er biten alltid 0, så skjulte
     /// funn ville blitt talt med i standardfilteret.
+    /// 4: Takson-bøtta er nærmeste høyere takson når ordenen mangler. En eldre buffer
+    /// har dem i NULL-bøtta, og klasser og høyere ville blitt talt for lavt.
     /// </summary>
-    private const uint RowLayoutVersion = 3;
+    private const uint RowLayoutVersion = 4;
 
     private static int ComputeSchemaVersion()
     {

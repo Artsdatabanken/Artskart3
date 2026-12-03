@@ -24,6 +24,10 @@
   background-color: var(--adb-surface-base-primary);
 }
 
+.tabs adb-button[slot='actions'] {
+  margin-inline-end: var(--adb-spacing-2xsm);
+}
+
 .tab-panels {
   flex: 1;
   overflow: hidden;
@@ -50,20 +54,30 @@
     position: fixed;
     left: 0;
     right: 0;
-    top: 80px;
-    height: calc(100vh - 80px);
+    top: calc(80px + var(--home-open-gap));
+    height: calc(100dvh - 80px - var(--home-open-gap));
     width: 100%;
     z-index: 200;
     border-right: none;
     border-radius: var(--adb-border-radius-xl) var(--adb-border-radius-xl) 0 0;
     box-shadow: 0 -4px 16px rgba(0, 0, 0, 0.25);
+    transform: translateY(calc(100% - var(--home-handle-height)));
     transition: transform 0.25s ease;
     touch-action: none;
     will-change: transform;
   }
 
+  .sidebar.open {
+    transform: none;
+  }
+
   .sidebar.dragging {
     transition: none;
+  }
+
+  .sidebar:not(.open):not(.dragging) app-resizable-panel {
+    visibility: hidden;
+    transition: visibility 0s 0.25s;
   }
 
   .sheet-handle {

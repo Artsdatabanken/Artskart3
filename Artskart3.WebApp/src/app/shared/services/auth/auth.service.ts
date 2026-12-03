@@ -142,9 +142,8 @@ export class AuthService {
     });
   }
 
-  public login(): void {
+  public login(returnUrl = window.location.pathname + window.location.search): void {
     this.notifyOtherTabs('session-changed');
-    const returnUrl = window.location.pathname + window.location.search;
     window.location.href = `/bff/login?returnUrl=${encodeURIComponent(returnUrl)}`;
   }
 

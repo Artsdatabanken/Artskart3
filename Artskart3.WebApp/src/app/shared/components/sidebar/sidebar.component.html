@@ -1,10 +1,17 @@
 @let indicatorLabel = 'sidebar.activeSelections' | translate;
-<div class="sidebar-content">
-  @if (authService.isAuthenticated()) {
-    <div class="sidebar-actions">
+<div class="sidebar-content" [class.facet-counts-stale]="facetCounts.isStale()">
+  <div class="sidebar-actions">
+    @if (authService.isAuthenticated()) {
       <adb-button variant="secondary" size="sm" (click)="saveFilterRequested.emit()">{{ 'savedFilters.saveButton' | translate }}</adb-button>
+    }
+    <div appMapControlTooltip>
+      <adb-icon-button variant="secondary" size="sm" [attr.aria-label]="'shareFilter.button' | translate" (click)="shareFilterRequested.emit()">
+        <adb-icon name="share" aria-hidden="true" />
+      </adb-icon-button>
+      <!-- aria-hidden: aria-describedby cannot reach the <button> in adb-icon-button's shadow DOM -->
+      <span class="map-control-tooltip map-control-tooltip--right" aria-hidden="true">{{ 'shareFilter.tooltip' | translate }}</span>
     </div>
-  }
+  </div>
   <app-species-search />
   <app-filter-chips [showScientificNames]="showScientificNames()" (openFilter)="onOpenFilter($event)" />
   <div class="sidebar-header">
@@ -16,13 +23,24 @@
     }
   </div>
 
+  <!-- Elementet må finnes i DOM-en før meldingen kommer, ellers leses den ikke opp. -->
+  <p class="facet-count-status" role="status" [class.sr-only]="!facetCounts.updateFailed()">
+    @if (facetCounts.updateFailed()) {
+      {{ 'sidebar.facetCounts.updateFailed' | translate }}
+    } @else if (facetCounts.isStale()) {
+      {{ 'sidebar.facetCounts.updating' | translate }}
+    }
+  </p>
+
   <adb-accordion>
     <adb-accordion-item
       data-filter-section="taxonGroups"
-      [attr.heading]="'sidebar.taxonGroups' | translate"
+      [open]="openFilterSections().has('taxonGroups')"
+      (toggle)="onFilterSectionToggle('taxonGroups', $event)"
       [attr.indicator]="sectionsWithSelection().has('taxonGroups') ? '' : null"
       [attr.indicator-label]="indicatorLabel"
     >
+      <span slot="heading" class="section-title">{{ 'sidebar.taxonGroups' | translate }}</span>
       @if (taxonGroups(); as taxonGroupList) {
         @if (taxonGroupList.length > 0) {
           <div class="checkbox-accordion-children">
@@ -37,10 +55,13 @@
             </adb-checkbox>
             @for (taxonGroup of taxonGroupList; track taxonGroup.id ?? $index) {
               @if (taxonGroup.id !== undefined && taxonGroup.id !== null) {
+                @let taxonGroupCount = facetCount('taxonGroup', taxonGroup.id);
                 <adb-checkbox [attr.checked]="isTaxonGroupSelected(taxonGroup.id) ? '' : null" (change)="onTaxonGroupToggle(taxonGroup.id)">
                   {{ taxonGroup.name }}
-                  @if (taxonGroup.observationCount !== null && taxonGroup.observationCount !== undefined) {
-                    <span slot="counter">{{ taxonGroup.observationCount | formatNumber: translate.currentLang }}</span>
+                  @if (taxonGroupCount !== null) {
+                    <span slot="counter" class="facet-count" [class.facet-count-empty]="taxonGroupCount === 0">
+                      {{ taxonGroupCount | formatNumber: translate.currentLang }}
+                    </span>
                   }
                 </adb-checkbox>
               }
@@ -54,11 +75,12 @@
   <adb-accordion>
     <adb-accordion-item
       data-filter-section="taxonTree"
-      [attr.heading]="'sidebar.taxonTree' | translate"
+      [open]="openFilterSections().has('taxonTree')"
+      (toggle)="onFilterSectionToggle('taxonTree', $event)"
       [attr.indicator]="sectionsWithSelection().has('taxonTree') ? '' : null"
       [attr.indicator-label]="indicatorLabel"
-      (toggle)="onTaxonTreeToggle()"
     >
+      <span slot="heading" class="section-title">{{ 'sidebar.taxonTree' | translate }}</span>
       @if (taxonTreeOpened()) {
         <div class="taxon-tree-options">
           <adb-switch
@@ -80,13 +102,15 @@
   <adb-accordion>
     <adb-accordion-item
       data-filter-section="categories"
-      [attr.heading]="'sidebar.categories' | translate"
+      [open]="openFilterSections().has('categories')"
+      (toggle)="onFilterSectionToggle('categories', $event)"
       [attr.indicator]="sectionsWithSelection().has('categories') ? '' : null"
       [attr.indicator-label]="indicatorLabel"
     >
+      <span slot="heading" class="section-title">{{ 'sidebar.categories' | translate }}</span>
       @if (categoryTypes(); as types) {
         @for (type of types; track type.id ?? $index) {
-          <h6 class="category-section-heading">{{ 'sidebar.categoryType.' + type.name | translate }}</h6>
+          <h6 class="section-subheading">{{ 'sidebar.categoryType.' + type.name | translate }}</h6>
           <div class="category-flat">
             @if (type.categories?.length) {
               <adb-checkbox
@@ -101,13 +125,16 @@
             }
             @for (category of sortCategories(type.categories); track category.id ?? $index) {
               @if (category.id !== undefined) {
+                @let categoryCount = facetCount('category', category.id);
                 <adb-checkbox [attr.checked]="isCategorySelected(category.id) ? '' : null" (change)="onCategoryToggle(category.id)">
                   <span class="category-content">
                     <app-risk-category-badge [code]="category.code" />
                     <span>{{ category.name }}</span>
                   </span>
-                  @if (category.observationCount !== null && category.observationCount !== undefined) {
-                    <span slot="counter">{{ category.observationCount | formatNumber: translate.currentLang }}</span>
+                  @if (categoryCount !== null) {
+                    <span slot="counter" class="facet-count" [class.facet-count-empty]="categoryCount === 0">
+                      {{ categoryCount | formatNumber: translate.currentLang }}
+                    </span>
                   }
                 </adb-checkbox>
               }
@@ -121,13 +148,15 @@
   <adb-accordion>
     <adb-accordion-item
       data-filter-section="areas"
-      [attr.heading]="'sidebar.areas' | translate"
+      [open]="openFilterSections().has('areas')"
+      (toggle)="onFilterSectionToggle('areas', $event)"
       [attr.indicator]="sectionsWithSelection().has('areas') ? '' : null"
       [attr.indicator-label]="indicatorLabel"
     >
-      <h6 class="area-section-heading custom-area-heading">{{ 'sidebar.customArea.heading' | translate }}</h6>
+      <span slot="heading" class="section-title">{{ 'sidebar.areas' | translate }}</span>
+      <h6 class="section-subheading">{{ 'sidebar.customArea.heading' | translate }}</h6>
       <app-custom-area-control class="custom-area-control" />
-      <h6 class="area-section-heading area-search-heading">{{ 'sidebar.restrictedArea' | translate }}</h6>
+      <h6 class="section-subheading">{{ 'sidebar.restrictedArea' | translate }}</h6>
       <app-autocomplete
         class="area-search restricted-area-search"
         [search]="searchRestrictedAreas"
@@ -147,14 +176,14 @@
           </span>
         </ng-template>
       </app-autocomplete>
-      <h6 class="area-section-heading cadastral-unit-heading">{{ 'sidebar.cadastralUnit' | translate }}</h6>
+      <h6 class="section-subheading">{{ 'sidebar.cadastralUnit' | translate }}</h6>
       <app-cadastral-unit-search
         class="cadastral-unit-search"
         [label]="'sidebar.cadastralUnit' | translate"
         [selectedIds]="selectedCadastralUnitIds()"
         (selected)="onCadastralUnitSelected($event)"
       />
-      <h6 class="area-section-heading area-search-heading">{{ 'sidebar.areaSearch' | translate }}</h6>
+      <h6 class="section-subheading">{{ 'sidebar.areaSearch' | translate }}</h6>
       <app-autocomplete
         class="area-search"
         [search]="searchAreas"
@@ -188,7 +217,7 @@
       </div>
       @if (countyGroups(); as groups) {
         @if (groups.length > 0) {
-          <h6 class="area-section-heading">
+          <h6 class="section-subheading">
             {{ 'sidebar.areaSection.fastlandsNorge' | translate }}
           </h6>
           <adb-accordion>
@@ -202,8 +231,11 @@
                   (change)="onCountyToggle(group)"
                 >
                   {{ group.county.name }}
-                  @if (group.county.observationCount !== null && group.county.observationCount !== undefined) {
-                    <span slot="counter">{{ group.county.observationCount | formatNumber: translate.currentLang }}</span>
+                  @let countyCount = areaFacetCount(group.county.fid);
+                  @if (countyCount !== null) {
+                    <span slot="counter" class="facet-count" [class.facet-count-empty]="countyCount === 0">
+                      {{ countyCount | formatNumber: translate.currentLang }}
+                    </span>
                   }
                 </adb-checkbox>
                 <div class="category-children">
@@ -214,8 +246,11 @@
                         (change)="onMunicipalityToggle(municipality.fid)"
                       >
                         {{ municipality.name }}
-                        @if (municipality.observationCount !== null && municipality.observationCount !== undefined) {
-                          <span slot="counter">{{ municipality.observationCount | formatNumber: translate.currentLang }}</span>
+                        @let municipalityCount = areaFacetCount(municipality.fid);
+                        @if (municipalityCount !== null) {
+                          <span slot="counter" class="facet-count" [class.facet-count-empty]="municipalityCount === 0">
+                            {{ municipalityCount | formatNumber: translate.currentLang }}
+                          </span>
                         }
                       </adb-checkbox>
                     }
@@ -226,13 +261,16 @@
           </adb-accordion>
           @if (svalbardBjornoyaAndJanMayenAreas(); as sbjmAreas) {
             @if (sbjmAreas.length > 0) {
-              <h6 class="area-section-heading">{{ 'sidebar.areaSection.svalbardBjørnøyaAndJanMayen' | translate }}</h6>
+              <h6 class="section-subheading">{{ 'sidebar.areaSection.svalbardBjørnøyaAndJanMayen' | translate }}</h6>
               <div class="category-flat">
                 @for (area of sbjmAreas; track area.fid) {
+                  @let svalbardCount = areaFacetCount(area.fid);
                   <adb-checkbox [attr.checked]="isCountySelected(area.fid) ? '' : null" (change)="onCountyCheckboxToggle(area.fid)">
                     {{ area.name }}
-                    @if (area.observationCount !== null && area.observationCount !== undefined) {
-                      <span slot="counter">{{ area.observationCount | formatNumber: translate.currentLang }}</span>
+                    @if (svalbardCount !== null) {
+                      <span slot="counter" class="facet-count" [class.facet-count-empty]="svalbardCount === 0">
+                        {{ svalbardCount | formatNumber: translate.currentLang }}
+                      </span>
                     }
                   </adb-checkbox>
                 }
@@ -240,14 +278,17 @@
             }
           }
           @if (oceanAreaGroup(); as oceanAreas) {
-            <h6 class="area-section-heading">{{ 'sidebar.areaSection.oceanAreas' | translate }}</h6>
+            <h6 class="section-subheading">{{ 'sidebar.areaSection.oceanAreas' | translate }}</h6>
             <div class="category-flat">
               @for (area of oceanAreas.municipalities; track area.fid) {
                 @if (area.fid) {
+                  @let oceanCount = areaFacetCount(area.fid);
                   <adb-checkbox [attr.checked]="isOceanAreaSelected(area.fid) ? '' : null" (change)="onOceanAreaToggle(area.fid)">
                     {{ area.name }}
-                    @if (area.observationCount !== null && area.observationCount !== undefined) {
-                      <span slot="counter">{{ area.observationCount | formatNumber: translate.currentLang }}</span>
+                    @if (oceanCount !== null) {
+                      <span slot="counter" class="facet-count" [class.facet-count-empty]="oceanCount === 0">
+                        {{ oceanCount | formatNumber: translate.currentLang }}
+                      </span>
                     }
                   </adb-checkbox>
                 }
@@ -262,10 +303,12 @@
   <adb-accordion>
     <adb-accordion-item
       data-filter-section="coordinatePrecision"
-      [attr.heading]="'sidebar.coordinatePrecision' | translate"
+      [open]="openFilterSections().has('coordinatePrecision')"
+      (toggle)="onFilterSectionToggle('coordinatePrecision', $event)"
       [attr.indicator]="sectionsWithSelection().has('coordinatePrecision') ? '' : null"
       [attr.indicator-label]="indicatorLabel"
     >
+      <span slot="heading" class="section-title">{{ 'sidebar.coordinatePrecision' | translate }}</span>
       <div class="coordinate-precision-filter">
         <div class="coordinate-precision-inputs">
           <label class="coordinate-precision-label">
@@ -300,10 +343,12 @@
   <adb-accordion>
     <adb-accordion-item
       data-filter-section="period"
-      [attr.heading]="'sidebar.period' | translate"
+      [open]="openFilterSections().has('period')"
+      (toggle)="onFilterSectionToggle('period', $event)"
       [attr.indicator]="sectionsWithSelection().has('period') ? '' : null"
       [attr.indicator-label]="indicatorLabel"
     >
+      <span slot="heading" class="section-title">{{ 'sidebar.period' | translate }}</span>
       <div class="coordinate-precision-filter">
         <div class="coordinate-precision-inputs">
           <label class="coordinate-precision-label">
@@ -335,7 +380,7 @@
           {{ 'sidebar.periodSearch' | translate }}
         </adb-button>
       </div>
-      <h6 class="area-section-heading">{{ 'sidebar.periodMonths' | translate }}</h6>
+      <h6 class="section-subheading">{{ 'sidebar.periodMonths' | translate }}</h6>
       <div class="checkbox-accordion-children">
         @for (month of months; track month.value) {
           <adb-checkbox [attr.checked]="isMonthSelected(month.value) ? '' : null" (change)="onMonthToggle(month.value)">
@@ -349,10 +394,12 @@
   <adb-accordion>
     <adb-accordion-item
       data-filter-section="behaviors"
-      [attr.heading]="'sidebar.behaviors' | translate"
+      [open]="openFilterSections().has('behaviors')"
+      (toggle)="onFilterSectionToggle('behaviors', $event)"
       [attr.indicator]="sectionsWithSelection().has('behaviors') ? '' : null"
       [attr.indicator-label]="indicatorLabel"
     >
+      <span slot="heading" class="section-title">{{ 'sidebar.behaviors' | translate }}</span>
       @if (behaviors(); as behaviorList) {
         @if (behaviorList.length > 0) {
           <div class="checkbox-accordion-children">
@@ -367,10 +414,13 @@
             </adb-checkbox>
             @for (behavior of behaviorList; track behavior.id ?? $index) {
               @if (behavior.id !== undefined && behavior.id !== null) {
+                @let behaviorCount = facetCount('behavior', behavior.id);
                 <adb-checkbox [attr.checked]="isBehaviorSelected(behavior.id) ? '' : null" (change)="onBehaviorToggle(behavior.id)">
                   {{ getBehaviorDisplayName(behavior) }}
-                  @if (behavior.observationCount !== null && behavior.observationCount !== undefined) {
-                    <span slot="counter">{{ behavior.observationCount | formatNumber: translate.currentLang }}</span>
+                  @if (behaviorCount !== null) {
+                    <span slot="counter" class="facet-count" [class.facet-count-empty]="behaviorCount === 0">
+                      {{ behaviorCount | formatNumber: translate.currentLang }}
+                    </span>
                   }
                 </adb-checkbox>
               }
@@ -384,10 +434,12 @@
   <adb-accordion>
     <adb-accordion-item
       data-filter-section="basisOfRecords"
-      [attr.heading]="'sidebar.basisOfRecords' | translate"
+      [open]="openFilterSections().has('basisOfRecords')"
+      (toggle)="onFilterSectionToggle('basisOfRecords', $event)"
       [attr.indicator]="sectionsWithSelection().has('basisOfRecords') ? '' : null"
       [attr.indicator-label]="indicatorLabel"
     >
+      <span slot="heading" class="section-title">{{ 'sidebar.basisOfRecords' | translate }}</span>
       @if (basisOfRecords(); as basisOfRecordList) {
         @if (basisOfRecordList.length > 0) {
           <div class="checkbox-accordion-children">
@@ -402,13 +454,16 @@
             </adb-checkbox>
             @for (basisOfRecord of basisOfRecordList; track basisOfRecord.id ?? $index) {
               @if (basisOfRecord.id !== undefined && basisOfRecord.id !== null) {
+                @let basisOfRecordCount = facetCount('basisOfRecord', basisOfRecord.id);
                 <adb-checkbox
                   [attr.checked]="isBasisOfRecordSelected(basisOfRecord.id) ? '' : null"
                   (change)="onBasisOfRecordToggle(basisOfRecord.id)"
                 >
                   {{ getBasisOfRecordDisplayName(basisOfRecord) }}
-                  @if (basisOfRecord.observationCount !== null && basisOfRecord.observationCount !== undefined) {
-                    <span slot="counter">{{ basisOfRecord.observationCount | formatNumber: translate.currentLang }}</span>
+                  @if (basisOfRecordCount !== null) {
+                    <span slot="counter" class="facet-count" [class.facet-count-empty]="basisOfRecordCount === 0">
+                      {{ basisOfRecordCount | formatNumber: translate.currentLang }}
+                    </span>
                   }
                 </adb-checkbox>
               }
@@ -425,11 +480,17 @@
         (change)="onRegistrationStatusChange($event)"
       >
         @for (option of registreringOptions; track option.id) {
+          @let registrationCount = facetCount('registrationStatus', option.id);
           <adb-radio
             [attr.value]="option.value"
             [attr.description]="option.descriptionKey ? (option.descriptionKey | translate) : null"
           >
             {{ option.labelKey | translate }}
+            @if (registrationCount !== null) {
+              <span slot="counter" class="facet-count" [class.facet-count-empty]="registrationCount === 0">
+                {{ registrationCount | formatNumber: translate.currentLang }}
+              </span>
+            }
           </adb-radio>
         }
       </adb-radio-group>
@@ -439,22 +500,27 @@
   <adb-accordion>
     <adb-accordion-item
       data-filter-section="institutions"
-      [attr.heading]="'sidebar.institutions' | translate"
+      [open]="openFilterSections().has('institutions')"
+      (toggle)="onFilterSectionToggle('institutions', $event)"
       [attr.indicator]="sectionsWithSelection().has('institutions') ? '' : null"
       [attr.indicator-label]="indicatorLabel"
     >
+      <span slot="heading" class="section-title">{{ 'sidebar.institutions' | translate }}</span>
       @if (institutions(); as institutionList) {
         @if (institutionList.length > 0) {
           <div class="checkbox-accordion-children">
             @for (institution of institutionList; track institution.id ?? $index) {
               @if (institution.id !== undefined && institution.id !== null) {
+                @let institutionCount = facetCount('institution', institution.id);
                 <adb-checkbox
                   [attr.checked]="isInstitutionSelected(institution.id) ? '' : null"
                   (change)="onInstitutionToggle(institution.id)"
                 >
                   {{ institution.name }}
-                  @if (institution.observationCount !== null && institution.observationCount !== undefined) {
-                    <span slot="counter">{{ institution.observationCount | formatNumber: translate.currentLang }}</span>
+                  @if (institutionCount !== null) {
+                    <span slot="counter" class="facet-count" [class.facet-count-empty]="institutionCount === 0">
+                      {{ institutionCount | formatNumber: translate.currentLang }}
+                    </span>
                   }
                 </adb-checkbox>
               }
@@ -468,10 +534,12 @@
   <adb-accordion>
     <adb-accordion-item
       data-filter-section="otherProperties"
-      [attr.heading]="'sidebar.otherProperties' | translate"
+      [open]="openFilterSections().has('otherProperties')"
+      (toggle)="onFilterSectionToggle('otherProperties', $event)"
       [attr.indicator]="sectionsWithSelection().has('otherProperties') ? '' : null"
       [attr.indicator-label]="indicatorLabel"
     >
+      <span slot="heading" class="section-title">{{ 'sidebar.otherProperties' | translate }}</span>
       <div class="other-properties-filter">
         <div class="other-properties-label">
           {{ 'sidebar.project' | translate }}
@@ -546,9 +614,25 @@
           [attr.value]="imageFilter()"
           (change)="onImageFilterChange($event)"
         >
+          @let withImageCount = boolFacetCount('withImages', true);
+          @let withoutImageCount = boolFacetCount('withImages', false);
           <adb-radio value="all">{{ 'sidebar.imageAll' | translate }}</adb-radio>
-          <adb-radio value="withImage">{{ 'sidebar.imageWith' | translate }}</adb-radio>
-          <adb-radio value="withoutImage">{{ 'sidebar.imageWithout' | translate }}</adb-radio>
+          <adb-radio value="withImage">
+            {{ 'sidebar.imageWith' | translate }}
+            @if (withImageCount !== null) {
+              <span slot="counter" class="facet-count" [class.facet-count-empty]="withImageCount === 0">
+                {{ withImageCount | formatNumber: translate.currentLang }}
+              </span>
+            }
+          </adb-radio>
+          <adb-radio value="withoutImage">
+            {{ 'sidebar.imageWithout' | translate }}
+            @if (withoutImageCount !== null) {
+              <span slot="counter" class="facet-count" [class.facet-count-empty]="withoutImageCount === 0">
+                {{ withoutImageCount | formatNumber: translate.currentLang }}
+              </span>
+            }
+          </adb-radio>
         </adb-radio-group>
 
         <adb-radio-group
@@ -558,9 +642,25 @@
           [attr.value]="sensitiveFilter()"
           (change)="onSensitiveFilterChange($event)"
         >
+          @let sensitiveCount = boolFacetCount('sensitive', true);
+          @let notSensitiveCount = boolFacetCount('sensitive', false);
           <adb-radio value="all">{{ 'sidebar.sensitiveAll' | translate }}</adb-radio>
-          <adb-radio value="sensitive">{{ 'sidebar.sensitiveOnly' | translate }}</adb-radio>
-          <adb-radio value="notSensitive">{{ 'sidebar.sensitiveNot' | translate }}</adb-radio>
+          <adb-radio value="sensitive">
+            {{ 'sidebar.sensitiveOnly' | translate }}
+            @if (sensitiveCount !== null) {
+              <span slot="counter" class="facet-count" [class.facet-count-empty]="sensitiveCount === 0">
+                {{ sensitiveCount | formatNumber: translate.currentLang }}
+              </span>
+            }
+          </adb-radio>
+          <adb-radio value="notSensitive">
+            {{ 'sidebar.sensitiveNot' | translate }}
+            @if (notSensitiveCount !== null) {
+              <span slot="counter" class="facet-count" [class.facet-count-empty]="notSensitiveCount === 0">
+                {{ notSensitiveCount | formatNumber: translate.currentLang }}
+              </span>
+            }
+          </adb-radio>
         </adb-radio-group>
 
         <adb-radio-group
@@ -570,10 +670,18 @@
           [attr.value]="annotationFilter()"
           (change)="onAnnotationFilterChange($event)"
         >
+          @let annotatedCount = boolFacetCount('changedByAnnotation', true);
           <adb-radio value="all">{{ 'sidebar.annotationAll' | translate }}</adb-radio>
           <adb-radio value="excludeHidden">{{ 'sidebar.annotationExcludeHidden' | translate }}</adb-radio>
           <adb-radio value="hidden">{{ 'sidebar.annotationHidden' | translate }}</adb-radio>
-          <adb-radio value="annotated">{{ 'sidebar.annotationAnnotated' | translate }}</adb-radio>
+          <adb-radio value="annotated">
+            {{ 'sidebar.annotationAnnotated' | translate }}
+            @if (annotatedCount !== null) {
+              <span slot="counter" class="facet-count" [class.facet-count-empty]="annotatedCount === 0">
+                {{ annotatedCount | formatNumber: translate.currentLang }}
+              </span>
+            }
+          </adb-radio>
         </adb-radio-group>
       </div>
     </adb-accordion-item>

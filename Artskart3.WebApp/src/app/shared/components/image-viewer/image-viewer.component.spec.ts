@@ -52,6 +52,30 @@ describe('ImageViewerComponent', () => {
     expect(link.rel).toBe('noopener noreferrer');
   });
 
+  it('links the map data sources in new tabs for maps only', async () => {
+    await show(false, false);
+    expect(element.querySelector('.map-sources')).toBeNull();
+
+    fixture.componentRef.setInput('image', {
+      src: '/api/observations/42/maps/local',
+      alt: 'Lokalkart',
+      mapSources: [
+        { name: 'Kartverket', url: 'https://www.kartverket.no/' },
+        { name: 'GEBCO', url: 'https://www.gebco.net/' },
+      ],
+    });
+    await fixture.whenStable();
+
+    const sources = element.querySelector('.map-sources')!;
+    expect(sources.textContent!.replace(/\s+/g, ' ').trim()).toBe(
+      'observationDetails.mapData: Kartverket feedback.opensInNewTab, GEBCO feedback.opensInNewTab',
+    );
+    const links = [...sources.querySelectorAll<HTMLAnchorElement>('a')];
+    expect(links.map((link) => link.href)).toEqual(['https://www.kartverket.no/', 'https://www.gebco.net/']);
+    expect(links.every((link) => link.target === '_blank' && link.rel === 'noopener noreferrer')).toBe(true);
+    expect(links.every((link) => link.classList.contains('adb-link--external'))).toBe(true);
+  });
+
   it('has no step buttons when there is nothing to step to', async () => {
     await show(false, false);
 
