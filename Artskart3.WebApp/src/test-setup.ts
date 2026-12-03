@@ -25,21 +25,24 @@ if (typeof globalThis.localStorage === 'undefined') {
 }
 
 // jsdom has no native dialog top layer. Real focus containment is exercised in browser checks.
-for (const method of ['show', 'showModal'] as const) {
-  if (!HTMLDialogElement.prototype[method]) {
-    Object.defineProperty(HTMLDialogElement.prototype, method, {
+// Specs that run with @vitest-environment node have no HTMLDialogElement.
+if (typeof HTMLDialogElement !== 'undefined') {
+  for (const method of ['show', 'showModal'] as const) {
+    if (!HTMLDialogElement.prototype[method]) {
+      Object.defineProperty(HTMLDialogElement.prototype, method, {
+        configurable: true,
+        value(this: HTMLDialogElement) {
+          this.setAttribute('open', '');
+        },
+      });
+    }
+  }
+  if (!HTMLDialogElement.prototype.close) {
+    Object.defineProperty(HTMLDialogElement.prototype, 'close', {
       configurable: true,
       value(this: HTMLDialogElement) {
-        this.setAttribute('open', '');
+        this.removeAttribute('open');
       },
     });
   }
-}
-if (!HTMLDialogElement.prototype.close) {
-  Object.defineProperty(HTMLDialogElement.prototype, 'close', {
-    configurable: true,
-    value(this: HTMLDialogElement) {
-      this.removeAttribute('open');
-    },
-  });
 }

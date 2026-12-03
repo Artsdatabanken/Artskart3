@@ -66,6 +66,7 @@
     "@angular/compiler-cli": "^22.3.2",
     "@eslint/js": "^10.0.1",
     "angular-eslint": "^22.8.0",
+    "esbuild": "0.28.2",
     "eslint": "^10.16.0",
     "eslint-config-prettier": "^10.1.9",
     "jsdom": "^27.1.0",
