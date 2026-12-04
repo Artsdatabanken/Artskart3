@@ -4,7 +4,8 @@ import { Observable, catchError, finalize, map, of, shareReplay, switchMap, tap,
 import { AuthService } from '../services/auth/auth.service';
 import { clearAnonymousToken, peekAnonymousToken, storeAnonymousToken } from '../utils/anonymous-user-token';
 
-const SESSION_URL = '/api/export/csv/anonymous-session';
+const EXPORT_URL = '/api/export/csv';
+const SESSION_URL = `${EXPORT_URL}/anonymous-session`;
 export const ANONYMOUS_USER_HEADER = 'X-Anonymous-User-Id';
 
 let tokenRequest$: Observable<string> | null = null;
@@ -16,7 +17,7 @@ let tokenRequest$: Observable<string> | null = null;
  * økter så lenge brukeren er på samme nettleser og maskin.
  */
 
-function getAnonymousToken(http: HttpClient): Observable<string> {
+function getOrCreateAnonymousToken(http: HttpClient): Observable<string> {
   const existing = peekAnonymousToken();
   if (existing) return of(existing);
 
@@ -31,26 +32,38 @@ function getAnonymousToken(http: HttpClient): Observable<string> {
 }
 
 export const anonymousUserInterceptor: HttpInterceptorFn = (req, next) => {
-  if (!req.url.includes('/api/export/') || req.url.includes(SESSION_URL)) return next(req);
+  const path = req.url.split('?')[0];
+  if (
+    !path.includes(`${EXPORT_URL}/`) ||
+    path.endsWith(SESSION_URL) ||
+    path.endsWith('/columns') ||
+    path.endsWith('/summary')
+  ) {
+    return next(req);
+  }
 
   // Lazy inject per kall bryter DI-syklusen HttpClient -> interceptor -> AuthService.
   const authService = inject(AuthService);
+  const sendWithToken = (token: string) => next(req.clone({ setHeaders: { [ANONYMOUS_USER_HEADER]: token } }));
 
   if (!authService.isAnonymous()) {
     // Innlogget: bare claim-kallet trenger headeren, og bare hvis det finnes et
     // token å overføre. Å sende den ellers ville gjort at en utløpt sesjon laget
     // anonyme jobber i stedet for å gi 401 og utløse refreshSession.
-    if (req.url.includes('/claim-anonymous')) {
+    if (path.endsWith('/claim-anonymous')) {
       const token = peekAnonymousToken();
-      if (token) return next(req.clone({ setHeaders: { [ANONYMOUS_USER_HEADER]: token } }));
+      if (token) return sendWithToken(token);
     }
     return next(req);
   }
 
-  const http = inject(HttpClient);
-  const sendWithToken = (token: string) => next(req.clone({ setHeaders: { [ANONYMOUS_USER_HEADER]: token } }));
+  if (req.method !== 'POST' || !path.endsWith(`${EXPORT_URL}/start`)) {
+    const token = peekAnonymousToken();
+    return token ? sendWithToken(token) : next(req);
+  }
 
-  return getAnonymousToken(http).pipe(
+  const http = inject(HttpClient);
+  return getOrCreateAnonymousToken(http).pipe(
     switchMap((token) =>
       sendWithToken(token).pipe(
         // Serveren kjenner ikke tokenet. Uten et nytt ville hvert eksportkall
@@ -58,7 +71,7 @@ export const anonymousUserInterceptor: HttpInterceptorFn = (req, next) => {
         catchError((error: unknown) => {
           if (!(error instanceof HttpErrorResponse) || error.status !== 401) return throwError(() => error);
           clearAnonymousToken(token);
-          return getAnonymousToken(http).pipe(switchMap(sendWithToken));
+          return getOrCreateAnonymousToken(http).pipe(switchMap(sendWithToken));
         }),
       ),
     ),
