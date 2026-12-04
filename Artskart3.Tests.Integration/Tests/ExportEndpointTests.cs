@@ -7,7 +7,9 @@ using Artskart3.Core.Domain.Enums;
 using Artskart3.Infrastructure.Data;
 using Artskart3.Tests.Integration.Fixtures;
 using FluentAssertions;
+using Microsoft.AspNetCore.DataProtection;
 using Microsoft.AspNetCore.Mvc.Testing;
+using Microsoft.AspNetCore.TestHost;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 
@@ -56,6 +58,45 @@ public class ExportEndpointTests : IAsyncLifetime
         var token = await GetAnonymousTokenAsync(anonymousClient);
 
         token.Should().NotBeNullOrWhiteSpace();
+    }
+
+    /// <summary>
+    /// Tokenet ligger i localStorage og skal overleve at API-et startes på nytt,
+    /// også når Data Protection-nøkkelringen ikke gjør det.
+    /// </summary>
+    [Fact]
+    public async Task AnonymousToken_StillOwnsExportsAfterRestartWithNewKeyRing()
+    {
+        using var client = await CreateAnonymousClientAsync(_factory);
+        (await StartExportAsync(client, "eksport-før-omstart")).StatusCode.Should().Be(HttpStatusCode.OK);
+
+        await using var restarted = _baseFactory.WithWebHostBuilder(builder =>
+            builder.ConfigureTestServices(services =>
+                services.AddDataProtection().UseEphemeralDataProtectionProvider()));
+        using var restartedClient = restarted.CreateClient();
+        restartedClient.DefaultRequestHeaders.Add("X-CSRF", "1");
+        restartedClient.DefaultRequestHeaders.Add(
+            "X-Anonymous-User-Id", client.DefaultRequestHeaders.GetValues("X-Anonymous-User-Id"));
+
+        var history = await restartedClient.GetFromJsonAsync<List<CsvExportJobDto>>("/api/export/csv/history");
+
+        history.Should().Contain(job => job.Name == "eksport-før-omstart");
+    }
+
+    [Fact]
+    public async Task CreateAnonymousSession_IsLimitedToSixtyPerMinute()
+    {
+        using var client = _factory.CreateClient();
+        client.DefaultRequestHeaders.Add("X-CSRF", "1");
+
+        for (var i = 0; i < 60; i++)
+        {
+            using var response = await client.PostAsJsonAsync("/api/export/csv/anonymous-session", new { });
+            response.StatusCode.Should().Be(HttpStatusCode.OK);
+        }
+
+        using var rejected = await client.PostAsJsonAsync("/api/export/csv/anonymous-session", new { });
+        rejected.StatusCode.Should().Be(HttpStatusCode.TooManyRequests);
     }
 
     // -----------------------------------------------------------------------
@@ -316,7 +357,7 @@ public class ExportEndpointTests : IAsyncLifetime
     // -----------------------------------------------------------------------
 
     /// <summary>
-    /// Anonyme brukere identifiseres med et signert token utstedt av serveren.
+    /// Anonyme brukere identifiseres med et token utstedt av serveren.
     /// </summary>
     [Fact]
     public async Task StartExport_WithServerIssuedAnonymousToken_Returns200()

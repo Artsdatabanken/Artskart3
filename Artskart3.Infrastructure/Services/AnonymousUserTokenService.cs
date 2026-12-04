@@ -1,47 +1,59 @@
+using System.Buffers.Text;
 using System.Security.Cryptography;
+using System.Text;
+using Artskart3.Core.Application.Persistence;
 using Artskart3.Core.Application.Services.Interfaces;
-using Microsoft.AspNetCore.DataProtection;
+using Artskart3.Core.Domain.Entities;
+using Microsoft.EntityFrameworkCore;
 
 namespace Artskart3.Infrastructure.Services;
 
 /// <summary>
-/// Signerer anonyme eksport-ID-er med ASP.NET Core Data Protection.
-/// Nøkkelen ligger i DataProtection-nøkkelringen, så token overlever omstart
-/// og fungerer på tvers av instanser som deler nøkkellager.
+/// Anonyme eksport-ID-er ligger i databasen, ikke i et signert token. Et token
+/// signert med Data Protection sluttet å virke når nøkkelringen ble byttet ut, og
+/// da mistet brukeren eksporthistorikken sin.
 /// </summary>
 public class AnonymousUserTokenService : IAnonymousUserTokenService
 {
-    private const string Purpose = "AnonymousExportUser.v1";
+    private const int TokenByteCount = 32;
 
-    private readonly IDataProtector _protector;
+    // Base64url av 32 byte er 43 tegn. Lengre verdier kan ikke være våre.
+    private const int MaxTokenLength = 64;
 
-    public AnonymousUserTokenService(IDataProtectionProvider provider)
+    private readonly IArtsKartDbContext _context;
+
+    public AnonymousUserTokenService(IArtsKartDbContext context)
     {
-        _protector = provider.CreateProtector(Purpose);
+        _context = context;
     }
 
-    public string CreateToken()
+    public async Task<string> CreateTokenAsync(CancellationToken cancellationToken = default)
     {
-        return _protector.Protect(Guid.NewGuid().ToString());
-    }
+        var token = Base64Url.EncodeToString(RandomNumberGenerator.GetBytes(TokenByteCount));
 
-    public bool TryGetUserId(string? token, out Guid userId)
-    {
-        userId = Guid.Empty;
-        if (string.IsNullOrEmpty(token))
-            return false;
-
-        string payload;
-        try
+        _context.Set<AnonymousExportSession>().Add(new AnonymousExportSession
         {
-            payload = _protector.Unprotect(token);
-        }
-        catch (CryptographicException)
-        {
-            // Feil signatur, tukla innhold eller ukjent nøkkel — ikke vår ID.
-            return false;
-        }
+            UserId = Guid.NewGuid(),
+            TokenHash = Hash(token),
+        });
+        await _context.SaveChangesAsync(cancellationToken);
 
-        return Guid.TryParse(payload, out userId) && userId != Guid.Empty;
+        return token;
     }
+
+    public async Task<Guid?> GetUserIdAsync(string? token, CancellationToken cancellationToken = default)
+    {
+        if (string.IsNullOrEmpty(token) || token.Length > MaxTokenLength)
+            return null;
+
+        var tokenHash = Hash(token);
+        return await _context.Set<AnonymousExportSession>()
+            .AsNoTracking()
+            .Where(s => s.TokenHash == tokenHash)
+            .Select(s => (Guid?)s.UserId)
+            .FirstOrDefaultAsync(cancellationToken);
+    }
+
+    private static byte[] Hash(string token) => SHA256.HashData(Encoding.UTF8.GetBytes(token));
 }
+

@@ -6,7 +6,8 @@ import { AuthService } from '../services/auth/auth.service';
 
 const STORAGE_KEY = 'artskart.anonymousUserId';
 const SESSION_URL = '/api/export/csv/anonymous-session';
-const SERVER_TOKEN = 'signert-token-fra-server';
+const SERVER_TOKEN = 'token-fra-server';
+const UNKNOWN_TOKEN = 'token-serveren-ikke-kjenner';
 
 describe('anonymousUserInterceptor', () => {
   let http: HttpClient;
@@ -58,6 +59,39 @@ describe('anonymousUserInterceptor', () => {
       expect(req.request.headers.get(ANONYMOUS_USER_HEADER)).toBe(SERVER_TOKEN);
       req.flush([]);
     }
+  });
+
+  it('bytter ut et token serveren avviser og prøver kallet på nytt', () => {
+    localStorage.setItem(STORAGE_KEY, UNKNOWN_TOKEN);
+    let history: unknown;
+
+    http.get('/api/export/csv/history').subscribe((response) => (history = response));
+
+    const rejected = httpTesting.expectOne('/api/export/csv/history');
+    expect(rejected.request.headers.get(ANONYMOUS_USER_HEADER)).toBe(UNKNOWN_TOKEN);
+    rejected.flush(null, { status: 401, statusText: 'Unauthorized' });
+
+    httpTesting.expectOne(SESSION_URL).flush({ token: SERVER_TOKEN });
+
+    const retried = httpTesting.expectOne('/api/export/csv/history');
+    expect(retried.request.headers.get(ANONYMOUS_USER_HEADER)).toBe(SERVER_TOKEN);
+    retried.flush([]);
+
+    expect(history).toEqual([]);
+    expect(localStorage.getItem(STORAGE_KEY)).toBe(SERVER_TOKEN);
+  });
+
+  it('prøver bare én gang når også det nye tokenet avvises', () => {
+    localStorage.setItem(STORAGE_KEY, UNKNOWN_TOKEN);
+    let status: number | undefined;
+
+    http.get('/api/export/csv/history').subscribe({ error: (error) => (status = error.status) });
+
+    httpTesting.expectOne('/api/export/csv/history').flush(null, { status: 401, statusText: 'Unauthorized' });
+    httpTesting.expectOne(SESSION_URL).flush({ token: SERVER_TOKEN });
+    httpTesting.expectOne('/api/export/csv/history').flush(null, { status: 401, statusText: 'Unauthorized' });
+
+    expect(status).toBe(401);
   });
 
   it('sender ikke headeren for innloggede brukere', () => {
