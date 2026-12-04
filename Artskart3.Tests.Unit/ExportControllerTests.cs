@@ -25,7 +25,7 @@ public class ExportControllerTests
     // Med hex-bokstaver, slik at store/små bokstaver faktisk er en forskjell å teste.
     private static readonly Guid UserId = Guid.Parse("aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee");
     private static readonly Guid AnonymousUserId = Guid.Parse("11111111-2222-3333-4444-555555555555");
-    private const string ValidAnonymousToken = "signert-av-serveren";
+    private const string ValidAnonymousToken = "utstedt-av-serveren";
 
     [Fact]
     public async Task StartExport_WithValidSubClaim_UsesSubAsUserId()
@@ -107,12 +107,12 @@ public class ExportControllerTests
     }
 
     /// <summary>
-    /// Anonyme brukere må ha et token serveren selv har signert. En vilkårlig GUID
+    /// Anonyme brukere må ha et token serveren selv har utstedt. En vilkårlig GUID
     /// i headeren godtas ikke — ellers kunne man sendt en annen brukers sub og
     /// overtatt eksportene deres.
     /// </summary>
     [Fact]
-    public async Task StartExport_WithUnsignedAnonymousHeader_ReturnsUnauthorized()
+    public async Task StartExport_WithUnknownAnonymousHeader_ReturnsUnauthorized()
     {
         var exportService = new Mock<IExportService>(MockBehavior.Strict);
         var controller = CreateController(exportService, CreateTokenService());
@@ -282,10 +282,9 @@ public class ExportControllerTests
         var tokenService = new Mock<IAnonymousUserTokenService>();
         if (acceptToken)
         {
-            var anonymousId = AnonymousUserId;
             tokenService
-                .Setup(s => s.TryGetUserId(ValidAnonymousToken, out anonymousId))
-                .Returns(true);
+                .Setup(s => s.GetUserIdAsync(ValidAnonymousToken, It.IsAny<CancellationToken>()))
+                .ReturnsAsync(AnonymousUserId);
         }
         return tokenService;
     }

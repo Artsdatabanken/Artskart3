@@ -1,8 +1,8 @@
-import { HttpClient, HttpInterceptorFn } from '@angular/common/http';
+import { HttpClient, HttpErrorResponse, HttpInterceptorFn } from '@angular/common/http';
 import { inject } from '@angular/core';
-import { Observable, finalize, map, of, shareReplay, switchMap, tap } from 'rxjs';
+import { Observable, catchError, finalize, map, of, shareReplay, switchMap, tap, throwError } from 'rxjs';
 import { AuthService } from '../services/auth/auth.service';
-import { peekAnonymousToken, storeAnonymousToken } from '../utils/anonymous-user-token';
+import { clearAnonymousToken, peekAnonymousToken, storeAnonymousToken } from '../utils/anonymous-user-token';
 
 const SESSION_URL = '/api/export/csv/anonymous-session';
 export const ANONYMOUS_USER_HEADER = 'X-Anonymous-User-Id';
@@ -10,11 +10,10 @@ export const ANONYMOUS_USER_HEADER = 'X-Anonymous-User-Id';
 let tokenRequest$: Observable<string> | null = null;
 
 /**
- * Anonyme brukere eier eksportjobbene sine via et signert token utstedt av
- * serveren. Signaturen gjør at backend kan skille anonyme ID-er fra innloggede
- * brukeres sub, så en vilkårlig GUID i headeren ikke lenger godtas som eier.
- * Tokenet ligger i localStorage, så historikken overlever nye økter så lenge
- * brukeren er på samme nettleser og maskin.
+ * Anonyme brukere eier eksportjobbene sine via et token utstedt av serveren.
+ * Serveren slår opp ID-en fra tokenet, så en vilkårlig GUID i headeren godtas
+ * ikke som eier. Tokenet ligger i localStorage, så historikken overlever nye
+ * økter så lenge brukeren er på samme nettleser og maskin.
  */
 
 function getAnonymousToken(http: HttpClient): Observable<string> {
@@ -48,7 +47,20 @@ export const anonymousUserInterceptor: HttpInterceptorFn = (req, next) => {
     return next(req);
   }
 
-  return getAnonymousToken(inject(HttpClient)).pipe(
-    switchMap((token) => next(req.clone({ setHeaders: { [ANONYMOUS_USER_HEADER]: token } }))),
+  const http = inject(HttpClient);
+  const sendWithToken = (token: string) => next(req.clone({ setHeaders: { [ANONYMOUS_USER_HEADER]: token } }));
+
+  return getAnonymousToken(http).pipe(
+    switchMap((token) =>
+      sendWithToken(token).pipe(
+        // Serveren kjenner ikke tokenet. Uten et nytt ville hvert eksportkall
+        // feilet til brukeren selv tømte localStorage.
+        catchError((error: unknown) => {
+          if (!(error instanceof HttpErrorResponse) || error.status !== 401) return throwError(() => error);
+          clearAnonymousToken(token);
+          return getAnonymousToken(http).pipe(switchMap(sendWithToken));
+        }),
+      ),
+    ),
   );
 };

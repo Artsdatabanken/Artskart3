@@ -35,6 +35,8 @@ public partial class ArtskartDbContext : DbContext, IArtsKartDbContext
 
     public virtual DbSet<CsvExportJob> CsvExportJobs { get; set; }
 
+    public virtual DbSet<AnonymousExportSession> AnonymousExportSessions { get; set; }
+
     public virtual DbSet<SavedFilter> SavedFilters { get; set; }
 
     public virtual DbSet<Fab4exclude> Fab4excludes { get; set; }
@@ -292,6 +294,15 @@ public partial class ArtskartDbContext : DbContext, IArtsKartDbContext
             entity.Property(e => e.ExcelBlobPath).HasMaxLength(500);
             entity.Property(e => e.ErrorMessage).HasMaxLength(2000);
             entity.Property(e => e.Attempts).HasDefaultValue(0);
+        });
+
+        modelBuilder.Entity<AnonymousExportSession>(entity =>
+        {
+            entity.ToTable("AnonymousExportSession");
+
+            entity.HasIndex(e => e.TokenHash, "IX_AnonymousExportSession_TokenHash").IsUnique();
+
+            entity.Property(e => e.TokenHash).HasMaxLength(32).IsFixedLength();
         });
 
         modelBuilder.Entity<SavedFilter>(entity =>

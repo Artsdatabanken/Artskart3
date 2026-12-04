@@ -13,18 +13,55 @@ using NetTopologySuite.Geometries;
 namespace Artskart3.Infrastructure.Migrations
 {
     [DbContext(typeof(ArtskartDbContext))]
-    [Migration("20261125185806_BuildFacetCountCache")]
-    partial class BuildFacetCountCache
+    [Migration("20261203102442_AddAnonymousExportSession")]
+    partial class AddAnonymousExportSession
     {
         /// <inheritdoc />
         protected override void BuildTargetModel(ModelBuilder modelBuilder)
         {
 #pragma warning disable 612, 618
             modelBuilder
-                .HasAnnotation("ProductVersion", "10.0.7")
+                .HasAnnotation("ProductVersion", "10.0.15")
                 .HasAnnotation("Relational:MaxIdentifierLength", 128);
 
             SqlServerModelBuilderExtensions.UseIdentityColumns(modelBuilder);
+
+            modelBuilder.Entity("Artskart3.Core.Domain.Entities.AnonymousExportSession", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("int");
+
+                    SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<int>("Id"));
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("datetime2");
+
+                    b.Property<DateTime?>("DeletedAt")
+                        .HasColumnType("datetime2");
+
+                    b.Property<bool>("IsDeleted")
+                        .HasColumnType("bit");
+
+                    b.Property<byte[]>("TokenHash")
+                        .IsRequired()
+                        .HasMaxLength(32)
+                        .HasColumnType("binary(32)")
+                        .IsFixedLength();
+
+                    b.Property<DateTime>("UpdatedAt")
+                        .HasColumnType("datetime2");
+
+                    b.Property<Guid>("UserId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex(new[] { "TokenHash" }, "IX_AnonymousExportSession_TokenHash")
+                        .IsUnique();
+
+                    b.ToTable("AnonymousExportSession", (string)null);
+                });
 
             modelBuilder.Entity("Artskart3.Core.Domain.Entities.Area", b =>
                 {
@@ -1948,9 +1985,6 @@ namespace Artskart3.Infrastructure.Migrations
                     b.Property<bool>("ChangedByAnnotation")
                         .HasColumnType("bit");
 
-                    b.Property<int?>("ClassTaxonId")
-                        .HasColumnType("int");
-
                     b.Property<int?>("CoordinatePrecisionInMeters")
                         .HasColumnType("int");
 
@@ -1963,9 +1997,6 @@ namespace Artskart3.Infrastructure.Migrations
                     b.Property<int?>("FamilyTaxonId")
                         .HasColumnType("int");
 
-                    b.Property<int?>("FormTaxonId")
-                        .HasColumnType("int");
-
                     b.Property<int?>("GenusTaxonId")
                         .HasColumnType("int");
 
@@ -1975,20 +2006,11 @@ namespace Artskart3.Infrastructure.Migrations
                     b.Property<bool>("HiddenByAnnotation")
                         .HasColumnType("bit");
 
-                    b.Property<int?>("InfraclassTaxonId")
-                        .HasColumnType("int");
-
-                    b.Property<int?>("InfraorderTaxonId")
-                        .HasColumnType("int");
-
                     b.Property<int?>("InstitutionOrgId")
                         .HasColumnType("int");
 
                     b.Property<bool>("Introduced")
                         .HasColumnType("bit");
-
-                    b.Property<int?>("KingdomTaxonId")
-                        .HasColumnType("int");
 
                     b.Property<int?>("LocationId")
                         .HasColumnType("int");
@@ -1999,14 +2021,8 @@ namespace Artskart3.Infrastructure.Migrations
                     b.Property<int?>("OrderTaxonId")
                         .HasColumnType("int");
 
-                    b.Property<int?>("PhylumTaxonId")
-                        .HasColumnType("int");
-
                     b.Property<byte>("RegistrationStatusId")
                         .HasColumnType("tinyint");
-
-                    b.Property<int?>("SectionTaxonId")
-                        .HasColumnType("int");
 
                     b.Property<bool>("Sensitive")
                         .HasColumnType("bit");
@@ -2014,47 +2030,11 @@ namespace Artskart3.Infrastructure.Migrations
                     b.Property<int?>("SpeciesTaxonId")
                         .HasColumnType("int");
 
-                    b.Property<int?>("SubclassTaxonId")
-                        .HasColumnType("int");
-
-                    b.Property<int?>("SubfamilyTaxonId")
-                        .HasColumnType("int");
-
-                    b.Property<int?>("SubgenusTaxonId")
-                        .HasColumnType("int");
-
-                    b.Property<int?>("SubkingdomTaxonId")
-                        .HasColumnType("int");
-
-                    b.Property<int?>("SuborderTaxonId")
-                        .HasColumnType("int");
-
-                    b.Property<int?>("SubphylumTaxonId")
-                        .HasColumnType("int");
-
-                    b.Property<int?>("SubspeciesTaxonId")
-                        .HasColumnType("int");
-
-                    b.Property<int?>("SuperclassTaxonId")
-                        .HasColumnType("int");
-
-                    b.Property<int?>("SuperfamilyTaxonId")
-                        .HasColumnType("int");
-
-                    b.Property<int?>("SuperorderTaxonId")
-                        .HasColumnType("int");
-
                     b.Property<int>("TaxonGroupId")
-                        .HasColumnType("int");
-
-                    b.Property<int?>("TribeTaxonId")
                         .HasColumnType("int");
 
                     b.Property<bool>("UncertainIdentification")
                         .HasColumnType("bit");
-
-                    b.Property<int?>("VarietyTaxonId")
-                        .HasColumnType("int");
 
                     b.HasKey("ObservationId", "EntityTypeId", "EntityId");
 
@@ -2064,7 +2044,7 @@ namespace Artskart3.Infrastructure.Migrations
                         .HasAnnotation("SqlServer:Online", true);
 
                     SqlServerIndexBuilderExtensions.UseDataCompression(b.HasIndex("EntityTypeId", "EntityId", "DateTimeCollected", "ObservationId"), DataCompressionType.Page);
-                    SqlServerIndexBuilderExtensions.IncludeProperties(b.HasIndex("EntityTypeId", "EntityId", "DateTimeCollected", "ObservationId"), new[] { "TaxonGroupId", "CategoryId", "HiddenByAnnotation" });
+                    SqlServerIndexBuilderExtensions.IncludeProperties(b.HasIndex("EntityTypeId", "EntityId", "DateTimeCollected", "ObservationId"), new[] { "TaxonGroupId", "CategoryId", "HiddenByAnnotation", "OrderTaxonId", "InstitutionOrgId", "BasisOfRecordId", "CoordinatePrecisionInMeters" });
 
                     b.HasIndex("EntityTypeId", "EntityId", "TaxonGroupId", "CategoryId")
                         .HasDatabaseName("IX_ObservationEntityIndex_EntityLookup");
