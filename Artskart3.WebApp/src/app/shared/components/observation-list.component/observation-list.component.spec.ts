@@ -174,6 +174,12 @@ describe('Observation grouping', () => {
     expect(groups[0].count).toBe(10000);
     expect(groups[0].children[0].children[0].children).toHaveLength(10000);
   });
+
+  it('separates several collectors with commas in observation labels', () => {
+    const species = tree([record(1, { collector: 'John Apeland | Sven Haugen' })])[0]
+      .children[0].children[0];
+    expect(species.children[0].label).toContain('John Apeland, Sven Haugen');
+  });
 });
 
 describe('ObservationList', () => {

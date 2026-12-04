@@ -2,6 +2,7 @@ import { ALIEN_SPECIES_CATEGORY_ORDER, CATEGORY_ORDER, RED_LIST_CATEGORY_ORDER }
 import { RegistrationStatus, registrationStatusFromTags } from '@shared/helpers/registration-status/registration-status';
 import { localeFromLanguage } from '@shared/helpers/locale/locale';
 import { ObservationListInfoDto } from '@shared/types/api.types';
+import { formatCollectors } from '@shared/helpers/collector/format-collectors';
 
 export const OBSERVATION_GROUPINGS = ['taxonGroup', 'location', 'redList', 'alienSpecies'] as const;
 export type ObservationGrouping = (typeof OBSERVATION_GROUPINGS)[number];
@@ -171,7 +172,7 @@ export function buildObservationTree(
                       kind: 'observation',
                       status,
                       observationId: o.id,
-                      label: `${formatDate(o.dateTimeCollected) || t('unknownDate')}: ${o.collector?.trim() || t('unknownCollector')}`,
+                      label: `${formatDate(o.dateTimeCollected) || t('unknownDate')}: ${formatCollectors(o.collector) || t('unknownCollector')}`,
                       count: 1,
                       scientific: false,
                       badges: [],
