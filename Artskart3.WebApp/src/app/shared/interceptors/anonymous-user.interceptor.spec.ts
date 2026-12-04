@@ -35,15 +35,40 @@ describe('anonymousUserInterceptor', () => {
     localStorage.removeItem(STORAGE_KEY);
   });
 
-  it('henter token fra serveren ved første eksportkall og lagrer det', () => {
-    http.get('/api/export/csv/history').subscribe();
+  it('henter token fra serveren ved første eksportstart og lagrer det', () => {
+    http.post('/api/export/csv/start', {}).subscribe();
 
     httpTesting.expectOne(SESSION_URL).flush({ token: SERVER_TOKEN });
 
-    const req = httpTesting.expectOne('/api/export/csv/history');
+    const req = httpTesting.expectOne('/api/export/csv/start');
     expect(req.request.headers.get(ANONYMOUS_USER_HEADER)).toBe(SERVER_TOKEN);
     expect(localStorage.getItem(STORAGE_KEY)).toBe(SERVER_TOKEN);
-    req.flush([]);
+    req.flush({ jobId: 42 });
+  });
+
+  it('henter kolonner og forhåndsvisning uten å opprette en sesjon', () => {
+    http.get('/api/export/csv/columns').subscribe();
+    http.post('/api/export/csv/summary', {}).subscribe();
+
+    httpTesting.expectNone(SESSION_URL);
+    const columns = httpTesting.expectOne('/api/export/csv/columns');
+    const summary = httpTesting.expectOne('/api/export/csv/summary');
+    expect(columns.request.headers.has(ANONYMOUS_USER_HEADER)).toBe(false);
+    expect(summary.request.headers.has(ANONYMOUS_USER_HEADER)).toBe(false);
+    columns.flush([]);
+    summary.flush({});
+  });
+
+  it('oppretter ikke en sesjon for et statuskall uten token', () => {
+    let status: number | undefined;
+    http.get('/api/export/csv/42/status').subscribe({ error: (error) => (status = error.status) });
+
+    const req = httpTesting.expectOne('/api/export/csv/42/status');
+    expect(req.request.headers.has(ANONYMOUS_USER_HEADER)).toBe(false);
+    req.flush(null, { status: 401, statusText: 'Unauthorized' });
+
+    httpTesting.expectNone(SESSION_URL);
+    expect(status).toBe(401);
   });
 
   it('gjenbruker lagra token uten nytt serverkall', () => {
@@ -61,23 +86,23 @@ describe('anonymousUserInterceptor', () => {
     }
   });
 
-  it('bytter ut et token serveren avviser og prøver kallet på nytt', () => {
+  it('bytter ut et token serveren avviser ved eksportstart og prøver på nytt', () => {
     localStorage.setItem(STORAGE_KEY, UNKNOWN_TOKEN);
-    let history: unknown;
+    let result: unknown;
 
-    http.get('/api/export/csv/history').subscribe((response) => (history = response));
+    http.post('/api/export/csv/start', {}).subscribe((response) => (result = response));
 
-    const rejected = httpTesting.expectOne('/api/export/csv/history');
+    const rejected = httpTesting.expectOne('/api/export/csv/start');
     expect(rejected.request.headers.get(ANONYMOUS_USER_HEADER)).toBe(UNKNOWN_TOKEN);
     rejected.flush(null, { status: 401, statusText: 'Unauthorized' });
 
     httpTesting.expectOne(SESSION_URL).flush({ token: SERVER_TOKEN });
 
-    const retried = httpTesting.expectOne('/api/export/csv/history');
+    const retried = httpTesting.expectOne('/api/export/csv/start');
     expect(retried.request.headers.get(ANONYMOUS_USER_HEADER)).toBe(SERVER_TOKEN);
-    retried.flush([]);
+    retried.flush({ jobId: 42 });
 
-    expect(history).toEqual([]);
+    expect(result).toEqual({ jobId: 42 });
     expect(localStorage.getItem(STORAGE_KEY)).toBe(SERVER_TOKEN);
   });
 
@@ -85,24 +110,25 @@ describe('anonymousUserInterceptor', () => {
     localStorage.setItem(STORAGE_KEY, UNKNOWN_TOKEN);
     let status: number | undefined;
 
-    http.get('/api/export/csv/history').subscribe({ error: (error) => (status = error.status) });
+    http.post('/api/export/csv/start', {}).subscribe({ error: (error) => (status = error.status) });
 
-    httpTesting.expectOne('/api/export/csv/history').flush(null, { status: 401, statusText: 'Unauthorized' });
+    httpTesting.expectOne('/api/export/csv/start').flush(null, { status: 401, statusText: 'Unauthorized' });
     httpTesting.expectOne(SESSION_URL).flush({ token: SERVER_TOKEN });
-    httpTesting.expectOne('/api/export/csv/history').flush(null, { status: 401, statusText: 'Unauthorized' });
+    httpTesting.expectOne('/api/export/csv/start').flush(null, { status: 401, statusText: 'Unauthorized' });
 
     expect(status).toBe(401);
   });
 
-  it('sender ikke headeren for innloggede brukere', () => {
+  it('sender ikke anonym header når en innlogget bruker starter en eksport', () => {
     anonymous = false;
     localStorage.setItem(STORAGE_KEY, SERVER_TOKEN);
 
-    http.get('/api/export/csv/history').subscribe();
+    http.post('/api/export/csv/start', {}).subscribe();
 
-    const req = httpTesting.expectOne('/api/export/csv/history');
+    httpTesting.expectNone(SESSION_URL);
+    const req = httpTesting.expectOne('/api/export/csv/start');
     expect(req.request.headers.has(ANONYMOUS_USER_HEADER)).toBe(false);
-    req.flush([]);
+    req.flush({ jobId: 42 });
   });
 
   it('sender lagra token på claim-kallet også når brukeren er innlogget', () => {

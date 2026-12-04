@@ -78,7 +78,7 @@ describe('ExportService', () => {
     expect(consoleError).toHaveBeenCalledWith('Kunne ikke overføre anonyme eksporter', expect.any(HttpErrorResponse));
   });
 
-  it('does not claim when there is no stored token', async () => {
+  it('fetches authenticated history even without a stored anonymous token', async () => {
     localStorage.removeItem(STORAGE_KEY);
 
     const historyPromise = firstValueFrom(service.getHistory());
@@ -146,5 +146,29 @@ describe('ExportService', () => {
     httpTesting.expectNone('/api/export/csv/claim-anonymous');
     httpTesting.expectOne('/api/export/csv/history').flush([]);
     await expect(historyPromise).resolves.toEqual([]);
+  });
+
+  it('returns empty anonymous history without calling the API when there is no token', async () => {
+    session = null;
+    localStorage.removeItem(STORAGE_KEY);
+
+    const historyPromise = firstValueFrom(service.getHistory());
+
+    httpTesting.expectNone((req) => req.url.startsWith('/api/export/csv/'));
+    await expect(historyPromise).resolves.toEqual([]);
+  });
+
+  it('clears a rejected anonymous token without creating a session to load history', async () => {
+    session = null;
+
+    const historyPromise = firstValueFrom(service.getHistory());
+
+    const request = httpTesting.expectOne('/api/export/csv/history');
+    expect(request.request.headers.get('X-Anonymous-User-Id')).toBe(ANONYMOUS_USER_ID);
+    request.flush(null, { status: 401, statusText: 'Unauthorized' });
+
+    httpTesting.expectNone('/api/export/csv/anonymous-session');
+    await expect(historyPromise).resolves.toEqual([]);
+    expect(localStorage.getItem(STORAGE_KEY)).toBeNull();
   });
 });

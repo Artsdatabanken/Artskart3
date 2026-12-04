@@ -1,6 +1,6 @@
-import { HttpClient } from '@angular/common/http';
+import { HttpClient, HttpErrorResponse } from '@angular/common/http';
 import { Injectable, effect, inject, signal, untracked } from '@angular/core';
-import { Observable, Subscription, timer, switchMap, takeWhile, last, of, map, tap, finalize, shareReplay, catchError } from 'rxjs';
+import { Observable, Subscription, timer, switchMap, takeWhile, last, of, map, tap, finalize, shareReplay, catchError, throwError } from 'rxjs';
 import { TranslateService } from '@ngx-translate/core';
 import { CsvExportJobDto, CSV_EXPORT_STATUS, ExportSummaryDto, ObservationSearchFilter, StartExportRequestDto } from '../../types/api.types';
 import { AlertService } from '../alert/alert.service';
@@ -123,12 +123,24 @@ export class ExportService {
   }
 
   getHistory(): Observable<CsvExportJobDto[]> {
-    return this.withAnonymousClaim(() => this.http.get<CsvExportJobDto[]>(`${this.baseUrl}/history`));
+    const request = () => this.http.get<CsvExportJobDto[]>(`${this.baseUrl}/history`);
+    return this.withAnonymousClaim(request, () => {
+      const token = peekAnonymousToken();
+      if (!token) return of([]);
+
+      return request().pipe(
+        catchError((error: unknown) => {
+          if (!(error instanceof HttpErrorResponse) || error.status !== 401) return throwError(() => error);
+          clearAnonymousToken(token);
+          return of([]);
+        }),
+      );
+    });
   }
 
-  private withAnonymousClaim<T>(request: () => Observable<T>): Observable<T> {
+  private withAnonymousClaim<T>(request: () => Observable<T>, anonymousRequest = request): Observable<T> {
     return this.authService.getSession().pipe(
-      switchMap((session) => session ? this.claimAnonymousExports().pipe(switchMap(request)) : request()),
+      switchMap((session) => session ? this.claimAnonymousExports().pipe(switchMap(request)) : anonymousRequest()),
     );
   }
 
