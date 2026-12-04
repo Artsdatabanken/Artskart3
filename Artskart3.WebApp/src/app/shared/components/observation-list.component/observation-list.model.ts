@@ -1,7 +1,7 @@
 import { ALIEN_SPECIES_CATEGORY_ORDER, CATEGORY_ORDER, RED_LIST_CATEGORY_ORDER } from '@shared/constants/category-order.const';
-import { RegistrationStatus, registrationStatusFromTags } from '@shared/helpers/registration-status/registration-status';
+import { RegistrationStatus, registrationStatusFromId } from '@shared/helpers/registration-status/registration-status';
 import { localeFromLanguage } from '@shared/helpers/locale/locale';
-import { ObservationListInfoDto } from '@shared/types/api.types';
+import { ObservationSearchFilter, ObservationSummaryItemDto, ObservationSummaryRowDto } from '@shared/types/api.types';
 import { formatCollectors } from '@shared/helpers/collector/format-collectors';
 
 export const OBSERVATION_GROUPINGS = ['taxonGroup', 'location', 'redList', 'alienSpecies'] as const;
@@ -13,6 +13,7 @@ export interface ObservationSelection {
   readonly locationIds: readonly number[];
   readonly kind: 'point' | 'polygon' | 'selection';
   readonly geometryLabel: string;
+  readonly filter: ObservationSearchFilter;
 }
 
 export interface CategoryBadge {
@@ -20,9 +21,28 @@ export interface CategoryBadge {
   readonly label: string;
 }
 
+/** Which observations a species node holds, as the paged observations endpoint takes it. */
+export interface SpeciesQuery {
+  readonly locationIds: readonly number[];
+  readonly taxonId: number;
+  readonly registrationStatusId: number;
+  readonly taxonGroupId?: number;
+  readonly categoryIds?: readonly (number | null)[];
+}
+
+export type PageState = 'idle' | 'loading' | 'error';
+
+export interface SpeciesObservations {
+  readonly items: readonly ObservationSummaryItemDto[];
+  /** Null once every observation of the species is loaded. */
+  readonly next: { readonly page: number; readonly state: PageState } | null;
+}
+
+export type SpeciesObservationLookup = (query: SpeciesQuery, count: number) => SpeciesObservations;
+
 export interface ObservationTreeNode {
   readonly id: string;
-  readonly kind: 'group' | 'status' | 'species' | 'observation';
+  readonly kind: 'group' | 'status' | 'species' | 'observation' | 'more';
   readonly label: string;
   readonly count: number;
   readonly coordinatePrecision?: number;
@@ -33,42 +53,52 @@ export interface ObservationTreeNode {
   readonly categorySummary?: readonly string[];
   readonly children: readonly ObservationTreeNode[];
   readonly observationId?: number;
+  readonly query?: SpeciesQuery;
+  readonly page?: number;
+  readonly pageState?: PageState;
 }
 
-export function observationTreeIds(nodes: readonly ObservationTreeNode[]): number[] {
-  return nodes.flatMap((node) =>
-    node.kind === 'observation' && node.observationId != null ? [node.observationId] : observationTreeIds(node.children),
-  );
+export function speciesNodes(nodes: readonly ObservationTreeNode[]): ObservationTreeNode[] {
+  return nodes.flatMap((node) => (node.kind === 'species' ? [node] : speciesNodes(node.children)));
+}
+
+export function totalCount(rows: readonly ObservationSummaryRowDto[]): number {
+  return rows.reduce((sum, row) => sum + (row.count ?? 0), 0);
 }
 
 const STATUS_ORDER: RegistrationStatus[] = ['found', 'notRecovered', 'absent'];
+const STATUS_IDS: Record<RegistrationStatus, number> = { found: 1, absent: 2, notRecovered: 3 };
 const CATEGORY_TYPES = { redList: 1, alienSpecies: 2 } as const;
 type TranslateLabel = (key: string, params?: Record<string, string>) => string;
+type CategorizedRow = Pick<ObservationSummaryRowDto, 'categoryCode' | 'categoryTypeId'>;
 
-export function registrationStatus(observation: ObservationListInfoDto): RegistrationStatus {
-  return registrationStatusFromTags(observation.registrationType);
+export function registrationStatus(row: ObservationSummaryRowDto): RegistrationStatus {
+  return registrationStatusFromId(row.registrationStatusId);
 }
 
-export function hasUnknownCategory(observation: ObservationListInfoDto): boolean {
-  return (
-    !!observation.categoryCode &&
-    (!CATEGORY_ORDER.includes(observation.categoryCode) || (observation.categoryTypeId !== 1 && observation.categoryTypeId !== 2))
-  );
+export function hasUnknownCategory(row: CategorizedRow): boolean {
+  return !!row.categoryCode && (!CATEGORY_ORDER.includes(row.categoryCode) || (row.categoryTypeId !== 1 && row.categoryTypeId !== 2));
 }
+
+const noObservations: SpeciesObservationLookup = () => ({ items: [], next: { page: 0, state: 'idle' } });
+
+const distinctSorted = <T extends number | null>(values: readonly T[]): T[] =>
+  [...new Set(values)].sort((a, b) => (a ?? -Infinity) - (b ?? -Infinity));
 
 export function buildObservationTree(
-  observations: readonly ObservationListInfoDto[],
+  rows: readonly ObservationSummaryRowDto[],
   mode: ObservationGrouping,
   language: string,
   translate: TranslateLabel,
   formatDate: (value: string | null | undefined) => string,
+  observationsOf: SpeciesObservationLookup = noObservations,
 ): ObservationTreeNode[] {
   const t = (key: string, params?: Record<string, string>) => translate(`observationList.${key}`, params);
   const locale = localeFromLanguage(language);
   const collator = new Intl.Collator(locale);
   const categoryLabel = (code: string) => t(`categories.${code}`);
   const categoryRank = (code: string) => CATEGORY_ORDER.indexOf(code);
-  const badges = (records: readonly ObservationListInfoDto[]): CategoryBadge[] =>
+  const badges = (records: readonly ObservationSummaryRowDto[]): CategoryBadge[] =>
     [...new Set(records.map((o) => o.categoryCode).filter((code): code is string => !!code))]
       .sort((a, b) => categoryRank(b) - categoryRank(a) || collator.compare(a, b))
       .map((code) => ({
@@ -86,8 +116,8 @@ export function buildObservationTree(
       ...(unknown.length ? [`${t('unknownCategory')} (${unknown.join(', ')})`] : []),
     ];
   };
-  const groupBy = (records: readonly ObservationListInfoDto[], key: (o: ObservationListInfoDto) => string) => {
-    const groups = new Map<string, ObservationListInfoDto[]>();
+  const groupBy = (records: readonly ObservationSummaryRowDto[], key: (o: ObservationSummaryRowDto) => string) => {
+    const groups = new Map<string, ObservationSummaryRowDto[]>();
     for (const record of records) {
       const id = key(record);
       const group = groups.get(id);
@@ -96,7 +126,7 @@ export function buildObservationTree(
     }
     return groups;
   };
-  const topKey = (o: ObservationListInfoDto): string => {
+  const topKey = (o: ObservationSummaryRowDto): string => {
     if (mode === 'taxonGroup') return String(o.taxonGroupId ?? 'unknown');
     if (mode === 'location') return String(o.locationId ?? 'unknown');
     return o.categoryCode && !hasUnknownCategory(o) && o.categoryTypeId === CATEGORY_TYPES[mode]
@@ -105,30 +135,33 @@ export function buildObservationTree(
         ? 'NE'
         : 'NR';
   };
-  const topLabel = (key: string, first: ObservationListInfoDto): string => {
+  const topLabel = (key: string, first: ObservationSummaryRowDto): string => {
     if (mode === 'taxonGroup') return first.taxonGroupName?.trim() || t('unknownTaxonGroup');
     if (mode === 'location') return first.locality?.trim() || t('unknownLocality');
     return categoryLabel(key);
   };
+  const speciesQuery = (status: RegistrationStatus, records: readonly ObservationSummaryRowDto[]): SpeciesQuery => ({
+    locationIds: distinctSorted(records.map((o) => o.locationId ?? 0)),
+    taxonId: records[0].taxonId ?? 0,
+    registrationStatusId: STATUS_IDS[status],
+    ...(mode === 'taxonGroup' ? { taxonGroupId: records[0].taxonGroupId } : {}),
+    ...(mode === 'redList' || mode === 'alienSpecies' ? { categoryIds: distinctSorted(records.map((o) => o.categoryId ?? null)) } : {}),
+  });
   const compareNodes = (a: ObservationTreeNode, b: ObservationTreeNode) =>
     collator.compare(a.label, b.label) || collator.compare(a.id, b.id);
-  const dateValue = (value: string | null | undefined): number => {
-    const timestamp = value ? Date.parse(value) : NaN;
-    return Number.isNaN(timestamp) ? -Infinity : timestamp;
-  };
-  return [...groupBy(observations, topKey)]
+  return [...groupBy(rows, topKey)]
     .map(([key, records]): ObservationTreeNode => {
       const id = `${mode}/${key}`;
       const first = records[0];
       const statuses = groupBy(records, registrationStatus);
       const statusSummary = STATUS_ORDER.filter((status) => status !== 'found' && statuses.has(status))
-        .map((status, index) => `${index ? t(status).toLocaleLowerCase(locale) : t(status)} (${statuses.get(status)!.length})`)
+        .map((status, index) => `${index ? t(status).toLocaleLowerCase(locale) : t(status)} (${totalCount(statuses.get(status)!)})`)
         .join(', ');
       return {
         id,
         kind: 'group',
         label: topLabel(key, first),
-        count: records.length,
+        count: totalCount(records),
         coordinatePrecision: mode === 'location' ? (first.coordinatePrecision ?? undefined) : undefined,
         scientific: false,
         statusSummary: statusSummary || undefined,
@@ -143,31 +176,29 @@ export function buildObservationTree(
             kind: 'status',
             status,
             label: t(status),
-            count: statusRecords.length,
+            count: totalCount(statusRecords),
             scientific: false,
             badges: statusBadges,
             categorySummary: categorySummary(statusBadges),
-            children: [...groupBy(statusRecords, (o) => String(o.taxonId ?? `unknown-${o.id}`))]
+            children: [...groupBy(statusRecords, (o) => String(o.taxonId))]
               .map(([taxonId, speciesRecords]): ObservationTreeNode => {
                 const species = speciesRecords[0];
                 const speciesId = `${statusId}/${taxonId}`;
-                const displayName = species.displayName?.trim();
                 const popularName = species.preferredPopularName?.trim();
                 const scientificName = species.scientificName?.trim();
+                const count = totalCount(speciesRecords);
+                const query = speciesQuery(status, speciesRecords);
+                const { items, next } = observationsOf(query, count);
                 return {
                   id: speciesId,
                   kind: 'species',
-                  count: speciesRecords.length,
-                  label: displayName || popularName || scientificName || t('unknownSpecies'),
+                  count,
+                  label: popularName || scientificName || t('unknownSpecies'),
                   scientific: !popularName && !!scientificName,
                   badges: badges(speciesRecords),
-                  children: [...speciesRecords]
-                    .sort((a, b) => {
-                      const aDate = dateValue(a.dateTimeCollected);
-                      const bDate = dateValue(b.dateTimeCollected);
-                      return (aDate === bDate ? 0 : aDate > bDate ? -1 : 1) || (b.id ?? 0) - (a.id ?? 0);
-                    })
-                    .map((o) => ({
+                  query,
+                  children: [
+                    ...items.map((o): ObservationTreeNode => ({
                       id: `${speciesId}/${o.id}`,
                       kind: 'observation',
                       status,
@@ -178,6 +209,23 @@ export function buildObservationTree(
                       badges: [],
                       children: [],
                     })),
+                    ...(next
+                      ? [
+                          {
+                            id: `${speciesId}/more`,
+                            kind: 'more' as const,
+                            label: t(next.state === 'error' ? 'pageError' : next.state === 'loading' ? 'loading' : 'showMore'),
+                            count: 0,
+                            scientific: false,
+                            badges: [],
+                            children: [],
+                            query,
+                            page: next.page,
+                            pageState: next.state,
+                          },
+                        ]
+                      : []),
+                  ],
                 };
               })
               .sort(compareNodes),
