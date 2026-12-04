@@ -1,8 +1,10 @@
 import { ComponentFixture, TestBed } from '@angular/core/testing';
+import { provideHttpClient } from '@angular/common/http';
+import { provideHttpClientTesting } from '@angular/common/http/testing';
 import { CUSTOM_ELEMENTS_SCHEMA } from '@angular/core';
 import { provideTranslateService } from '@ngx-translate/core';
 import { provideRouter, Router } from '@angular/router';
-import { Subject, throwError, of } from 'rxjs';
+import { NEVER, Subject, throwError, of } from 'rxjs';
 import { NbicMapComponent, LayerDef } from '@artsdatabanken/nbic-map-component';
 import type { PlaceSearchResult } from '@artsdatabanken/nbic-map-component';
 import { MapComponent } from './map.component';
@@ -46,6 +48,7 @@ import type { GeolocationMapControl } from './controls/geolocation.control';
 import { MAP_CONSTANTS } from '@core/constants/map-constants';
 import { MapLayerService } from '@shared/services/map/map-layer.service';
 import { ApiClientService } from '@core/services/api-client.service';
+import { LoggingService } from '@shared/logging.service';
 
 const dispatchImageEvent = (source: ImageWMS, type: ImageSourceEventTypes, image: ImageWrapper) =>
   source.dispatchEvent(new ImageSourceEvent(type, image));
@@ -81,6 +84,8 @@ describe('MapComponent lifecycle', () => {
       providers: [
         provideTranslateService(),
         provideRouter([]),
+        provideHttpClient(),
+        provideHttpClientTesting(),
         { provide: SharedMapService, useValue: { getNibToken: () => '' } },
         {
           provide: ApiClientService,
@@ -230,8 +235,17 @@ describe('MapComponent', () => {
     await TestBed.configureTestingModule({
       imports: [MapComponent, MapToolbarComponent],
       schemas: [CUSTOM_ELEMENTS_SCHEMA],
-      providers: [provideTranslateService(), provideRouter([])],
+      providers: [
+        provideTranslateService(),
+        provideRouter([]),
+        provideHttpClient(),
+        provideHttpClientTesting(),
+        { provide: SharedMapService, useValue: { getNibToken: () => '' } },
+      ],
     }).compileComponents();
+    const observations = TestBed.inject(ObservationService);
+    vi.spyOn(observations, 'getDetail').mockReturnValue(NEVER);
+    vi.spyOn(observations, 'getAnnotations').mockReturnValue(of([]));
 
     fixture = TestBed.createComponent(MapComponent);
     component = fixture.componentInstance;
@@ -1194,6 +1208,7 @@ describe('MapComponent', () => {
         .mockReturnValueOnce(first).mockReturnValueOnce(second)
         .mockReturnValueOnce(throwError(() => new Error('Failed')))
         .mockReturnValueOnce(of([{ id: 4 }]));
+      const logError = vi.spyOn(TestBed.inject(LoggingService), 'error').mockImplementation(() => undefined);
       access().setupObservationRequests();
       click([{ layerId: 'area-markers-locations', feature: point(1) }]);
       expect(component.observationRequestState()).toBe('loading');
@@ -1207,6 +1222,7 @@ describe('MapComponent', () => {
       expect(component.showObservationList()).toBe(false);
       click([{ layerId: 'area-markers-locations', feature: point(3) }]);
       expect(component.observationRequestState()).toBe('error');
+      expect(logError).toHaveBeenCalledWith('Failed to fetch observations for locations', 'MapComponent', expect.any(Error));
       component.retryObservations();
       expect(component.observationRequestState()).toBe('ready');
       expect(component.observationList()).toEqual([{ id: 4 }]);
@@ -1391,11 +1407,13 @@ describe('MapComponent', () => {
       vi.spyOn(areasService, 'getAreaMarkers').mockReturnValueOnce(
         throwError(() => new Error('503 Service Unavailable'))
       );
+      const logError = vi.spyOn(TestBed.inject(LoggingService), 'error').mockImplementation(() => undefined);
 
       fetchCounts$.next({ requests: [{ dataZoomLevel: ApiZoomLevel.Municipalities, apiZoomLevel: ApiZoomLevel.Municipalities }], extent: testExtent });
       vi.advanceTimersByTime(300);
 
       expect(updateGeoJSONLayerSpy).not.toHaveBeenCalled();
+      expect(logError).toHaveBeenCalledWith('Failed to load area markers for zoom level 2:', 'MapComponent', expect.any(Error));
 
       // Second call succeeds — pipeline should still be alive
       const locations = new VectorSource<Feature>();
@@ -1969,6 +1987,7 @@ describe('MapComponent', () => {
         };
         vi.spyOn(component as unknown as { rebuildAllLayers(): void }, 'rebuildAllLayers').mockImplementation(() => undefined);
         vi.spyOn(TestBed.inject(AreasService), 'getLocationCount').mockReturnValue(throwError(() => new Error('503')));
+        const logError = vi.spyOn(TestBed.inject(LoggingService), 'error').mockImplementation(() => undefined);
         priv.setupLocationCountPipeline();
         priv.locationCountResult.set({ count: 5, truncated: false });
         component['clusteringEnabled'].set(false);
@@ -1978,6 +1997,7 @@ describe('MapComponent', () => {
 
         expect(component['clusteringLock']()).toBe('unknownCount');
         expect(component['clusteringEnabled']()).toBe(true);
+        expect(logError).toHaveBeenCalledWith('Failed to fetch location count:', 'MapComponent', expect.any(Error));
       } finally {
         vi.useRealTimers();
       }
@@ -2217,12 +2237,14 @@ describe('MapComponent', () => {
       component['mapReady'] = true;
       vi.spyOn(component as unknown as { rebuildAllLayers(): void }, 'rebuildAllLayers').mockImplementation(() => undefined);
       vi.spyOn(component as unknown as { loadWebglLayerModule(): Promise<unknown> }, 'loadWebglLayerModule').mockRejectedValue(new Error('chunk failed'));
+      const logError = vi.spyOn(TestBed.inject(LoggingService), 'error').mockImplementation(() => undefined);
 
       component['clusteringEnabled'].set(false);
       TestBed.tick();
 
       await vi.waitFor(() => expect(component['clusteringEnabled']()).toBe(true));
       expect(component.map.adoptLayer).not.toHaveBeenCalled();
+      expect(logError).toHaveBeenCalledWith('Failed to load the WebGL locations layer:', 'MapComponent', expect.any(Error));
     });
   });
 

@@ -6,6 +6,7 @@ import { RouterTestingHarness } from '@angular/router/testing';
 import { TranslateModule } from '@ngx-translate/core';
 import { Observable, of, Subject, throwError } from 'rxjs';
 import { HttpErrorResponse } from '@angular/common/http';
+import { LoggingService } from '@shared/logging.service';
 import { ObservationService } from '@shared/services/observation/observation.service';
 import { ObservationDetailDto } from '@shared/types/api.types';
 import { ObservationPanelComponent } from './observation-panel.component';
@@ -60,9 +61,11 @@ describe('ObservationPanel', () => {
     expect(panel.count()).toBe(1);
     panel.move(1);
     expect(getDetail).toHaveBeenCalledTimes(1);
+    const logWarn = vi.spyOn(TestBed.inject(LoggingService), 'warn').mockImplementation(() => undefined);
     await harness.navigateByUrl('/?observationId=invalid', ObservationPanelComponent);
     expect(panel.state()).toBe('notFound');
     expect(getDetail).toHaveBeenCalledTimes(1);
+    expect(logWarn).toHaveBeenCalledWith('Invalid observation URL parameter', 'ObservationPanel', 'invalid');
   });
 
   it('resolves an external occurrenceId link and replaces it with the observation ID', async () => {
@@ -87,8 +90,10 @@ describe('ObservationPanel', () => {
 
   it('surfaces an unknown occurrenceId and removes it when dismissed', async () => {
     findIdByOccurrenceId.mockReturnValueOnce(throwError(() => new HttpErrorResponse({ status: 404 })));
+    const logWarn = vi.spyOn(TestBed.inject(LoggingService), 'warn').mockImplementation(() => undefined);
     await harness.navigateByUrl('/?occurrenceId=unknown', ObservationPanelComponent);
     expect(panel.state()).toBe('notFound');
+    expect(logWarn).toHaveBeenCalledWith('Observation not found', 'ObservationPanel', null);
     expect(getDetail).not.toHaveBeenCalled();
     panel.dismiss();
     await harness.fixture.whenStable();
@@ -118,8 +123,10 @@ describe('ObservationPanel', () => {
 
   it('retries a failed occurrenceId lookup', async () => {
     findIdByOccurrenceId.mockReturnValueOnce(throwError(() => new HttpErrorResponse({ status: 500 })));
+    const logError = vi.spyOn(TestBed.inject(LoggingService), 'error').mockImplementation(() => undefined);
     await harness.navigateByUrl('/?occurrenceId=flaky', ObservationPanelComponent);
     expect(panel.state()).toBe('error');
+    expect(logError).toHaveBeenCalledWith('Failed to load observation details', 'ObservationPanel', expect.any(HttpErrorResponse));
     panel.retryDetails();
     await vi.waitFor(() => expect(panel.detail()?.id).toBe(42));
     expect(findIdByOccurrenceId).toHaveBeenCalledTimes(2);
@@ -127,9 +134,11 @@ describe('ObservationPanel', () => {
 
   it('retains its component across URL changes and surfaces missing records', async () => {
     getDetail.mockReturnValueOnce(throwError(() => new HttpErrorResponse({ status: 404 })));
+    const logWarn = vi.spyOn(TestBed.inject(LoggingService), 'warn').mockImplementation(() => undefined);
     const same = await harness.navigateByUrl('/?observationId=42', ObservationPanelComponent);
     expect(same).toBe(panel);
     expect(panel.state()).toBe('notFound');
+    expect(logWarn).toHaveBeenCalledWith('Observation not found', 'ObservationPanel', null);
     await harness.navigateByUrl('/?observationId=43', ObservationPanelComponent);
     expect(panel.detail()?.id).toBe(43);
   });

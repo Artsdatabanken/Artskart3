@@ -8,6 +8,7 @@ import { GalleryViewComponent } from './gallery-view.component';
 import { FilterStateService } from '../../services/filter-state/filter-state.service';
 import { MapViewService } from '../../services/map-view/map-view.service';
 import { ObservationImageDto, PagedObservationImageResponse } from '../../types/api.types';
+import { LoggingService } from '../../logging.service';
 
 const IMAGES_URL = '/api/Search/ObservationImages';
 
@@ -94,10 +95,12 @@ describe('GalleryViewComponent', () => {
   it('falls back to the stored image when the origin fails', async () => {
     const item = image(1, 10);
     await respond(page([item]));
+    const logWarn = vi.spyOn(TestBed.inject(LoggingService), 'warn').mockImplementation(() => undefined);
 
     component.fail(item, 'https://example.org/10.jpg');
 
     expect(component.source(item)).toBe('/api/observations/1/media/10/image');
+    expect(logWarn).toHaveBeenCalledWith('Observation image unavailable', 'GalleryView', { observationId: 1, mediaId: 10 });
   });
 
   async function loadImage(card = 0): Promise<void> {
@@ -118,6 +121,7 @@ describe('GalleryViewComponent', () => {
     const withoutOrigin = image(1, 10, null);
     const failedOrigin = image(2, 20);
     await respond(page([withoutOrigin, failedOrigin]));
+    vi.spyOn(TestBed.inject(LoggingService), 'warn').mockImplementation(() => undefined);
     component.fail(failedOrigin, 'https://example.org/20.jpg');
     await fixture.whenStable();
 
@@ -181,11 +185,13 @@ describe('GalleryViewComponent', () => {
     await loadImage();
     fixture.nativeElement.querySelector('.enlarge').click();
     component.step(1);
+    const logWarn = vi.spyOn(TestBed.inject(LoggingService), 'warn').mockImplementation(() => undefined);
 
     component.viewerFailed();
 
     expect(component.viewer()?.src).toBe('https://example.org/30.jpg');
     expect(component.source(failing)).toBe('/api/observations/2/media/20/image');
+    expect(logWarn).toHaveBeenCalledWith('Observation image unavailable', 'GalleryView', { observationId: 2, mediaId: 20 });
   });
 
   it('asks the map to show the observation with its coordinate precision', async () => {
