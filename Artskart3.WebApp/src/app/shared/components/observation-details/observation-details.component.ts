@@ -21,6 +21,8 @@ import { LoggingService } from '@shared/logging.service';
 import { ViewPreferencesService } from '@shared/services/view-preferences/view-preferences.service';
 import { RegistrationStatus, registrationStatusFromTags } from '@shared/helpers/registration-status/registration-status';
 import { formatCollectors } from '@shared/helpers/collector/format-collectors';
+import { formatPeriod } from '@shared/helpers/date-period/format-period';
+import { localeFromLanguage } from '@shared/helpers/locale/locale';
 import { originalLinkKey } from '@shared/helpers/original-site/original-site';
 import { RegistrationMarkerComponent } from '../registration-marker/registration-marker.component';
 import { RiskCategoryBadgeComponent } from '../risk-category-badge/risk-category-badge.component';
@@ -36,6 +38,11 @@ interface AnnotationView {
   date: string;
   comment: string;
   changes: ObservationAnnotationChangeDto[];
+}
+
+interface PluralForms {
+  one: string;
+  other: string;
 }
 
 interface DetailRow {
@@ -138,6 +145,8 @@ export class ObservationDetailsComponent {
       text == null || text === ''
         ? { label, value: this.translate.instant(`observationDetails.${emptyKey}`), empty: true }
         : { label, value: String(text), empty: false };
+    const rowIfGiven = (label: string, text: string | null | undefined): DetailRow[] => (text ? [row(label, text)] : []);
+    const period = formatPeriod(d?.collectedPeriod, language);
     const quality =
       d?.quality != null && d.quality >= 0 && d.quality <= 3 ? this.translate.instant(`observationDetails.qualities.${d.quality}`) : '';
     const validated = d?.tags?.includes('Validated') ? this.translate.instant('observationDetails.validated') : '';
@@ -156,20 +165,27 @@ export class ObservationDetailsComponent {
             status,
             note: status === 'found' ? '' : this.translate.instant(NOT_FOUND_DESCRIPTION_KEYS[status]).toLocaleLowerCase(language),
           },
-          row('date', new LocaleDatePipe().transform(d?.collected, language)),
+          period ? row('period', period) : row('date', new LocaleDatePipe().transform(d?.collected, language)),
           row('collector', formatCollectors(d?.collector)),
-          row('basis', this.lookup('basisOfRecordName', d?.basisOfRecord)),
-          row('activity', d?.behaviors?.map((name) => this.lookup('behaviorName', name)).join(', ')),
+          ...rowIfGiven('identifiedBy', d?.identifiedBy && [d.identifiedBy, d.identifiedYear].filter((part) => part != null).join(', ')),
+          ...rowIfGiven('identificationRemarks', d?.identificationRemarks),
+          row('basis', this.lookup('sidebar.basisOfRecordName', d?.basisOfRecord)),
+          row('activity', this.activity(d, language)),
+          ...rowIfGiven('count', this.countWithUnit(d, language)),
           row(
             'quality',
             [quality, validated, warning].filter(Boolean).join(' · ') || this.translate.instant('observationDetails.noKnownIssues'),
           ),
+          ...rowIfGiven('habitat', d?.habitat),
+          ...rowIfGiven('substrate', d?.substrate),
+          ...rowIfGiven('notes', d?.notes),
         ],
       },
       {
         id: 'place',
         rows: [
           row('locality', d?.locality),
+          ...rowIfGiven('protectedAreas', d?.protectedAreas?.join(', ')),
           row('municipality', d?.municipalities?.join(', ')),
           row('county', d?.counties?.join(', ')),
           row('latitude', d?.point?.latitude),
@@ -184,6 +200,7 @@ export class ObservationDetailsComponent {
           row('projects', d?.projects?.join(', '), 'noProjects'),
           row('dataset', d?.dataset, 'noDataset'),
           row('catalogNumber', d?.catalogNumber),
+          ...rowIfGiven('occurrenceId', d?.occurrenceId),
         ],
       },
     ];
@@ -276,10 +293,32 @@ export class ObservationDetailsComponent {
     if (view) this.mapFailed(view);
   }
 
-  private lookup(group: string, name: string | null | undefined): string {
+  private activity(detail: ObservationDetailDto | null, language: string): string {
+    const behaviors = detail?.behaviors?.map((name) => this.lookup('sidebar.behaviorName', name)) ?? [];
+    const activity = this.lookup('observationDetails.activities', detail?.activity);
+    const repeated = behaviors.some((behavior) => behavior.toLocaleLowerCase(language) === activity.toLocaleLowerCase(language));
+    if (!activity || repeated) return behaviors.join(', ');
+    return behaviors.length ? `${behaviors.join(', ')} – ${activity.toLocaleLowerCase(language)}` : activity;
+  }
+
+  private countWithUnit(detail: ObservationDetailDto | null, language: string): string | null | undefined {
+    const unit = detail?.countUnit;
+    if (!detail?.count || !unit) return detail?.count;
+    const key = `observationDetails.countUnits.${unit.toLowerCase()}`;
+    const label: unknown = this.translate.instant(key);
+    const form = new Intl.PluralRules(localeFromLanguage(language)).select(Number(detail.count.replace(',', '.')));
+    const translated = isPluralForms(label) ? label[form === 'one' ? 'one' : 'other'] : label === key ? unit : String(label);
+    return `${detail.count} ${translated}`;
+  }
+
+  private lookup(prefix: string, name: string | null | undefined): string {
     if (!name) return '';
-    const key = `sidebar.${group}.${name.toLowerCase()}`;
+    const key = `${prefix}.${name.toLowerCase()}`;
     const label: string = this.translate.instant(key);
     return label === key ? name : label;
   }
+}
+
+function isPluralForms(value: unknown): value is PluralForms {
+  return typeof value === 'object' && value !== null && 'one' in value && 'other' in value;
 }

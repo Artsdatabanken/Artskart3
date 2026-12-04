@@ -98,6 +98,64 @@ public sealed class ObservationDetailsEndpointTests(DatabaseFixture db) : IAsync
     }
 
     [Fact]
+    public async Task Get_ReadsObservationDetailFreeTextAndProtectedAreas()
+    {
+        using var scope = factory.Services.CreateScope();
+        var context = scope.ServiceProvider.GetRequiredService<ArtskartDbContext>();
+        var observation = await context.Observations.Include(o => o.Location!).ThenInclude(l => l.Areas)
+            .SingleAsync(o => o.Id == ObservationId);
+        var detailRow = new ObservationDetail
+        {
+            Id = ObservationId,
+            AssociatedReferences = "",
+            IdentifiedBy = "Leif Galten Validator: Frode Falkenberg",
+            IndividualCount = "3",
+            Notes = "Omtrent midt på sletta Activity: Display/Song. Validationstatus: Approved Documented",
+            Habitat = "Bjørke oreskog Substratbeskrivelse:Bjørkelåg",
+            DynamicProperties = """
+                {"EventDate":"2010-09-02/2010-09-05","Activity":"Call","habitatRemark":"Bjørke oreskog",
+                 "substrateRemark":"Bjørkelåg","OrganismQuantityType":"Plants"}
+                """,
+        };
+        var protectedArea = new Area
+        {
+            DocumentId = "Areas/test-745", Fid = "Naturbase VV-TEST-745", Name = "Testmarka naturreservat", AreaTypeId = 3,
+            ParentFid = "", Bbox = "", IsCurrent = true, SyncDateTime = DateTime.UtcNow, TimeStamp = DateTime.UtcNow,
+        };
+        context.ObservationDetails.Add(detailRow);
+        observation.Location!.Areas.Add(protectedArea);
+        await context.SaveChangesAsync();
+        try
+        {
+            (await GetDetailAsync()).Should().BeEquivalentTo(new
+            {
+                IdentifiedBy = "Leif Galten",
+                IdentifiedYear = observation.DatetimeIdentified?.Year,
+                IdentificationRemarks = "Validator: Frode Falkenberg",
+                CollectedPeriod = new ObservationPeriodDto("2010-09-02", "2010-09-05"),
+                Activity = "Call",
+                Count = "3",
+                CountUnit = "Plants",
+                Habitat = "Bjørke oreskog",
+                Substrate = "Bjørkelåg",
+                Notes = "Omtrent midt på sletta",
+                ProtectedAreas = new[] { "Testmarka naturreservat" },
+                // Lokaliteten har også de historiske områdene «Vestfold og Telemark» og et eldre «Skien».
+                Counties = new[] { "Telemark" },
+                Municipalities = new[] { "Skien" },
+                observation.OccurrenceId,
+            });
+        }
+        finally
+        {
+            observation.Location.Areas.Remove(protectedArea);
+            context.Remove(protectedArea);
+            context.ObservationDetails.Remove(detailRow);
+            await context.SaveChangesAsync();
+        }
+    }
+
+    [Fact]
     public async Task FindByOccurrenceId_MatchesOccurrenceIdOrProxyId()
     {
         using var scope = factory.Services.CreateScope();

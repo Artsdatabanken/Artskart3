@@ -20,42 +20,56 @@ public sealed partial class ObservationDetailsRepository(
     {
         // Only public Observation/Location data; never join SensitiveObservationData.
         var observation = context.Set<Observation>().AsNoTracking().Where(o => o.Id == id && !o.IsDeleted);
-        var detail = await observation.Select(o => new ObservationDetailDto
+        var row = await observation.Select(o => new
         {
-            Id = o.Id,
-            PopularName = o.Taxon.PreferredPopularName,
-            ScientificName = o.Taxon.ValidScientificName != null
-                ? o.Taxon.ValidScientificName.Replace("<i>", "").Replace("</i>", "") : null,
-            Author = o.Taxon.ValidScientificNameAuthorship,
-            // Imported legacy taxon keys are public Artsdatabanken IDs until ExternalTaxonId is populated.
-            ExternalTaxonId = o.Taxon.ExternalTaxonId > 0 ? o.Taxon.ExternalTaxonId : o.TaxonId,
-            CategoryCode = o.Category != null ? o.Category.Code : null,
-            CategoryTypeId = o.Category != null ? o.Category.CategoryTypeId : null,
-            Collected = o.DateTimeCollected,
-            Collector = o.ObservationDetail != null ? o.ObservationDetail.Collector : null,
-            BasisOfRecord = o.BasisOfRecord.Name,
-            Behaviors = o.Behaviors.Where(b => !b.IsDeleted).OrderBy(b => b.Id).Select(b => b.Name).ToList(),
-            Quality = o.ObservationQualityTypeId,
-            Tags = o.Tags.Where(t => !t.IsDeleted).OrderBy(t => t.Id).Select(t => t.Name).ToList(),
-            HasErrors = o.HasErrors,
-            LocationId = o.LocationId,
-            Locality = o.Location != null ? o.Location.Locality : null,
-            Counties = o.Location != null
-                ? o.Location.Areas.Where(a => !a.IsDeleted && a.IsCurrent && a.AreaTypeId == 2)
-                    .OrderBy(a => a.Name).Select(a => a.Name).ToList() : new List<string>(),
-            Municipalities = o.Location != null
-                ? o.Location.Areas.Where(a => !a.IsDeleted && a.IsCurrent && a.AreaTypeId == 1)
-                    .OrderBy(a => a.Name).Select(a => a.Name).ToList() : new List<string>(),
-            Point = new ObservationPointDto(o.Latitude, o.Longitude, o.East, o.North),
-            CoordinatePrecision = o.CoordinatePrecisionInMeters,
-            Institution = context.Set<Organization>().Where(org => org.Id == o.InstitutionOrgId && !org.IsDeleted)
-                .Select(org => org.Name).FirstOrDefault(),
-            Dataset = context.Set<Organization>().Where(org => org.Id == o.DatasetOrgId && !org.IsDeleted)
-                .Select(org => org.Name).FirstOrDefault(),
-            CatalogNumber = o.CatalogNumber,
-            OriginalUrl = OriginalObservationUrl.FromAssociatedReferences(o.ObservationDetail != null ? o.ObservationDetail.AssociatedReferences : null),
+            Detail = new ObservationDetailDto
+            {
+                Id = o.Id,
+                PopularName = o.Taxon.PreferredPopularName,
+                ScientificName = o.Taxon.ValidScientificName != null
+                    ? o.Taxon.ValidScientificName.Replace("<i>", "").Replace("</i>", "") : null,
+                Author = o.Taxon.ValidScientificNameAuthorship,
+                // Imported legacy taxon keys are public Artsdatabanken IDs until ExternalTaxonId is populated.
+                ExternalTaxonId = o.Taxon.ExternalTaxonId > 0 ? o.Taxon.ExternalTaxonId : o.TaxonId,
+                CategoryCode = o.Category != null ? o.Category.Code : null,
+                CategoryTypeId = o.Category != null ? o.Category.CategoryTypeId : null,
+                Collected = o.DateTimeCollected,
+                Collector = o.ObservationDetail != null ? o.ObservationDetail.Collector : null,
+                IdentifiedYear = o.DatetimeIdentified != null ? o.DatetimeIdentified.Value.Year : null,
+                BasisOfRecord = o.BasisOfRecord.Name,
+                Behaviors = o.Behaviors.Where(b => !b.IsDeleted).OrderBy(b => b.Id).Select(b => b.Name).ToList(),
+                Quality = o.ObservationQualityTypeId,
+                Tags = o.Tags.Where(t => !t.IsDeleted).OrderBy(t => t.Id).Select(t => t.Name).ToList(),
+                HasErrors = o.HasErrors,
+                LocationId = o.LocationId,
+                Locality = o.Location != null ? o.Location.Locality : null,
+                Point = new ObservationPointDto(o.Latitude, o.Longitude, o.East, o.North),
+                CoordinatePrecision = o.CoordinatePrecisionInMeters,
+                Institution = context.Set<Organization>().Where(org => org.Id == o.InstitutionOrgId && !org.IsDeleted)
+                    .Select(org => org.Name).FirstOrDefault(),
+                Dataset = context.Set<Organization>().Where(org => org.Id == o.DatasetOrgId && !org.IsDeleted)
+                    .Select(org => org.Name).FirstOrDefault(),
+                CatalogNumber = o.CatalogNumber,
+                OccurrenceId = o.OccurrenceId,
+                OriginalUrl = OriginalObservationUrl.FromAssociatedReferences(o.ObservationDetail != null ? o.ObservationDetail.AssociatedReferences : null),
+            },
+            Source = o.ObservationDetail != null
+                ? new ObservationDetailSource(o.Sensitive, o.ObservationDetail.IdentifiedBy, o.ObservationDetail.IndividualCount,
+                    o.ObservationDetail.Notes, o.ObservationDetail.Habitat, o.ObservationDetail.DynamicProperties)
+                : new ObservationDetailSource(o.Sensitive, null, null, null, null, null),
+            Areas = o.Location != null
+                ? o.Location.Areas.Where(a => !a.IsDeleted && a.IsCurrent && a.AreaTypeId <= 3)
+                    .OrderBy(a => a.Name).Select(a => new { a.AreaTypeId, a.Name }).ToList()
+                : null,
         }).AsSplitQuery().SingleOrDefaultAsync(cancellationToken);
-        if (detail is null) return null;
+        if (row is null) return null;
+
+        var detail = row.Detail;
+        var areas = row.Areas ?? [];
+        detail.Municipalities = areas.Where(a => a.AreaTypeId == 1).Select(a => a.Name).ToList();
+        detail.Counties = areas.Where(a => a.AreaTypeId == 2).Select(a => a.Name).ToList();
+        detail.ProtectedAreas = areas.Where(a => a.AreaTypeId == 3).Select(a => a.Name).ToList();
+        ObservationDetailText.Apply(detail, row.Source);
 
         detail.Projects = await (
             from project in context.Set<ObservationProject>().AsNoTracking()
