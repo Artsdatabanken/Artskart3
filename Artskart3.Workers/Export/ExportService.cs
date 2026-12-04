@@ -541,7 +541,7 @@ public class ExportService
     ///
     /// PER BATCH OG IKKE PER RAD. Områdene ligger på LocationAreas, og et oppslag
     /// per observasjon ville blitt ett rundtur per rad. Her er det to spørringer
-    /// per batch, uansett batchstørrelse — samme grep som GetObservationListInfo
+    /// per batch, uansett batchstørrelse — samme grep som oppsummeringen
     /// i SearchRepository bruker.
     ///
     /// Observasjoner uten lokalitet finnes: 722 048 av 61 052 216 har LocationId
@@ -585,7 +585,7 @@ public class ExportService
 
             // DistinctBy på AreaId: et område kan ha flere versjoner, og IsCurrent
             // alene har vist seg å slippe gjennom duplikater — samme grep som
-            // GetObservationListInfo gjør.
+            // oppsummeringen i SearchRepository gjør.
             foreach (var group in rows.GroupBy(r => r.LocationId))
             {
                 var distinct = group.DistinctBy(r => r.AreaId).ToList();

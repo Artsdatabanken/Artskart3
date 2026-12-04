@@ -1,6 +1,7 @@
 <div ngTree #tree="ngTree" class="tree" [attr.aria-label]="'observationList.title' | translate" [wrap]="false">
   <ng-container *ngTemplateOutlet="branches; context: { nodes: nodes(), parent: tree }" />
 </div>
+<div class="sr-only" role="status" aria-atomic="true">{{ pageStatus() }}</div>
 
 <ng-template #branches let-nodes="nodes" let-parent="parent">
   @for (node of nodes; track node.id) {
@@ -16,14 +17,18 @@
       [expanded]="node.kind === 'group' || expandedNodeIds().has(node.id)"
       (expandedChange)="onExpandedChange(node, item, $event)"
       (keydown)="activate($event, node, item)"
-      (click)="openObservation(node)"
+      (click)="activateLeaf(node)"
       [attr.data-observation-id]="node.observationId"
       class="row"
       [class.group-heading]="node.kind === 'group'"
       [class.leaf]="node.kind === 'observation'"
+      [class.more]="node.kind === 'more'"
     >
       @if (node.kind === 'status' || node.kind === 'species') {
         <adb-icon class="expand-icon" [attr.name]="item.expanded() ? 'unfold-less' : 'unfold-more'" size="sm" />
+      }
+      @if (node.kind === 'more' && node.pageState !== 'loading') {
+        <adb-icon class="expand-icon" name="unfold-more" size="sm" />
       }
       @if (node.kind === 'observation' && node.status) {
         <app-registration-marker class="marker" [status]="node.status" [label]="'observationList.' + node.status | translate" />

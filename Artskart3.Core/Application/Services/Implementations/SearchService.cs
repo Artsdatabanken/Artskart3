@@ -93,11 +93,11 @@ public class SearchService : ISearchService
         return images;
     }
 
-    public async Task<IEnumerable<ObservationListInfoDto>> GetObservationListInfo(ObservationListInfoRequestDto request, CancellationToken cancellationToken = default)
-    {
-        IEnumerable<ObservationListInfoDto> observations = await _searchRepository.GetObservationListInfo(request, cancellationToken);
-        return observations;
-    }
+    public Task<List<ObservationSummaryRowDto>> GetObservationSummaryAsync(ObservationSummaryRequestDto request, CancellationToken cancellationToken = default) =>
+        _searchRepository.GetObservationSummaryAsync(request, cancellationToken);
+
+    public Task<List<ObservationSummaryItemDto>> GetObservationSummaryPageAsync(ObservationSummaryPageRequestDto request, CancellationToken cancellationToken = default) =>
+        _searchRepository.GetObservationSummaryPageAsync(request, cancellationToken);
 
     public async Task<IEnumerable<TaxonDto>> GetTaxonsAsync(string name, int maxCount = 20, CancellationToken cancellationToken = default)
     {

@@ -68,7 +68,7 @@ import { TranslateModule, TranslateService } from '@ngx-translate/core';
 import { ObservationService } from '@shared/services/observation/observation.service';
 import { ActiveObservationPoint, ObservationPanelComponent } from '../observation-panel/observation-panel.component';
 import { LoadingIndicatorComponent } from '../loading-indicator/loading-indicator.component';
-import { CadastralUnitDto, ObservationListInfoDto, RestrictedAreaOutlineDto } from '@shared/types/api.types';
+import { CadastralUnitDto, ObservationSummaryRowDto, RestrictedAreaOutlineDto } from '@shared/types/api.types';
 import { SearchFilterService } from '@shared/services/search-filter/search-filter.service';
 import { ObservationRequestState, ObservationSelection } from '../observation-list.component/observation-list.model';
 import { MapViewService } from '@shared/services/map-view/map-view.service';
@@ -193,7 +193,7 @@ export class MapComponent implements AfterViewInit, OnDestroy {
     requests: { dataZoomLevel: number; apiZoomLevel: number; visible: boolean }[];
     extent: [number, number, number, number];
   }>();
-  private locationClick$ = new Subject<number[]>();
+  private locationClick$ = new Subject<ObservationSelection>();
   private readonly observationDismiss$ = new Subject<void>();
   private selectionGeneration = 0;
   private locationCountFetch$ = new Subject<LocationSearchFilter>();
@@ -360,7 +360,7 @@ export class MapComponent implements AfterViewInit, OnDestroy {
   });
 
   public showObservationList = signal(false);
-  public observationList = signal<ObservationListInfoDto[]>([]);
+  readonly observationRows = signal<ObservationSummaryRowDto[]>([]);
   readonly observationSelection = signal<ObservationSelection | null>(null);
   readonly observationRequestState = signal<ObservationRequestState>('ready');
   private readonly listedLocationIds = computed(
@@ -371,8 +371,9 @@ export class MapComponent implements AfterViewInit, OnDestroy {
     const panel = this.observationPanel();
     if (!panel?.detailsOpen()) return this.listedLocationIds();
     const observationId = panel.selectedId();
-    // The list knows the location before the details have loaded.
-    const locationId = this.observationList().find(({ id }) => id === observationId)?.locationId ?? panel.detail()?.locationId;
+    // A row with a single observation knows its location before any page or details load.
+    const loneRow = observationId === null ? undefined : this.observationRows().find((row) => row.observationId === observationId);
+    const locationId = loneRow?.locationId ?? panel.selectedLocationId();
     return new Set(locationId != null ? [locationId] : []);
   });
   /** Bumped when the drawn points or polygons or their visibility change, which no signal tracks. */
@@ -532,12 +533,12 @@ export class MapComponent implements AfterViewInit, OnDestroy {
     this.locationClick$
       .pipe(
         tap(() => {
-          this.observationList.set([]);
+          this.observationRows.set([]);
           this.observationRequestState.set('loading');
           this.showObservationList.set(true);
         }),
-        switchMap((ids) =>
-          this.observationService.getObservationByLocation(ids, this.searchFilterService.observationFilter()).pipe(
+        switchMap(({ locationIds, filter }) =>
+          this.observationService.getObservationSummary(locationIds, filter).pipe(
             takeUntil(this.observationDismiss$),
             catchError((err: unknown) => {
               this.logger.error('Failed to fetch observations for locations', 'MapComponent', err);
@@ -548,11 +549,11 @@ export class MapComponent implements AfterViewInit, OnDestroy {
         ),
         takeUntil(this.destroy$),
       )
-      .subscribe((observations) => {
-        this.observationList.set(observations);
+      .subscribe((rows) => {
+        this.observationRows.set(rows);
         this.observationRequestState.set('ready');
-        const [onlyObservation] = observations;
-        if (observations.length === 1 && onlyObservation.id) this.observationPanel()?.open(onlyObservation.id);
+        const [onlyRow] = rows;
+        if (rows.length === 1 && onlyRow.count === 1 && onlyRow.observationId) this.observationPanel()?.open(onlyRow.observationId);
       });
   }
 
@@ -561,7 +562,7 @@ export class MapComponent implements AfterViewInit, OnDestroy {
     this.observationDismiss$.next();
     this.showObservationList.set(false);
     this.observationSelection.set(null);
-    this.observationList.set([]);
+    this.observationRows.set([]);
   }
 
   highlightObservation(point: ActiveObservationPoint | null): void {
@@ -583,7 +584,7 @@ export class MapComponent implements AfterViewInit, OnDestroy {
 
   retryObservations(): void {
     const selection = this.observationSelection();
-    if (selection) this.locationClick$.next([...selection.locationIds]);
+    if (selection) this.locationClick$.next(selection);
   }
 
   private setupBaseMapLayers(): void {
@@ -1612,7 +1613,7 @@ export class MapComponent implements AfterViewInit, OnDestroy {
     const isPolygon = geometry?.getType() === 'Polygon' || geometry?.getType() === 'MultiPolygon';
     const point = geometry instanceof Point ? geometry.getCoordinates() : payload.clickCoordinate;
     this.observationPanel()?.dismiss(true);
-    this.observationSelection.set({
+    const selection: ObservationSelection = {
       key: ++this.selectionGeneration,
       locationIds: ids,
       kind: ids.length > 1 ? 'selection' : isPolygon ? 'polygon' : 'point',
@@ -1622,8 +1623,10 @@ export class MapComponent implements AfterViewInit, OnDestroy {
           : `UTM33 ${transform(point, projection, 'EPSG:25833')
               .map((coordinate) => Math.round(coordinate))
               .join(', ')}`,
-    });
-    this.locationClick$.next(ids);
+      filter: this.searchFilterService.observationFilter(),
+    };
+    this.observationSelection.set(selection);
+    this.locationClick$.next(selection);
   }
 
   // ─── Async pipelines ───────────────────────────────────────────────
