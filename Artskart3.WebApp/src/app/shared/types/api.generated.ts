@@ -1782,7 +1782,7 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/Search/ObservationList": {
+    "/api/Search/ObservationSummary": {
         parameters: {
             query?: never;
             header?: never;
@@ -1800,9 +1800,9 @@ export interface paths {
             };
             requestBody?: {
                 content: {
-                    "application/json": components["schemas"]["ObservationListInfoRequestDto"];
-                    "text/json": components["schemas"]["ObservationListInfoRequestDto"];
-                    "application/*+json": components["schemas"]["ObservationListInfoRequestDto"];
+                    "application/json": components["schemas"]["ObservationSummaryRequestDto"];
+                    "text/json": components["schemas"]["ObservationSummaryRequestDto"];
+                    "application/*+json": components["schemas"]["ObservationSummaryRequestDto"];
                 };
             };
             responses: {
@@ -1812,7 +1812,48 @@ export interface paths {
                         [name: string]: unknown;
                     };
                     content: {
-                        "application/json": components["schemas"]["ObservationListInfoDto"][];
+                        "application/json": components["schemas"]["ObservationSummaryRowDto"][];
+                    };
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/Search/ObservationSummary/Observations": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: {
+                content: {
+                    "application/json": components["schemas"]["ObservationSummaryPageRequestDto"];
+                    "text/json": components["schemas"]["ObservationSummaryPageRequestDto"];
+                    "application/*+json": components["schemas"]["ObservationSummaryPageRequestDto"];
+                };
+            };
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ObservationSummaryItemDto"][];
                     };
                 };
             };
@@ -2658,42 +2699,6 @@ export interface components {
             coordinatePrecision?: null | number;
             image?: components["schemas"]["ObservationMediaDto"];
         };
-        ObservationListInfoDto: {
-            /** Format: int32 */
-            id?: number;
-            /** Format: int32 */
-            taxonId?: number;
-            /** Format: date-time */
-            dateTimeCollected?: null | string;
-            preferredPopularName?: null | string;
-            scientificName?: null | string;
-            displayName?: string;
-            author?: null | string;
-            /** Format: int32 */
-            taxonGroupId?: null | number;
-            taxonGroupName?: null | string;
-            /** Format: int32 */
-            categoryId?: null | number;
-            categoryName?: null | string;
-            categoryCode?: null | string;
-            /** Format: int32 */
-            categoryTypeId?: null | number;
-            institutionId?: null | string;
-            institutionName?: null | string;
-            /** Format: int32 */
-            locationId?: null | number;
-            locality?: null | string;
-            /** Format: int32 */
-            coordinatePrecision?: null | number;
-            municipalityName?: null | string;
-            countyName?: null | string;
-            registrationType?: null | string[];
-            collector?: null | string;
-        };
-        ObservationListInfoRequestDto: {
-            ids?: number[];
-            filter?: components["schemas"]["ObservationSearchFilterDto"];
-        };
         ObservationMediaDto: {
             /** Format: int32 */
             id?: number;
@@ -2747,6 +2752,61 @@ export interface components {
             sensitive?: null | boolean;
             uncertainIdentification?: null | boolean;
             introduced?: null | boolean;
+        };
+        ObservationSummaryItemDto: {
+            /** Format: int32 */
+            id?: number;
+            /** Format: date-time */
+            dateTimeCollected?: null | string;
+            collector?: null | string;
+            /** Format: int32 */
+            locationId?: number;
+        };
+        ObservationSummaryPageRequestDto: {
+            locationIds?: number[];
+            filter?: components["schemas"]["ObservationSearchFilterDto"];
+            /** Format: int32 */
+            taxonId?: number;
+            /** Format: int32 */
+            registrationStatusId?: number;
+            /** Format: int32 */
+            taxonGroupId?: null | number;
+            categoryIds?: null | (null | number)[];
+            /** Format: int32 */
+            skip?: number;
+            /** Format: int32 */
+            take?: number;
+        };
+        ObservationSummaryRequestDto: {
+            locationIds?: number[];
+            filter?: components["schemas"]["ObservationSearchFilterDto"];
+        };
+        ObservationSummaryRowDto: {
+            /** Format: int32 */
+            locationId?: number;
+            locality?: null | string;
+            /** Format: int32 */
+            coordinatePrecision?: null | number;
+            municipalityName?: null | string;
+            countyName?: null | string;
+            /** Format: int32 */
+            taxonId?: number;
+            preferredPopularName?: null | string;
+            scientificName?: null | string;
+            /** Format: int32 */
+            taxonGroupId?: number;
+            taxonGroupName?: null | string;
+            /** Format: int32 */
+            categoryId?: null | number;
+            categoryCode?: null | string;
+            /** Format: int32 */
+            categoryTypeId?: null | number;
+            /** Format: int32 */
+            registrationStatusId?: number;
+            /** Format: int32 */
+            count?: number;
+            /** Format: int32 */
+            observationId?: null | number;
         };
         OrganizationDto: {
             /** Format: int32 */

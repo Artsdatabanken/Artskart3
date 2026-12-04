@@ -593,6 +593,8 @@
     "loading": "Henter registreringer …",
     "error": "Kunne ikke hente registreringene.",
     "retry": "Prøv igjen",
+    "showMore": "Vis flere",
+    "pageError": "Kunne ikke hente flere. Prøv igjen",
     "categorySummary": {
       "redList": "Arter med rødlistekategori {{codes}}.",
       "alienSpecies": "Arter med fremmedartskategori {{codes}}."
