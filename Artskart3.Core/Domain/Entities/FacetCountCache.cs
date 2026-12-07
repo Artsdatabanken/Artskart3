@@ -35,7 +35,7 @@ public class FacetCountCacheLevel0 : IHarFilterMaske
 /// Målt radkost på produksjonslik data: 68 834 rader, mot 2 262 224 i områdebufferens
 /// ettnivå. Ingen komprimering — tabellen er for liten til at den lønner seg.
 /// </summary>
-public class FacetCountCacheLevel1 : IHarFilterMaske
+public class FacetCountCacheLevel1 : IHarFilterMaske, IHarBucket
 {
     public byte DimensionId { get; set; }
 
@@ -79,6 +79,34 @@ public class FacetCountCacheLevel2 : IHarFilterMaske
     public int BucketA { get; set; }
 
     public int BucketB { get; set; }
+
+    /// <summary>Se <see cref="FacetCountCacheLevel1.Mask"/>.</summary>
+    public byte Mask { get; set; }
+
+    public int ObservationCount { get; set; }
+}
+
+/// <summary>
+/// Antall per art og kategori: én rad per (dimensjon, bøtte, art, kategori, maske).
+///
+/// Rader med <see cref="DimensionId"/> = <see cref="NoDimension"/> er tallene uten noe
+/// annet filter. De andre er tallene innenfor én bøtte i den dimensjonen, så et filter
+/// med én aktiv dimensjon summeres over sine bøtter, som i
+/// <see cref="FacetCountCacheLevel1"/>. Kategorien er med i nøkkelen fordi
+/// statistikken viser artens vanligste kategori i utvalget.
+/// </summary>
+public class FacetCountCacheSpecies : IHarFilterMaske, IHarBucket
+{
+    public const byte NoDimension = 0;
+
+    public byte DimensionId { get; set; }
+
+    public int BucketId { get; set; }
+
+    public int SpeciesTaxonId { get; set; }
+
+    /// <summary>Kategori-id-en, eller <c>AreaCountCacheDimensions.NullBucket</c> uten kategori.</summary>
+    public int CategoryId { get; set; }
 
     /// <summary>Se <see cref="FacetCountCacheLevel1.Mask"/>.</summary>
     public byte Mask { get; set; }

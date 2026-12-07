@@ -2,7 +2,7 @@ using System.Text.RegularExpressions;
 using Microsoft.EntityFrameworkCore.Migrations;
 using Microsoft.EntityFrameworkCore.Migrations.Operations;
 using FluentAssertions;
-using Byggemigrasjonen = Artskart3.Infrastructure.Migrations.FillOrderTaxonIdWithHigherTaxa;
+using Byggemigrasjonen = Artskart3.Infrastructure.Migrations.BuildFacetCountCacheWithSpecies;
 
 namespace Artskart3.Tests.Unit;
 
@@ -18,11 +18,13 @@ namespace Artskart3.Tests.Unit;
 /// skjemaet på annen måte enn med indekser.
 ///
 /// <c>Byggemigrasjonen</c> er et alias, så testen følger med når byggingen flyttes.
-/// Den har flyttet fire ganger: 20261007134334_BuildCountCaches →
+/// Fasett-byggingen har flyttet slik: 20261007134334_BuildCountCaches →
 /// 20261111112446_RebuildCountCaches → 20261116143428_RebuildCountCachesWithFacets
 /// (da fasett-tabellene kom bak den) → 20261125185806_BuildFacetCountCache
 /// (sammenslåingen med develop) → 20261126114358_BuildFacetCountCacheAfterListViewIndex
-/// (da 20261126101554_CoverListViewSearchFilters la seg bak den).
+/// (da 20261126101554_CoverListViewSearchFilters la seg bak den) →
+/// 20261207134358_BuildFacetCountCacheWithSpecies (da FacetCountCacheSpecies kom inn i
+/// skriptet).
 ///
 /// DEN SISTE ER ET REINT VAKT-UTSLAG, IKKE EN REELL SKJEMAENDRING
 /// CoverListViewSearchFilters gjør i praksis bare én CREATE INDEX, men er skrevet som rå
@@ -41,9 +43,11 @@ namespace Artskart3.Tests.Unit;
 /// byggemigrasjonen tilhører en annen gren og er deployert, skal byggingen i en NY
 /// migrasjon — ikke inn i hennes.
 ///
-/// Derfor bygger develops migrasjon fortsatt område- og lokasjonsbufferen, mens
-/// denne aliasets migrasjon bygger fasett-bufferen. To aktive byggemigrasjoner er
-/// greit: vakten krever bare at ingenting skjemaendrende kommer etter den SISTE.
+/// TO BYGGEMIGRASJONER ER I BRUK
+/// FillOrderTaxonIdWithHigherTaxa bygger område- og lokasjonsbufferen, og aliasets
+/// migrasjon fasett-bufferen. Vakten sjekker begge, hver mot skriptene den selv kjører.
+/// En senere byggemigrasjon regnes ikke som en endring for en tidligere: den kjører bare
+/// byggeskript.
 ///
 /// Det gikk galt én gang alt: byggingen lå opprinnelig i 20261007134334, skriptene
 /// vokste til å referere Mask, UncertainIdentification, Introduced og
@@ -71,8 +75,12 @@ namespace Artskart3.Tests.Unit;
 /// </summary>
 public class CountCacheBuildMigrationTests
 {
+    /// <summary>De migrasjonene som er de siste til å kjøre hvert sitt byggeskript.</summary>
+    private static readonly Type[] Byggemigrasjonene =
+        [typeof(Artskart3.Infrastructure.Migrations.FillOrderTaxonIdWithHigherTaxa), typeof(Byggemigrasjonen)];
+
     [Fact]
-    public void Etter_byggemigrasjonen_kommer_ingenting_skriptene_kan_merke()
+    public void Etter_byggemigrasjonene_kommer_ingenting_skriptene_kan_merke()
     {
         var migrasjoner = typeof(Byggemigrasjonen).Assembly
             .GetTypes()
@@ -90,23 +98,40 @@ public class CountCacheBuildMigrationTests
             .Select(m => m.Type)
             .ToList();
 
-        migrasjoner.Should().Contain(typeof(Byggemigrasjonen), "migrasjonene skal ligge i Infrastructure-assemblyet");
+        foreach (var bygg in Byggemigrasjonene)
+        {
+            migrasjoner.Should().Contain(bygg, "migrasjonene skal ligge i Infrastructure-assemblyet");
 
-        var senere = migrasjoner.SkipWhile(t => t != typeof(Byggemigrasjonen)).Skip(1);
+            var skript = Skript(bygg);
+            var senere = migrasjoner
+                .SkipWhile(t => t != bygg)
+                .Skip(1)
+                .Where(t => !Byggemigrasjonene.Contains(t));
 
-        senere.SelectMany(EndringerSkripteneKanMerke).Should().BeEmpty(
-            "byggemigrasjonen leser byggeskriptene som de ser ut nå, så alle kolonnene de " +
-            "bruker må finnes når den kjører. Flytt byggemigrasjonen bakerst med et nytt " +
-            "tidsstempel, tøm den gamle, og pek aliaset Byggemigrasjonen på den nye.");
+            senere.SelectMany(m => EndringerSkripteneKanMerke(m, skript)).Should().BeEmpty(
+                $"{bygg.Name} leser byggeskriptene som de ser ut nå, så alle kolonnene de " +
+                "bruker må finnes når den kjører. Flytt byggingen bakerst i en ny migrasjon, " +
+                "tøm den gamle, og oppdater Byggemigrasjonene.");
+        }
+    }
+
+    [Fact]
+    public void Vakten_leser_skriptene_til_hver_byggemigrasjon()
+    {
+        Skript(typeof(Artskart3.Infrastructure.Migrations.FillOrderTaxonIdWithHigherTaxa))
+            .Should().Contain("AreaCountCacheLevel1").And.Contain("LocationCountCacheLevel1");
+        Skript(typeof(Byggemigrasjonen)).Should().Contain("FacetCountCacheSpecies");
     }
 
     [Fact]
     public void Vakten_slipper_gjennom_indekser_og_tabeller_skriptene_ikke_nevner()
     {
-        EndringerSkripteneKanMerke(typeof(LagerIndeks)).Should().BeEmpty();
-        EndringerSkripteneKanMerke(typeof(LagerTabellSkripteneIkkeNevner)).Should().BeEmpty();
-        EndringerSkripteneKanMerke(typeof(LeggerTilKolonne)).Should().ContainSingle();
-        EndringerSkripteneKanMerke(typeof(KjorerRaaSql)).Should().ContainSingle();
+        var skript = Skript(typeof(Byggemigrasjonen));
+
+        EndringerSkripteneKanMerke(typeof(LagerIndeks), skript).Should().BeEmpty();
+        EndringerSkripteneKanMerke(typeof(LagerTabellSkripteneIkkeNevner), skript).Should().BeEmpty();
+        EndringerSkripteneKanMerke(typeof(LeggerTilKolonne), skript).Should().ContainSingle();
+        EndringerSkripteneKanMerke(typeof(KjorerRaaSql), skript).Should().ContainSingle();
     }
 
     /// <summary>
@@ -124,6 +149,7 @@ public class CountCacheBuildMigrationTests
     [InlineData("BuildCountCaches")]
     [InlineData("RebuildCountCachesWithFacets")]
     [InlineData("BuildFacetCountCache")]
+    [InlineData("BuildFacetCountCacheAfterListViewIndex")]
     public void De_gamle_byggemigrasjonene_bygger_ingenting(string navn)
     {
         var gammel = typeof(Byggemigrasjonen).Assembly
@@ -173,26 +199,27 @@ public class CountCacheBuildMigrationTests
             : [];
     }
 
-    private static IEnumerable<string> EndringerSkripteneKanMerke(Type migrasjon) =>
+    private static IEnumerable<string> EndringerSkripteneKanMerke(Type migrasjon, string skript) =>
         ((Migration)Activator.CreateInstance(migrasjon)!).UpOperations
             .Where(o => o is not (CreateIndexOperation or DropIndexOperation))
-            .Where(o => !GjelderTabellSkripteneIkkeNevner(o))
+            .Where(o => !GjelderTabellSkripteneIkkeNevner(o, skript))
             .Select(o => $"{migrasjon.Name}: {o.GetType().Name}");
 
-    private static bool GjelderTabellSkripteneIkkeNevner(MigrationOperation operasjon) => operasjon switch
+    private static bool GjelderTabellSkripteneIkkeNevner(MigrationOperation operasjon, string skript) => operasjon switch
     {
-        CreateTableOperation tabell => !NevntIByggeskriptene(tabell.Name),
-        AddColumnOperation kolonne => !NevntIByggeskriptene(kolonne.Table),
+        CreateTableOperation tabell => !Nevnt(tabell.Name, skript),
+        AddColumnOperation kolonne => !Nevnt(kolonne.Table, skript),
         _ => false,
     };
 
-    private static bool NevntIByggeskriptene(string tabell) =>
-        Regex.IsMatch(Byggeskriptene.Value, $@"\b{Regex.Escape(tabell)}\b", RegexOptions.IgnoreCase);
+    private static bool Nevnt(string tabell, string skript) =>
+        Regex.IsMatch(skript, $@"\b{Regex.Escape(tabell)}\b", RegexOptions.IgnoreCase);
 
-    private static readonly Lazy<string> Byggeskriptene = new(() => UtenKommentarer(string.Join('\n',
-        ((Migration)Activator.CreateInstance(typeof(Byggemigrasjonen))!).UpOperations
+    /// <summary>SQL-en byggemigrasjonen kjører, uten kommentarer.</summary>
+    private static string Skript(Type byggemigrasjon) => UtenKommentarer(string.Join('\n',
+        ((Migration)Activator.CreateInstance(byggemigrasjon)!).UpOperations
             .OfType<SqlOperation>()
-            .Select(o => o.Sql))));
+            .Select(o => o.Sql)));
 
     private static string UtenKommentarer(string sql) =>
         Regex.Replace(Regex.Replace(sql, @"/\*.*?\*/", " ", RegexOptions.Singleline), "--[^\n]*", " ");

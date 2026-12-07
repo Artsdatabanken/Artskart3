@@ -69,3 +69,7 @@ export interface TaxonTreeNodeDto {
 
 /** Foreldrekjeden for et taxon, fra rotnivå til nærmeste forelder. */
 export type TaxonAncestryDto = components['schemas']['TaxonAncestryDto'];
+export type FacetBucketDto = components['schemas']['FacetBucketDto'];
+export type StatisticsOverviewDto = components['schemas']['StatisticsOverviewDto'];
+export type StatisticsSpeciesDto = components['schemas']['StatisticsSpeciesDto'];
+export type StatisticsSpeciesPageDto = components['schemas']['StatisticsSpeciesPageDto'];

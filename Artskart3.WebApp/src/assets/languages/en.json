@@ -131,6 +131,7 @@
     "map": "Map",
     "list": "List",
     "gallery": "Gallery",
+    "statistics": "Statistics",
     "ariaLabel": "Select view"
   },
   "export": {
@@ -737,5 +738,28 @@
       "uncertainIdentification": "Unsure identification",
       "introduced": "Spontaneous"
     }
+  },
+  "statistics": {
+    "loading": "Loading statistics …",
+    "failed": "Could not load the statistics.",
+    "loadMore": "Load more",
+    "loadMoreFailed": "Could not load more. Try again.",
+    "empty": "Nothing matches the selection",
+    "columns": {
+      "scientificName": "Scientific name",
+      "author": "Author",
+      "popularName": "Common name (Norwegian)",
+      "category": "Category",
+      "count": "Number of registrations",
+      "year": "Year",
+      "institution": "Data supplier",
+      "speciesCount": "Number of distinct species",
+      "taxonGroup": "Taxon group",
+      "share": "% of all registrations"
+    },
+    "species": { "heading": "Species", "showing": "Showing {{shown}} of {{total}} species" },
+    "years": { "heading": "Registrations per year", "showing": "Showing {{shown}} of {{total}} years" },
+    "institutions": { "heading": "Data suppliers", "showing": "Showing {{shown}} of {{total}} data suppliers" },
+    "taxonGroups": { "heading": "Taxon groups", "showing": "Showing {{shown}} of {{total}} taxon groups" }
   }
 }

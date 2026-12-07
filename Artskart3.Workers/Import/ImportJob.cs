@@ -63,8 +63,8 @@ namespace Artskart3.Workers.Import;
 /// heller enn å oppdatere kolonne for kolonne.
 ///
 /// TELLEBUFFERNE MÅ UGYLDIGGJØRES FØR FØRSTE RAD SKRIVES, IKKE BARE BYGGES ETTERPÅ
-/// Område- og lokasjonsbufferen er førstegangsbygget av migrasjonen RebuildCountCaches,
-/// og fasett-bufferen av BuildFacetCountCacheAfterListViewIndex. Herfra er det importen som eier dem, og rekkefølgen er det som avgjør om de er
+/// Område- og lokasjonsbufferen bygges av migrasjonen FillOrderTaxonIdWithHigherTaxa,
+/// og fasett-bufferen av BuildFacetCountCacheWithSpecies. Herfra er det importen som eier dem, og rekkefølgen er det som avgjør om de er
 /// trege eller FEIL:
 ///
 ///   1. Sett Status bort fra 'Ready' i AreaCountCacheState, LocationCountCacheState og

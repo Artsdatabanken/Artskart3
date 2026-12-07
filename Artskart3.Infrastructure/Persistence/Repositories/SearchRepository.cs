@@ -2961,6 +2961,66 @@ public class SearchRepository : ISearchRepository
     }
 
     /// <inheritdoc />
+    public async Task<Dictionary<int, int>> AggregateYearCountsAsync(
+        ResolvedFacetFilter filter, CancellationToken cancellationToken = default)
+    {
+        var rows = await StatisticsBaseQuery(filter)
+            .Where(idx => idx.DateTimeCollected != null)
+            .GroupBy(idx => idx.DateTimeCollected!.Value.Year)
+            .Select(g => new FacetBucketCount(g.Key, g.Select(x => x.ObservationId).Distinct().Count()))
+            .ToListAsync(cancellationToken);
+
+        return rows.ToDictionary(r => r.BucketId, r => r.Count);
+    }
+
+    /// <inheritdoc />
+    public async Task<Dictionary<int, int>> AggregateSpeciesPerInstitutionAsync(
+        ResolvedFacetFilter filter, CancellationToken cancellationToken = default)
+    {
+        var rows = await StatisticsBaseQuery(filter)
+            .Where(idx => idx.InstitutionOrgId != null && idx.SpeciesTaxonId != null)
+            .GroupBy(idx => idx.InstitutionOrgId!.Value)
+            .Select(g => new FacetBucketCount(g.Key, g.Select(x => x.SpeciesTaxonId).Distinct().Count()))
+            .ToListAsync(cancellationToken);
+
+        return rows.ToDictionary(r => r.BucketId, r => r.Count);
+    }
+
+    /// <inheritdoc />
+    public async Task<IReadOnlyList<SpeciesCategoryCount>> AggregateSpeciesCountsAsync(
+        ResolvedFacetFilter filter, CancellationToken cancellationToken = default)
+    {
+        var rows = await StatisticsBaseQuery(filter)
+            .Where(idx => idx.SpeciesTaxonId != null)
+            .GroupBy(idx => new { TaxonId = idx.SpeciesTaxonId!.Value, idx.CategoryId })
+            .Select(g => new { g.Key.TaxonId, g.Key.CategoryId, Count = g.Select(x => x.ObservationId).Distinct().Count() })
+            .ToListAsync(cancellationToken);
+
+        return rows.Select(r => new SpeciesCategoryCount(r.TaxonId, r.CategoryId, r.Count)).ToList();
+    }
+
+    /// <summary>Radene statistikken teller: hele filteret, uten at noen dimensjon utelates.</summary>
+    private IQueryable<ObservationEntityIndex> StatisticsBaseQuery(ResolvedFacetFilter filter) =>
+        FacetBaseQuery(filter, excludeDimensionId: null, FilterMask.Select(filter.Filter));
+
+    /// <inheritdoc />
+    public async Task<Dictionary<int, SpeciesNames>> GetSpeciesNamesAsync(
+        IReadOnlyCollection<int> taxonIds, CancellationToken cancellationToken = default)
+    {
+        if (taxonIds.Count == 0) return [];
+
+        var ids = taxonIds.ToArray();
+        var rows = await _context.Set<Taxon>().AsNoTracking()
+            .Where(t => ids.Contains(t.Id))
+            .Select(t => new { t.Id, t.ValidScientificName, t.ValidScientificNameAuthorship, t.PreferredPopularName })
+            .ToListAsync(cancellationToken);
+
+        return rows.ToDictionary(
+            r => r.Id,
+            r => new SpeciesNames(r.ValidScientificName, r.ValidScientificNameAuthorship, r.PreferredPopularName));
+    }
+
+    /// <inheritdoc />
     public async Task<IReadOnlyList<FacetCombination>> AggregateFacetCombinationsAsync(
         ResolvedFacetFilter filter, IReadOnlyList<FacetDimension> facets, byte bits, FilterMask.Selection mask,
         CancellationToken cancellationToken = default)

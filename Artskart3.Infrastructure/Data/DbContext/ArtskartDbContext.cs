@@ -1423,6 +1423,12 @@ public partial class ArtskartDbContext : DbContext, IArtsKartDbContext
             entity.ToTable("FacetCountCacheLevel2");
         });
 
+        modelBuilder.Entity<FacetCountCacheSpecies>(entity =>
+        {
+            entity.HasKey(e => new { e.DimensionId, e.BucketId, e.SpeciesTaxonId, e.CategoryId, e.Mask });
+            entity.ToTable("FacetCountCacheSpecies");
+        });
+
         modelBuilder.Entity<FacetCountCacheState>(entity =>
         {
             entity.HasKey(e => e.Id);

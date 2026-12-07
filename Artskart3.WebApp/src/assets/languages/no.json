@@ -131,6 +131,7 @@
     "map": "Kart",
     "list": "Liste",
     "gallery": "Galleri",
+    "statistics": "Statistikk",
     "ariaLabel": "Velg visning"
   },
   "export": {
@@ -737,5 +738,28 @@
       "uncertainIdentification": "Sikker/usikker artsbestemmelse",
       "introduced": "Spontan/uspontan"
     }
+  },
+  "statistics": {
+    "loading": "Henter statistikk …",
+    "failed": "Kunne ikke hente statistikken.",
+    "loadMore": "Last inn flere",
+    "loadMoreFailed": "Kunne ikke laste inn flere. Prøv igjen.",
+    "empty": "Ingen treff i utvalget",
+    "columns": {
+      "scientificName": "Vitenskapelig navn",
+      "author": "Autor",
+      "popularName": "Populærnavn (nb)",
+      "category": "Kategori",
+      "count": "Antall registreringer",
+      "year": "År",
+      "institution": "Dataleverandør",
+      "speciesCount": "Antall unike arter",
+      "taxonGroup": "Artsgruppe",
+      "share": "% av alle registreringer"
+    },
+    "species": { "heading": "Arter", "showing": "Viser {{shown}} av {{total}} arter" },
+    "years": { "heading": "Registreringer per år", "showing": "Viser {{shown}} av {{total}} år" },
+    "institutions": { "heading": "Dataleverandør", "showing": "Viser {{shown}} av {{total}} dataleverandører" },
+    "taxonGroups": { "heading": "Artsgrupper", "showing": "Viser {{shown}} av {{total}} artsgrupper" }
   }
 }

@@ -192,8 +192,9 @@ fortsatt er brukbar:
 | `skjult` | Kun skjulte og alle funn, alene og med utvalgte filtre. Se under |
 | `oppslag` | Typeahead-endepunktene, som ikke tar filterkropp |
 | `fasett` | Tallene i filterpanelet (`FacetCounts`). Kjøres sist, og bare mot det endepunktet. Se under |
+| `statistikk` | Tabellene i statistikkfanen (`Statistics/Overview` og `Statistics/Species`). Kjøres etter `fasett`, og bare mot de endepunktene. Se under |
 
-Utenom `oppslag` og `fasett` kjøres hver case mot flere endepunkter (`Observation` og `ObservationImages`
+Utenom `oppslag`, `fasett` og `statistikk` kjøres hver case mot flere endepunkter (`Observation` og `ObservationImages`
 side 1 og side 50, `AreaCounts` z1/z2, `LocationCount`, og `Locations` og `LocationPolygons` med 16
 kartutsnitt).
 Et endepunkt kan snevre inn hvilke case det gjelder for, med `Layers` eller
@@ -561,6 +562,33 @@ i den kalde tiden for `en-gruppe`. Den varme tiden er bedre å sammenligne.
 
 Suiten sender ett kall om gangen. `Scripts/PerfTestFacetLoad.ps1` måler flere brukere
 samtidig, og om kart og liste blir tregere imens.
+
+## Statistikkfanen
+
+Laget `statistikk` måler `POST /api/Statistics/Overview` (`StatisticsOverview/alle`) og
+`POST /api/Statistics/Species` (`StatisticsSpecies/side1` og `side2`). Det ligger etter
+`fasett`, med egne nøkler, `statistikk:*`, og ingen andre endepunkter kjører casene.
+
+| Case | Kilde |
+|---|---|
+| `ingen-filter`, `taksongruppe`, `fylke`, `periode`, `institusjon` | Fasett-bufferen: ingen eller ett filter |
+| `bred` | Telling: to filtre er mer enn bufferen dekker |
+| `art` | Telling: takson under ordensnivå |
+
+Antall arter per dataleverandør leses bare fra bufferen uten filter eller med
+dataleverandør som eneste filter. I de andre casene telles det, også når resten kommer
+fra bufferen.
+
+Artslista holdes i minnet i ti minutter per filter, så artssidene kjøres én gang per
+case: `side1` teller artene, og `side2` («Last inn flere») skal komme fra minnet. Start
+API-et på nytt før en kjøring, ellers kan `side1` også komme fra minnet. Er fasett-bufferen
+ikke klar, telles alt; sjekk `FacetCountCacheState` før du sammenligner.
+
+Laget har 7 case på alle nivåer, altså 21 målinger. Det kan kjøres alene:
+
+```powershell
+./Scripts/PerfSuite/Run.ps1 -Level Standard -Layer statistikk
+```
 
 ## Indekssporing
 
