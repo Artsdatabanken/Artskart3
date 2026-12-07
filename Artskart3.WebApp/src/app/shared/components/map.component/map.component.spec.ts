@@ -38,7 +38,7 @@ import OlMap from 'ol/Map';
 import MapBrowserEvent from 'ol/MapBrowserEvent';
 import { Style } from 'ol/style';
 import { ObservationService } from '@shared/services/observation/observation.service';
-import { MapLayerDto, ObservationListInfoDto } from '@shared/types/api.types';
+import { AreaMarkerDto, MapLayerDto, ObservationListInfoDto } from '@shared/types/api.types';
 import { SharedMapService } from '@shared/services/shared-map.service';
 import { MapFeatureStyles, popOuts } from './map-feature-styles';
 import { ArtskartZoomControl } from './controls/zoom.control';
@@ -494,6 +494,37 @@ describe('MapComponent', () => {
     expect((overlay?.getSource() as ImageWMS).getParams().LAYERS).toBe(
       'Maritime_grenser,Maritime_grenser_navn',
     );
+  });
+
+  it('keeps havet area boundaries in the overlay when zoomed into locations', () => {
+    const area: AreaMarkerDto = {
+      id: 1,
+      documentId: 'havet-1',
+      fid: 'havet-1',
+      name: 'Havet area',
+      areaTypeId: 4,
+      parentFid: '',
+      observationCount: 2200000,
+      wktsPolygon: 'POLYGON ((0 0,10 0,10 10,0 10,0 0))',
+    };
+    const updateGeoJSONLayer = vi.fn();
+    Object.assign(component, {
+      map: { getCamera: () => ({ zoom: 12 }), updateGeoJSONLayer },
+      mapVisible: true,
+      geometryCacheByApiZoom: new Map([
+        [ApiZoomLevel.Counties, [area]],
+        [ApiZoomLevel.Municipalities, [area]],
+      ]),
+    });
+
+    (component as unknown as { updateSelectedAreaOverlays(): void }).updateSelectedAreaOverlays();
+
+    const [, geojson] = updateGeoJSONLayer.mock.calls[0];
+    const collection = JSON.parse(geojson) as { features: { geometry: { type: string }; properties: { fid: string; 'nbic:style': { strokeWidth: number } } }[] };
+    expect(collection.features).toHaveLength(1);
+    expect(collection.features[0].geometry.type).toBe('Polygon');
+    expect(collection.features[0].properties.fid).toBe('havet-1');
+    expect(collection.features[0].properties['nbic:style'].strokeWidth).toBe(1.5);
   });
 
   describe('linked feature styling', () => {

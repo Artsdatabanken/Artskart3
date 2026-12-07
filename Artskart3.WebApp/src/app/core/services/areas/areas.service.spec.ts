@@ -84,4 +84,17 @@ describe('AreasService map styling metadata', () => {
     expect(marker.properties.observationCountDisplay).toBeTruthy();
     expect(marker.properties['nbic:style']).toBeUndefined();
   });
+
+  it('uses the requested width for area overlay boundaries', () => {
+    const [outline] = service.buildOverlayFeatures(
+      [{
+        id: 1, documentId: 'havet-1', fid: 'havet-1', name: 'Havet', areaTypeId: 4, parentFid: '',
+        observationCount: 1234, centroid: { x: 4, y: 4 }, wktsPolygon: 'POLYGON ((0 0,10 0,10 10,0 0))',
+      }],
+      ['havet-1'],
+      1.5,
+    ) as { properties: { 'nbic:style': { strokeWidth: number } } }[];
+
+    expect(outline.properties['nbic:style'].strokeWidth).toBe(1.5);
+  });
 });
