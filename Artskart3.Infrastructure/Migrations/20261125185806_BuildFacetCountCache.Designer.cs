@@ -13,7 +13,7 @@ using NetTopologySuite.Geometries;
 namespace Artskart3.Infrastructure.Migrations
 {
     [DbContext(typeof(ArtskartDbContext))]
-    [Migration("20261204085036_BuildFacetCountCache")]
+    [Migration("20261125185806_BuildFacetCountCache")]
     partial class BuildFacetCountCache
     {
         /// <inheritdoc />
