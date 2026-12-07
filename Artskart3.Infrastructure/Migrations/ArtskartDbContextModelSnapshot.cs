@@ -679,6 +679,31 @@ namespace Artskart3.Infrastructure.Migrations
                     b.ToTable("FacetCountCacheLevel2", (string)null);
                 });
 
+            modelBuilder.Entity("Artskart3.Core.Domain.Entities.FacetCountCacheSpecies", b =>
+                {
+                    b.Property<byte>("DimensionId")
+                        .HasColumnType("tinyint");
+
+                    b.Property<int>("BucketId")
+                        .HasColumnType("int");
+
+                    b.Property<int>("SpeciesTaxonId")
+                        .HasColumnType("int");
+
+                    b.Property<int>("CategoryId")
+                        .HasColumnType("int");
+
+                    b.Property<byte>("Mask")
+                        .HasColumnType("tinyint");
+
+                    b.Property<int>("ObservationCount")
+                        .HasColumnType("int");
+
+                    b.HasKey("DimensionId", "BucketId", "SpeciesTaxonId", "CategoryId", "Mask");
+
+                    b.ToTable("FacetCountCacheSpecies", (string)null);
+                });
+
             modelBuilder.Entity("Artskart3.Core.Domain.Entities.FacetCountCacheState", b =>
                 {
                     b.Property<byte>("Id")

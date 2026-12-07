@@ -6,13 +6,13 @@ using Microsoft.EntityFrameworkCore.Migrations;
 namespace Artskart3.Infrastructure.Migrations;
 
 /// <summary>
-/// Gir OrderTaxonId nærmeste høyere takson der ordenen mangler, og bygger alle tre
-/// tellebufferne på nytt. Takson-bøttene endres, og skjemaversjonen er økt, så de gamle
+/// Gir OrderTaxonId nærmeste høyere takson der ordenen mangler, og bygger område- og
+/// lokasjonsbufferen på nytt. Takson-bøttene endres, og skjemaversjonen er økt, så de gamle
 /// bufferne brukes ikke før de er bygget om.
 ///
-/// Dette er byggemigrasjonen (se <c>CountCacheBuildMigrationTests</c>): bare
-/// indeksendringer kan ligge etter den. Områdebufferen bygges først, fordi
-/// fasett-bufferen leser medlemstabellen dens.
+/// Fasett-bufferen bygges av 20261207134358_BuildFacetCountCacheWithSpecies, som er
+/// byggemigrasjonen (se <c>CountCacheBuildMigrationTests</c>). Skriptet bruker en tabell
+/// som kommer etter denne.
 ///
 /// suppressTransaction: bygget tømmer med TRUNCATE og setter inn mange millioner rader.
 /// </summary>
@@ -21,7 +21,6 @@ public partial class FillOrderTaxonIdWithHigherTaxa : Migration
     private const string FillScript = "Artskart3.Infrastructure.Scripts.FillOrderTaxonIdWithHigherTaxa.sql";
     private const string AreaScript = "Artskart3.Infrastructure.Scripts.BuildAreaCountCache.sql";
     private const string LocationScript = "Artskart3.Infrastructure.Scripts.BuildLocationCountCache.sql";
-    private const string FacetScript = "Artskart3.Infrastructure.Scripts.BuildFacetCountCache.sql";
 
     /// <inheritdoc />
     protected override void Up(MigrationBuilder migrationBuilder)
@@ -36,7 +35,6 @@ public partial class FillOrderTaxonIdWithHigherTaxa : Migration
 
         migrationBuilder.Sql(ReadScript(AreaScript), suppressTransaction: true);
         migrationBuilder.Sql(ReadScript(LocationScript), suppressTransaction: true);
-        migrationBuilder.Sql(ReadScript(FacetScript), suppressTransaction: true);
     }
 
     /// <inheritdoc />

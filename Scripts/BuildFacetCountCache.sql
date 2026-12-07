@@ -1,5 +1,5 @@
 /*
-    Bygger fasett-bufferen (FacetCountCacheLevel0 / -Level1 / -Level2 / -State).
+    Bygger fasett-bufferen (FacetCountCacheLevel0 / -Level1 / -Level2 / -Species / -State).
 
     Fasett-tallene er antall observasjoner ved hvert valg i filterpanelet. En
     fasett-telling er en områdetelling uten område: samme bøtter, samme maske og
@@ -62,7 +62,7 @@ DROP TABLE IF EXISTS #dim, #par, #obs, #vernsig, #vernbucket, #vern, #projsig, #
 
 -- Hentet fra FacetCountCacheDimensions.SchemaVersion. Stemmer ikke denne med koden,
 -- ignoreres bufferen — med vilje.
-DECLARE @SchemaVersion INT = 1096299021;
+DECLARE @SchemaVersion INT = 2098729314;
 
 DECLARE @Start DATETIME2 = SYSUTCDATETIME();
 DECLARE @T DATETIME2, @Msg NVARCHAR(400), @Rows BIGINT, @Sql NVARCHAR(MAX);
@@ -194,6 +194,7 @@ RAISERROR('Toemmer fasett-bufferen...', 0, 1) WITH NOWAIT;
 TRUNCATE TABLE dbo.FacetCountCacheLevel0;
 TRUNCATE TABLE dbo.FacetCountCacheLevel1;
 TRUNCATE TABLE dbo.FacetCountCacheLevel2;
+TRUNCATE TABLE dbo.FacetCountCacheSpecies;
 
 -- ---------------------------------------------------------------------------
 -- Flerverdi-bøttene, lest tilbake fra områdebufferens medlemstabell
@@ -337,6 +338,8 @@ CREATE TABLE #obs (
     Koordpresisjon  INT NOT NULL,
     Geografi        INT NOT NULL,
     Prosjekt        INT NOT NULL,
+    -- Ikke en dimensjon: artsradene under grupperer på den, men den begrenser ingen fasett.
+    Art             INT NOT NULL,
     Mask            TINYINT NOT NULL);
 
 RAISERROR('Bygger en rad per observasjon...', 0, 1) WITH NOWAIT;
@@ -351,8 +354,8 @@ DECLARE @Verdier NVARCHAR(MAX) = (
     FROM #dim);
 
 SET @Sql = N'
-INSERT #obs (' + @Kolonner + N', Mask)
-SELECT ' + @Verdier + N', MAX(' + @MaskUttrykk + N')
+INSERT #obs (' + @Kolonner + N', Art, Mask)
+SELECT ' + @Verdier + N', MAX(ISNULL(i.SpeciesTaxonId, -2147483648)), MAX(' + @MaskUttrykk + N')
 FROM dbo.ObservationEntityIndex i
 LEFT JOIN #vern v ON v.ObservationId = i.ObservationId
 LEFT JOIN #proj p ON p.ObservationId = i.ObservationId
@@ -462,6 +465,51 @@ END
 CLOSE c2; DEALLOCATE c2;
 
 -- ---------------------------------------------------------------------------
+-- Arter
+--
+-- Antall per art og kategori uten annet filter (DimensionId 0), og innenfor hver bøtte
+-- i hver av de tolv dimensjonene. Statistikkens artstabell leses herfra når filteret har
+-- høyst én aktiv dimensjon. Funn som ikke er bestemt til art, er ikke med. Kategorien
+-- beholder NULL-bøtta, for en art uten kategori skal telles.
+-- ---------------------------------------------------------------------------
+RAISERROR('--- Arter ---', 0, 1) WITH NOWAIT;
+SET @T = SYSUTCDATETIME();
+
+INSERT dbo.FacetCountCacheSpecies (DimensionId, BucketId, SpeciesTaxonId, CategoryId, Mask, ObservationCount)
+SELECT 0, 0, o.Art, o.Kategori, o.Mask, COUNT_BIG(*)
+FROM #obs o
+WHERE o.Art <> -2147483648
+GROUP BY o.Art, o.Kategori, o.Mask
+OPTION (RECOMPILE);
+
+SET @Msg = CONCAT('  uten filter: ', FORMAT(@@ROWCOUNT, 'N0'), ' rader, ',
+                  DATEDIFF(SECOND, @T, SYSUTCDATETIME()), 's');
+RAISERROR(@Msg, 0, 1) WITH NOWAIT;
+
+DECLARE c3 CURSOR LOCAL FAST_FORWARD FOR SELECT Id, Navn FROM #dim ORDER BY Id;
+OPEN c3; FETCH NEXT FROM c3 INTO @Id, @Navn;
+WHILE @@FETCH_STATUS = 0
+BEGIN
+    SET @T = SYSUTCDATETIME();
+    SET @Kol = N'o.' + QUOTENAME(@Navn);
+    SET @Sql = N'
+INSERT dbo.FacetCountCacheSpecies (DimensionId, BucketId, SpeciesTaxonId, CategoryId, Mask, ObservationCount)
+SELECT ' + CAST(@Id AS VARCHAR(3)) + N', ' + @Kol + N', o.Art, o.Kategori, o.Mask, COUNT_BIG(*)
+FROM #obs o
+WHERE o.Art <> -2147483648 AND ' + @Kol + N' <> -2147483648
+GROUP BY ' + @Kol + N', o.Art, o.Kategori, o.Mask
+OPTION (RECOMPILE);';
+    EXEC sp_executesql @Sql;
+    SET @Rows = @@ROWCOUNT;
+    SET @Msg = CONCAT('  ', @Navn, ': ', FORMAT(@Rows, 'N0'), ' rader, ',
+                      DATEDIFF(SECOND, @T, SYSUTCDATETIME()), 's',
+                      ' | totalt ', DATEDIFF(SECOND, @Start, SYSUTCDATETIME()), 's');
+    RAISERROR(@Msg, 0, 1) WITH NOWAIT;
+    FETCH NEXT FROM c3 INTO @Id, @Navn;
+END
+CLOSE c3; DEALLOCATE c3;
+
+-- ---------------------------------------------------------------------------
 -- Ferdig
 -- ---------------------------------------------------------------------------
 -- FULLSCAN, ikke standard utvalg. Tabellene er nettopp TRUNCATE-t og fylt, så
@@ -472,6 +520,7 @@ CLOSE c2; DEALLOCATE c2;
 UPDATE STATISTICS dbo.FacetCountCacheLevel0 WITH FULLSCAN;
 UPDATE STATISTICS dbo.FacetCountCacheLevel1 WITH FULLSCAN;
 UPDATE STATISTICS dbo.FacetCountCacheLevel2 WITH FULLSCAN;
+UPDATE STATISTICS dbo.FacetCountCacheSpecies WITH FULLSCAN;
 
 -- Kontrollen og stemplingen er samme setning, så områdebufferen ikke kan endres mellom dem.
 -- INTERSECT regner to NULL som like.
@@ -493,7 +542,8 @@ END
 
 SELECT 'Nivaa 0' AS Tabell, FORMAT(COUNT_BIG(*), 'N0') AS Rader FROM dbo.FacetCountCacheLevel0
 UNION ALL SELECT 'Nivaa 1', FORMAT(COUNT_BIG(*), 'N0') FROM dbo.FacetCountCacheLevel1
-UNION ALL SELECT 'Nivaa 2', FORMAT(COUNT_BIG(*), 'N0') FROM dbo.FacetCountCacheLevel2;
+UNION ALL SELECT 'Nivaa 2', FORMAT(COUNT_BIG(*), 'N0') FROM dbo.FacetCountCacheLevel2
+UNION ALL SELECT 'Arter', FORMAT(COUNT_BIG(*), 'N0') FROM dbo.FacetCountCacheSpecies;
 
 SET @Msg = CONCAT('Ferdig paa ', DATEDIFF(SECOND, @Start, SYSUTCDATETIME()), 's.');
 RAISERROR(@Msg, 0, 1) WITH NOWAIT;

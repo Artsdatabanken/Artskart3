@@ -24,6 +24,7 @@
       skjult     - kun skjulte og alle funn, alene og med utvalgte filtre
       oppslag    - typeahead-endepunktene, som ikke tar filterkropp
       fasett     - tallene i filterpanelet. Bare dette laget kjører FacetCounts
+      statistikk - tabellene i statistikkfanen. Bare dette laget kjører Statistics-endepunktene
 
     Lagene deler seg ogsaa etter hvilken kodesti de treffer. Omraadebufferen dekker
     ett og to filtre; trippel og kvadruppel gaar garantert til databasen. Enkelt- og
@@ -595,6 +596,40 @@ function New-PerfCaseMatrix {
         $cases.Add((New-PerfCase -Layer 'fasett' -Tiers $tiers -KeyOverride $caseKey))
     }
 
+    # --- Lag 11: statistikkfanen ----------------------------------------------
+    # Eget lag, sist, av samme grunn som fasett-laget. Casene er valgt etter kilden:
+    #   buffer   ingen-filter og ett filter, også område og periode
+    #   telling  bred har to filtre, art et takson under ordensnivå
+    $statistikkCase = @(
+        @{ Navn = 'ingen-filter';  Keys = @() },
+        @{ Navn = 'taksongruppe';  Keys = @('taksongruppe:tung') },
+        @{ Navn = 'fylke';         Keys = @('fylke:tung') },
+        @{ Navn = 'periode';       Keys = @('periode:tung') },
+        @{ Navn = 'institusjon';   Keys = @('institusjon:tung') },
+        @{ Navn = 'bred';          Keys = @('taksongruppe:tung', 'kategori:tung') },
+        @{ Navn = 'art';           Keys = @('takson:Species') }
+    )
+
+    foreach ($s in $statistikkCase) {
+        $caseKey = "statistikk:$($s.Navn)"
+
+        if ($s.Keys.Count -eq 0) {
+            $cases.Add([PSCustomObject]@{
+                CaseKey = $caseKey; Layer = 'statistikk'; Dimensions = ''
+                Label = 'uten filter'; Filter = @{}; LookupPath = $null
+            })
+            continue
+        }
+
+        $tiers = @($s.Keys | ForEach-Object { Get-PerfTierByKey -Dimensions $dims -Key $_ } | Where-Object { $_ })
+        if ($tiers.Count -ne $s.Keys.Count) {
+            Write-Warning "${caseKey}: mangler nivå, hoppes over"
+            continue
+        }
+
+        $cases.Add((New-PerfCase -Layer 'statistikk' -Tiers $tiers -KeyOverride $caseKey))
+    }
+
     return $cases
 }
 
@@ -611,12 +646,14 @@ function Test-PerfEndpointRunsCase {
         Er begge satt maa begge stemme. Oppslagscasene gaar aldri hit; de kjoerer
         sitt eget GET-kall i Run.ps1.
 
-        Fasett-laget og FacetCounts hører bare sammen med hverandre. Uten den regelen
-        ville endepunktene uten begrensninger målt fasett-casene på nytt.
+        Fasett-laget og FacetCounts hører bare sammen med hverandre, og det samme gjør
+        statistikk-laget og Statistics-endepunktene. Uten den regelen ville endepunktene
+        uten begrensninger målt disse casene på nytt.
     #>
     param([Parameter(Mandatory)] $Endpoint, [Parameter(Mandatory)] $Case)
 
     if (($Case.Layer -eq 'fasett') -ne ($Endpoint.Endpoint -eq 'FacetCounts')) { return $false }
+    if (($Case.Layer -eq 'statistikk') -ne ($Endpoint.Endpoint -like 'Statistics*')) { return $false }
 
     if ($Endpoint.Layers   -and $Endpoint.Layers   -notcontains $Case.Layer)   { return $false }
     if ($Endpoint.CaseKeys -and $Endpoint.CaseKeys -notcontains $Case.CaseKey) { return $false }
@@ -835,6 +872,15 @@ function New-PerfEndpointMatrix {
               Path = '/api/Search/FacetCounts?dimensions=basisOfRecord,behavior,category,institution,registrationStatus,taxonGroup' +
                      '&boolFilters=changedByAnnotation,sensitive,withImages&includeAreas=true'
               Extra = @{} })
+
+    # Statistikkfanen. Artslista holdes i minnet i ti minutter per filter, så bare første
+    # kall av side 1 teller artene; side 2 er «Last inn flere», som skal komme fra minnet.
+    $m.Add(@{ Endpoint = 'StatisticsOverview'; Variant = 'alle'
+              Path = '/api/Statistics/Overview'; Extra = @{} })
+    $m.Add(@{ Endpoint = 'StatisticsSpecies'; Variant = 'side1'
+              Path = '/api/Statistics/Species?skip=0&take=15'; Extra = @{}; Runs = 1 })
+    $m.Add(@{ Endpoint = 'StatisticsSpecies'; Variant = 'side2'
+              Path = '/api/Statistics/Species?skip=15&take=15'; Extra = @{}; Runs = 1 })
 
     return $m
 }

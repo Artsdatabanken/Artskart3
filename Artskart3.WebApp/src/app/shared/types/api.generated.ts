@@ -2062,6 +2062,123 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/Statistics/Overview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: {
+                content: {
+                    "application/json": components["schemas"]["ObservationSearchFilterDto"];
+                    "text/json": components["schemas"]["ObservationSearchFilterDto"];
+                    "application/*+json": components["schemas"]["ObservationSearchFilterDto"];
+                };
+            };
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["StatisticsOverviewDto"];
+                    };
+                };
+                /** @description Bad Request */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ProblemDetails"];
+                    };
+                };
+                /** @description Service Unavailable */
+                503: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/Statistics/Species": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: {
+            parameters: {
+                query?: {
+                    skip?: number;
+                    take?: number;
+                };
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: {
+                content: {
+                    "application/json": components["schemas"]["ObservationSearchFilterDto"];
+                    "text/json": components["schemas"]["ObservationSearchFilterDto"];
+                    "application/*+json": components["schemas"]["ObservationSearchFilterDto"];
+                };
+            };
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["StatisticsSpeciesPageDto"];
+                    };
+                };
+                /** @description Bad Request */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ProblemDetails"];
+                    };
+                };
+                /** @description Service Unavailable */
+                503: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/User": {
         parameters: {
             query?: never;
@@ -2838,6 +2955,41 @@ export interface components {
             name?: null | string;
             filter?: components["schemas"]["ObservationSearchFilterDto"];
             selectedColumns?: string[];
+        };
+        StatisticsInstitutionDto: {
+            /** Format: int32 */
+            id?: number;
+            /** Format: int32 */
+            count?: number;
+            /** Format: int32 */
+            speciesCount?: number;
+        };
+        StatisticsOverviewDto: {
+            years: components["schemas"]["StatisticsYearDto"][];
+            institutions: components["schemas"]["StatisticsInstitutionDto"][];
+            taxonGroups: components["schemas"]["FacetBucketDto"][];
+        };
+        StatisticsSpeciesDto: {
+            /** Format: int32 */
+            taxonId?: number;
+            scientificName?: null | string;
+            author?: null | string;
+            popularName?: null | string;
+            /** Format: int32 */
+            categoryId?: null | number;
+            /** Format: int32 */
+            count?: number;
+        };
+        StatisticsSpeciesPageDto: {
+            /** Format: int32 */
+            total?: number;
+            species: components["schemas"]["StatisticsSpeciesDto"][];
+        };
+        StatisticsYearDto: {
+            /** Format: int32 */
+            year?: number;
+            /** Format: int32 */
+            count?: number;
         };
         TaxonAncestryDto: {
             /** Format: int32 */

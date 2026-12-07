@@ -28,6 +28,22 @@
   margin-inline-end: var(--adb-spacing-2xsm);
 }
 
+.tab-bar {
+  container: tab-bar / inline-size;
+}
+
+/* Four labelled tabs and the export button need about 34rem; below that the tabs show only their icons. */
+@container tab-bar (max-width: 34rem) {
+  .tab-label {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+}
+
 .tab-panels {
   flex: 1;
   overflow: hidden;
