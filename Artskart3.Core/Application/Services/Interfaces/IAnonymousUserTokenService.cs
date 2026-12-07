@@ -9,10 +9,12 @@ namespace Artskart3.Core.Application.Services.Interfaces;
 /// </summary>
 public interface IAnonymousUserTokenService
 {
-    /// <summary>Lager et nytt tilfeldig token knyttet til en fersk ID.</summary>
-    Task<string> CreateTokenAsync(CancellationToken cancellationToken = default);
+    /// <summary>Registrerer en ny sesjon for lagring sammen med den første eksportjobben.</summary>
+    (Guid UserId, string Token) AddSession();
 
     /// <summary>Returnerer ID-en tokenet er utstedt for, eller null for ukjente token.</summary>
     Task<Guid?> GetUserIdAsync(string? token, CancellationToken cancellationToken = default);
+
+    Task<bool> TryRevokeSessionAsync(string token, Guid userId, CancellationToken cancellationToken = default);
 }
 

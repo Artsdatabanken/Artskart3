@@ -262,16 +262,6 @@ try
                         QueueLimit = 0,
                         AutoReplenishment = true,
                     }));
-
-        // Hvert kall skriver en rad, så endepunktet kan ikke stå åpent. Felles tak
-        // av samme grunn som over: klient-IP er ikke betrodd.
-        options.AddFixedWindowLimiter(ExportConstants.AnonymousSessionRateLimitPolicy, limiter =>
-        {
-            limiter.PermitLimit = ExportConstants.AnonymousSessionsPerMinute;
-            limiter.Window = TimeSpan.FromMinutes(1);
-            limiter.QueueLimit = 0;
-            limiter.AutoReplenishment = true;
-        });
     });
     builder.Services.AddControllers(options =>
     {

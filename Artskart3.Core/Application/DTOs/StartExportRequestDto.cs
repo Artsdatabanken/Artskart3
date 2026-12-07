@@ -9,4 +9,5 @@ public class StartExportRequestDto
 
     public ObservationSearchFilterDto Filter { get; set; } = null!;
     public List<string> SelectedColumns { get; set; } = [];
+    public bool StartAnonymously { get; set; }
 }

@@ -27,18 +27,18 @@ public class AnonymousUserTokenService : IAnonymousUserTokenService
         _context = context;
     }
 
-    public async Task<string> CreateTokenAsync(CancellationToken cancellationToken = default)
+    public (Guid UserId, string Token) AddSession()
     {
         var token = Base64Url.EncodeToString(RandomNumberGenerator.GetBytes(TokenByteCount));
+        var userId = Guid.NewGuid();
 
         _context.Set<AnonymousExportSession>().Add(new AnonymousExportSession
         {
-            UserId = Guid.NewGuid(),
+            UserId = userId,
             TokenHash = Hash(token),
         });
-        await _context.SaveChangesAsync(cancellationToken);
 
-        return token;
+        return (userId, token);
     }
 
     public async Task<Guid?> GetUserIdAsync(string? token, CancellationToken cancellationToken = default)
@@ -52,6 +52,14 @@ public class AnonymousUserTokenService : IAnonymousUserTokenService
             .Where(s => s.TokenHash == tokenHash)
             .Select(s => (Guid?)s.UserId)
             .FirstOrDefaultAsync(cancellationToken);
+    }
+
+    public async Task<bool> TryRevokeSessionAsync(string token, Guid userId, CancellationToken cancellationToken)
+    {
+        var tokenHash = Hash(token);
+        return await _context.Set<AnonymousExportSession>()
+            .Where(s => s.TokenHash == tokenHash && s.UserId == userId)
+            .ExecuteDeleteAsync(cancellationToken) > 0;
     }
 
     private static byte[] Hash(string token) => SHA256.HashData(Encoding.UTF8.GetBytes(token));

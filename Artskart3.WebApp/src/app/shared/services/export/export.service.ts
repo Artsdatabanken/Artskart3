@@ -1,11 +1,12 @@
-import { HttpClient, HttpErrorResponse } from '@angular/common/http';
+import { HttpClient, HttpContext, HttpErrorResponse } from '@angular/common/http';
 import { Injectable, effect, inject, signal, untracked } from '@angular/core';
-import { Observable, Subscription, timer, switchMap, takeWhile, last, of, map, tap, finalize, shareReplay, catchError, throwError } from 'rxjs';
+import { Observable, Subscription, timer, switchMap, takeWhile, last, of, map, tap, finalize, shareReplay, catchError, throwError, firstValueFrom, from } from 'rxjs';
 import { TranslateService } from '@ngx-translate/core';
-import { CsvExportJobDto, CSV_EXPORT_STATUS, ExportSummaryDto, ObservationSearchFilter, StartExportRequestDto } from '../../types/api.types';
+import { CsvExportJobDto, CSV_EXPORT_STATUS, ExportSummaryDto, ObservationSearchFilter, StartExportRequestDto, StartExportResponseDto } from '../../types/api.types';
 import { AlertService } from '../alert/alert.service';
 import { AuthService } from '../auth/auth.service';
-import { clearAnonymousToken, peekAnonymousToken } from '../../utils/anonymous-user-token';
+import { clearAnonymousToken, peekAnonymousToken, storeAnonymousToken } from '../../utils/anonymous-user-token';
+import { ANONYMOUS_EXPORT_TOKEN } from '../../interceptors/anonymous-user.interceptor';
 
 @Injectable({
   providedIn: 'root',
@@ -17,6 +18,7 @@ export class ExportService {
   private readonly authService = inject(AuthService);
   private readonly baseUrl = '/api/export/csv';
   private readonly activePolls = new Map<number, Subscription>();
+  private anonymousStartQueue = Promise.resolve();
   private anonymousExportClaimedToken: string | null = null;
   private anonymousExportClaim$: { token: string; request: Observable<void> } | null = null;
 
@@ -42,17 +44,40 @@ export class ExportService {
     return this.http.post<ExportSummaryDto>(`${this.baseUrl}/summary`, request);
   }
 
-  startExport(filter: ObservationSearchFilter, name: string): Observable<{ jobId: number }> {
+  startExport(filter: ObservationSearchFilter, name: string): Observable<StartExportResponseDto> {
     const request: StartExportRequestDto = {
       name,
       filter,
       selectedColumns: [],
     };
-    return this.http.post<{ jobId: number }>(`${this.baseUrl}/start`, request);
+    return this.authService.getSession().pipe(
+      switchMap((session) => session
+        ? this.http.post<StartExportResponseDto>(`${this.baseUrl}/start`, request)
+        : from(this.startAnonymousExport(request))),
+    );
+  }
+
+  private startAnonymousExport(request: StartExportRequestDto): Promise<StartExportResponseDto> {
+    const start = () => firstValueFrom(
+      this.http.post<StartExportResponseDto>(`${this.baseUrl}/start`, { ...request, startAnonymously: true }, {
+        context: this.anonymousContext(peekAnonymousToken()),
+      }).pipe(tap(({ anonymousToken }) => {
+        if (anonymousToken) storeAnonymousToken(anonymousToken);
+      })),
+    );
+
+    // Hold låsen til tokenet er lagret, også når eksport startes i flere faner.
+    if (typeof navigator !== 'undefined' && navigator.locks) {
+      return navigator.locks.request('artskart-anonymous-export-start', start);
+    }
+
+    const result = this.anonymousStartQueue.then(start);
+    this.anonymousStartQueue = result.then(() => undefined, () => undefined);
+    return result;
   }
 
   getStatus(jobId: number): Observable<CsvExportJobDto> {
-    return this.withAnonymousClaim(() => this.http.get<CsvExportJobDto>(`${this.baseUrl}/${jobId}/status`));
+    return this.withAnonymousClaim((context) => this.http.get<CsvExportJobDto>(`${this.baseUrl}/${jobId}/status`, { context }));
   }
 
   /**
@@ -64,7 +89,7 @@ export class ExportService {
    * eneste tilbakemelding og en manuell databaseoppdatering som eneste utvei.
    */
   cancelExport(jobId: number): Observable<void> {
-    return this.http.post<void>(`${this.baseUrl}/${jobId}/cancel`, {});
+    return this.withExportContext((context) => this.http.post<void>(`${this.baseUrl}/${jobId}/cancel`, {}, { context }));
   }
 
   /** Stopper statuspollingen for en jobb, f.eks. når den er avbrutt. */
@@ -123,12 +148,12 @@ export class ExportService {
   }
 
   getHistory(): Observable<CsvExportJobDto[]> {
-    const request = () => this.http.get<CsvExportJobDto[]>(`${this.baseUrl}/history`);
-    return this.withAnonymousClaim(request, () => {
-      const token = peekAnonymousToken();
+    const request = (context: HttpContext) => this.http.get<CsvExportJobDto[]>(`${this.baseUrl}/history`, { context });
+    return this.withAnonymousClaim(request, (context) => {
+      const token = context.get(ANONYMOUS_EXPORT_TOKEN);
       if (!token) return of([]);
 
-      return request().pipe(
+      return request(context).pipe(
         catchError((error: unknown) => {
           if (!(error instanceof HttpErrorResponse) || error.status !== 401) return throwError(() => error);
           clearAnonymousToken(token);
@@ -138,10 +163,22 @@ export class ExportService {
     });
   }
 
-  private withAnonymousClaim<T>(request: () => Observable<T>, anonymousRequest = request): Observable<T> {
+  private withExportContext<T>(request: (context: HttpContext) => Observable<T>): Observable<T> {
     return this.authService.getSession().pipe(
-      switchMap((session) => session ? this.claimAnonymousExports().pipe(switchMap(request)) : anonymousRequest()),
+      switchMap((session) => request(this.anonymousContext(session ? null : peekAnonymousToken()))),
     );
+  }
+
+  private withAnonymousClaim<T>(request: (context: HttpContext) => Observable<T>, anonymousRequest = request): Observable<T> {
+    return this.authService.getSession().pipe(
+      switchMap((session) => session
+        ? this.claimAnonymousExports().pipe(switchMap(() => request(new HttpContext())))
+        : anonymousRequest(this.anonymousContext(peekAnonymousToken()))),
+    );
+  }
+
+  private anonymousContext(token: string | null): HttpContext {
+    return new HttpContext().set(ANONYMOUS_EXPORT_TOKEN, token);
   }
 
   private claimAnonymousExports(): Observable<void> {
@@ -153,7 +190,7 @@ export class ExportService {
     if (this.anonymousExportClaim$?.token === token) return this.anonymousExportClaim$.request;
 
     const request = this.http
-      .post<{ claimedCount: number }>(`${this.baseUrl}/claim-anonymous`, {})
+      .post<{ claimedCount: number }>(`${this.baseUrl}/claim-anonymous`, {}, { context: this.anonymousContext(token) })
       .pipe(
         map(() => undefined),
         tap(() => {
@@ -163,10 +200,11 @@ export class ExportService {
           clearAnonymousToken(token);
         }),
         catchError((error) => {
-          // En feila claim skal ikke hindre visning av egen historikk. Marker
-          // som forsøkt så vi ikke prøver på nytt ved hver innlasting.
+          // Ikke sperr for et nytt forsøk hvis en eksportstart holdt låsen.
           console.error('Kunne ikke overføre anonyme eksporter', error);
-          this.anonymousExportClaimedToken = token;
+          if (!(error instanceof HttpErrorResponse) || error.status !== 409) {
+            this.anonymousExportClaimedToken = token;
+          }
           return of(undefined);
         }),
         finalize(() => {
@@ -180,10 +218,10 @@ export class ExportService {
   }
 
   downloadFile(jobId: number): Observable<Blob> {
-    return this.http.get(`${this.baseUrl}/${jobId}/download`, { responseType: 'blob' });
+    return this.withExportContext((context) => this.http.get(`${this.baseUrl}/${jobId}/download`, { context, responseType: 'blob' }));
   }
 
   downloadExcelFile(jobId: number): Observable<Blob> {
-    return this.http.get(`${this.baseUrl}/${jobId}/download/excel`, { responseType: 'blob' });
+    return this.withExportContext((context) => this.http.get(`${this.baseUrl}/${jobId}/download/excel`, { context, responseType: 'blob' }));
   }
 }

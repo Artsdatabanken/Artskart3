@@ -25,6 +25,7 @@ export type BasisOfRecordDto = components['schemas']['BasisOfRecordDto'];
 export type TaxonGroupDto = components['schemas']['TaxonGroupDto'];
 export type CsvExportJobDto = components['schemas']['CsvExportJobDto'];
 export type StartExportRequestDto = components['schemas']['StartExportRequestDto'];
+export type StartExportResponseDto = components['schemas']['StartExportResponseDto'];
 export type ExportSummaryDto = components['schemas']['ExportSummaryDto'];
 export type ObservationSearchFilter = components['schemas']['ObservationSearchFilterDto'];
 export type HiddenObservationFilter = components['schemas']['HiddenObservationFilter'];

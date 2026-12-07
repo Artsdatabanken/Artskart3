@@ -8,7 +8,7 @@ using Microsoft.EntityFrameworkCore;
 namespace Artskart3.Workers.Export;
 
 /// <summary>
-/// Hangfire-jobb som sletter utløpte eksportjobber og tilhørende blob-filer.
+/// Hangfire-jobb som sletter utløpte eksportfiler.
 /// </summary>
 public class CsvExportCleanupJob
 {
