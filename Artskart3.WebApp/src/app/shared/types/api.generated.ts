@@ -2756,16 +2756,28 @@ export interface components {
             assessmentUrl?: null | string;
             /** Format: date-time */
             collected?: null | string;
+            collectedPeriod?: components["schemas"]["ObservationPeriodDto"];
             collector?: null | string;
+            identifiedBy?: null | string;
+            /** Format: int32 */
+            identifiedYear?: null | number;
+            identificationRemarks?: null | string;
             basisOfRecord?: null | string;
             behaviors?: string[];
+            activity?: null | string;
+            count?: null | string;
+            countUnit?: null | string;
             /** Format: int32 */
             quality?: null | number;
             tags?: string[];
             hasErrors?: boolean;
+            habitat?: null | string;
+            substrate?: null | string;
+            notes?: null | string;
             /** Format: int32 */
             locationId?: null | number;
             locality?: null | string;
+            protectedAreas?: string[];
             counties?: string[];
             municipalities?: string[];
             point?: components["schemas"]["ObservationPointDto"];
@@ -2775,6 +2787,7 @@ export interface components {
             dataset?: null | string;
             projects?: string[];
             catalogNumber?: null | string;
+            occurrenceId?: null | string;
             originalUrl?: null | string;
             images?: components["schemas"]["ObservationMediaDto"][];
         };
@@ -2825,6 +2838,10 @@ export interface components {
             description?: null | string;
             rightsHolder?: null | string;
             license?: null | string;
+        };
+        ObservationPeriodDto: {
+            start?: string;
+            end?: string;
         };
         ObservationPointDto: {
             /** Format: double */
