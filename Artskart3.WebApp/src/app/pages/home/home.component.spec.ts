@@ -22,6 +22,7 @@ import { FilterLinkService } from '../../shared/services/filter-link/filter-link
 import { ShareFilterService } from '../../shared/services/share-filter/share-filter.service';
 import { MapViewService } from '../../shared/services/map-view/map-view.service';
 import { FilterUsageService } from '../../shared/services/filter-usage/filter-usage.service';
+import { MapPanelStateService } from '../../shared/services/map/map-panel-state.service';
 
 describe('HomeComponent', () => {
   let fixture: ComponentFixture<HomeComponent>;
@@ -186,6 +187,17 @@ describe('HomeComponent', () => {
   });
 
   describe('filterpanelet', () => {
+    it('melder fra når filterpanelet åpnes og lukkes', async () => {
+      await create(null);
+      const state = vi.spyOn(TestBed.inject(MapPanelStateService), 'setOpen');
+      fixture.componentInstance.toggleFilter();
+      TestBed.tick();
+      expect(state).toHaveBeenCalledWith('filter', true);
+      fixture.componentInstance.toggleFilter();
+      TestBed.tick();
+      expect(state).toHaveBeenLastCalledWith('filter', false);
+    });
+
     it('lukker filterpanelet og viser kartet når tegningen starter', async () => {
       await create(null);
       const component = fixture.componentInstance;

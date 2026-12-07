@@ -18,6 +18,7 @@ import { takeUntil } from 'rxjs/operators';
 import { LanguageService, SupportedLanguage } from '../../services/languages/language.service';
 import { AuthService } from '../../services/auth/auth.service';
 import { RUNTIME_ENVIRONMENT } from '../../runtime-environment';
+import { MapPanelStateService } from '../../services/map/map-panel-state.service';
 
 export interface MenuItem {
   label: string;
@@ -62,6 +63,7 @@ export class HeaderComponent implements OnInit, OnDestroy {
   private readonly burgerMenuButton = viewChild<ElementRef<HTMLButtonElement>>('burgerMenuButton');
 
   private readonly languageService = inject(LanguageService);
+  private readonly mapPanelState = inject(MapPanelStateService);
   private readonly cookieWindow = inject(DOCUMENT).defaultView as (Window & CookieConsentWindow) | null;
   readonly authService = inject(AuthService);
 
@@ -78,12 +80,14 @@ export class HeaderComponent implements OnInit, OnDestroy {
   }
 
   ngOnDestroy(): void {
+    this.mapPanelState.setOpen('navigation', false);
     this.destroy$.next();
     this.destroy$.complete();
   }
 
   toggleBurgerMenu(): void {
     this.isMenuOpen = !this.isMenuOpen;
+    this.mapPanelState.setOpen('navigation', this.isMenuOpen);
     if (this.isMenuOpen) {
       this.isLanguageMenuOpen = false;
     }
@@ -91,6 +95,7 @@ export class HeaderComponent implements OnInit, OnDestroy {
 
   closeBurgerMenu(): void {
     this.isMenuOpen = false;
+    this.mapPanelState.setOpen('navigation', false);
   }
 
   onMenuItemClick(): void {

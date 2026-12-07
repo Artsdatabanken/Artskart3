@@ -2,6 +2,7 @@ import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { provideTranslateService } from '@ngx-translate/core';
 
 import { FeedbackPanelComponent } from './feedback-panel.component';
+import { MapPanelStateService } from '../../services/map/map-panel-state.service';
 
 describe('FeedbackPanelComponent', () => {
   let component: FeedbackPanelComponent;
@@ -49,6 +50,16 @@ describe('FeedbackPanelComponent', () => {
     expect(tab().getAttribute('aria-expanded')).toBe('true');
     expect(panel().inert).toBe(false);
     expect(el().classList.contains('open')).toBe(true);
+  });
+
+  it('reports when feedback opens and closes', () => {
+    const state = vi.spyOn(TestBed.inject(MapPanelStateService), 'setOpen');
+    tab().click();
+    fixture.detectChanges();
+    expect(state).toHaveBeenCalledWith('feedback', true);
+    tab().click();
+    fixture.detectChanges();
+    expect(state).toHaveBeenLastCalledWith('feedback', false);
   });
 
   it('should move focus to the heading when opened', async () => {
