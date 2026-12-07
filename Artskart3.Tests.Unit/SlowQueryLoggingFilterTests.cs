@@ -60,11 +60,21 @@ public class SlowQueryLoggingFilterTests
     }
 
     [Fact]
-    public async Task SlowRequest_ForTheObservationList_UsesTheFilterInTheRequest()
+    public async Task SlowRequest_ForTheObservationSummary_UsesTheFilterInTheRequest()
     {
-        var request = new ObservationListInfoRequestDto { Ids = [1], Filter = new ObservationSearchFilterDto { CountyIds = ["50"] } };
+        var request = new ObservationSummaryRequestDto { LocationIds = [1], Filter = new ObservationSearchFilterDto { CountyIds = ["50"] } };
 
-        await RunAsync(new Dictionary<string, object?> { ["request"] = request }, typeof(ObservationListInfoRequestDto));
+        await RunAsync(new Dictionary<string, object?> { ["request"] = request }, typeof(ObservationSummaryRequestDto));
+
+        (await SingleLogAsync()).FilterTypes.Should().Be("county");
+    }
+
+    [Fact]
+    public async Task SlowRequest_ForAnObservationSummaryPage_UsesTheFilterInTheRequest()
+    {
+        var request = new ObservationSummaryPageRequestDto { LocationIds = [1], Filter = new ObservationSearchFilterDto { CountyIds = ["50"] } };
+
+        await RunAsync(new Dictionary<string, object?> { ["request"] = request }, typeof(ObservationSummaryPageRequestDto));
 
         (await SingleLogAsync()).FilterTypes.Should().Be("county");
     }
@@ -105,7 +115,8 @@ public class SlowQueryLoggingFilterTests
                 method.Name,
                 TakesFilter = method.GetParameters().Any(parameter =>
                     typeof(IObservationFilter).IsAssignableFrom(parameter.ParameterType) ||
-                    parameter.ParameterType == typeof(ObservationListInfoRequestDto)),
+                    parameter.ParameterType == typeof(ObservationSummaryRequestDto) ||
+                    parameter.ParameterType == typeof(ObservationSummaryPageRequestDto)),
                 Logged = onController || method.GetCustomAttributes<ServiceFilterAttribute>()
                     .Any(attribute => attribute.ServiceType == typeof(SlowQueryLoggingFilter)),
             })

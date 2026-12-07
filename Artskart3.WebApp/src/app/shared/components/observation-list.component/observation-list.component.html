@@ -30,7 +30,7 @@
     }
     @if (requestState() === 'ready') {
       <div>
-        {{ 'observationList.registrations' | translate: { number: observationList().length } }},
+        {{ 'observationList.registrations' | translate: { number: total() } }},
         {{ 'observationList.locations' | translate: { number: selection().locationIds.length } }}
       </div>
     }
@@ -66,6 +66,7 @@
           [resetKey]="resetKey()"
           [openFirstSection]="true"
           (observationActivated)="observationActivated.emit($event)"
+          (pageRequested)="loadPage($event)"
         />
       } @else {
         <p role="status">{{ 'listView.noResults' | translate }}</p>

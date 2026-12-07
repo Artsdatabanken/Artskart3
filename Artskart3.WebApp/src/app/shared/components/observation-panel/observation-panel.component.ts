@@ -1,14 +1,33 @@
 import { DOCUMENT, Location } from '@angular/common';
-import { afterNextRender, Component, computed, ElementRef, inject, Injector, input, output, signal, viewChild } from '@angular/core';
+import {
+  afterNextRender,
+  Component,
+  computed,
+  effect,
+  ElementRef,
+  inject,
+  Injector,
+  input,
+  output,
+  signal,
+  untracked,
+  viewChild,
+} from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { ActivatedRoute, Router } from '@angular/router';
-import { catchError, concat, ignoreElements, map, merge, of, Subject, switchMap, takeUntil, tap } from 'rxjs';
+import { catchError, concat, EMPTY, ignoreElements, map, merge, of, Subject, switchMap, takeUntil, tap, throwIfEmpty } from 'rxjs';
 import { RegistrationStatus, registrationStatusFromTags } from '@shared/helpers/registration-status/registration-status';
 import { LoggingService } from '@shared/logging.service';
 import { ObservationService } from '@shared/services/observation/observation.service';
-import { ObservationDetailDto, ObservationListInfoDto, ObservationPointDto } from '@shared/types/api.types';
+import { ObservationDetailDto, ObservationPointDto, ObservationSummaryRowDto } from '@shared/types/api.types';
 import { ObservationListComponent } from '../observation-list.component/observation-list.component';
-import { ObservationRequestState, ObservationSelection } from '../observation-list.component/observation-list.model';
+import {
+  ObservationRequestState,
+  ObservationSelection,
+  SpeciesQuery,
+  totalCount,
+} from '../observation-list.component/observation-list.model';
+import { OBSERVATION_PAGE_SIZE, ObservationPages, speciesQueryKey } from '../observation-list.component/observation-pages';
 import { ObservationDetailsComponent, DetailState } from '../observation-details/observation-details.component';
 import { detailLoadFailed, loadObservationDetail } from '../observation-details/observation-detail-load';
 
@@ -16,12 +35,13 @@ export type ActiveObservationPoint = ObservationPointDto & { readonly registrati
 
 @Component({
   imports: [ObservationListComponent, ObservationDetailsComponent],
+  providers: [ObservationPages],
   selector: 'app-observation-panel',
   styleUrl: './observation-panel.component.css',
   templateUrl: './observation-panel.component.html',
 })
 export class ObservationPanelComponent {
-  readonly observations = input<ObservationListInfoDto[]>([]);
+  readonly rows = input<readonly ObservationSummaryRowDto[]>([]);
   readonly selection = input<ObservationSelection | null>(null);
   readonly requestState = input<ObservationRequestState>('ready');
   readonly retry = output<void>();
@@ -37,7 +57,10 @@ export class ObservationPanelComponent {
   private readonly injector = inject(Injector);
   private readonly api = inject(ObservationService);
   private readonly logger = inject(LoggingService);
+  private readonly pages = inject(ObservationPages);
   private readonly retryDetail = new Subject<void>();
+  private readonly moveTo = new Subject<number>();
+  private readonly cancelMove = new Subject<void>();
   private readonly dismissRequest = new Subject<void>();
   private readonly contextSeed = crypto.randomUUID();
   private readonly contextKey = computed(() => (this.selection() ? `${this.contextSeed}/${this.selection()!.key}` : null));
@@ -46,7 +69,7 @@ export class ObservationPanelComponent {
   private readonly rawIsOccurrenceId = signal(false);
   readonly detailsOpen = computed(() => this.rawId() !== null);
   readonly singleObservation = computed(
-    () => this.selection() !== null && this.requestState() === 'ready' && this.observations().length === 1,
+    () => this.selection() !== null && this.requestState() === 'ready' && totalCount(this.rows()) === 1,
   );
   readonly selectedId = computed(() => {
     const value = this.rawId();
@@ -55,14 +78,83 @@ export class ObservationPanelComponent {
   readonly state = signal<DetailState>('loading');
   readonly detail = signal<ObservationDetailDto | null>(null);
   readonly navigationError = signal(false);
-  readonly orderedIds = computed(() =>
-    this.activeContext() === this.contextKey() && this.activeContext() !== null ? (this.list()?.orderedObservationIds() ?? []) : [],
+  /** The species of the list the open observation was opened from, in tree order. */
+  private readonly species = computed(() =>
+    this.activeContext() === this.contextKey() && this.activeContext() !== null ? (this.list()?.speciesNodes() ?? []) : [],
   );
-  readonly position = computed(() => this.orderedIds().indexOf(this.selectedId() ?? -1));
-  readonly count = computed(() => (this.position() >= 0 ? this.orderedIds().length : 1));
+  private readonly total = computed(() => this.species().reduce((sum, node) => sum + node.count, 0));
+  private readonly offsets = computed(() => {
+    const offsets = new Map<string, number>();
+    let start = 0;
+    for (const node of this.species()) {
+      if (node.query) offsets.set(speciesQueryKey(node.query), start);
+      start += node.count;
+    }
+    return offsets;
+  });
+  /** Where a step lands while its page loads, so the counter moves at once. */
+  private readonly pendingPosition = signal<number | null>(null);
+  readonly position = computed(() => {
+    const pending = this.pendingPosition();
+    if (pending !== null) return pending;
+    const id = this.selectedId();
+    if (id === null) return -1;
+    const offsets = this.offsets();
+    const loaded = this.pages
+      .positions()
+      .get(id)
+      ?.find(({ queryKey }) => offsets.has(queryKey));
+    return loaded ? offsets.get(loaded.queryKey)! + loaded.index : -1;
+  });
+  readonly count = computed(() => (this.position() >= 0 ? this.total() : 1));
+  readonly selectedLocationId = computed(() => {
+    const id = this.selectedId();
+    if (id === null) return null;
+    return this.pages.positions().get(id)?.[0]?.locationId ?? this.detail()?.locationId ?? null;
+  });
   private returnFocus: HTMLElement | null = null;
 
   constructor() {
+    effect(() => {
+      const filter = this.selection()?.filter ?? {};
+      this.rows();
+      untracked(() => this.pages.reset(filter));
+    });
+    this.moveTo
+      .pipe(
+        switchMap((target) => {
+          const located = this.locate(target);
+          if (!located) return EMPTY;
+          const loaded = this.pages.observationAt(located.query, located.index)?.id;
+          if (loaded != null) {
+            this.cancelPendingMove();
+            if (loaded !== this.selectedId()) return of(loaded);
+            // The router ignores a navigation to the URL already open, so reload the details the pending step cleared.
+            this.retryDetail.next();
+            return EMPTY;
+          }
+          this.pendingPosition.set(target);
+          this.detail.set(null);
+          this.state.set('loading');
+          this.navigationError.set(false);
+          this.activePoint.emit(null);
+          return this.pages.load(located.query, Math.floor(located.index / OBSERVATION_PAGE_SIZE)).pipe(
+            throwIfEmpty(() => new Error('The observation page was dropped before it loaded')),
+            takeUntil(this.cancelMove),
+            map((items) => {
+              const id = items[located.index % OBSERVATION_PAGE_SIZE]?.id;
+              if (id == null) throw new Error('The observation page is shorter than the summary counted');
+              return id;
+            }),
+            catchError((error: unknown) => {
+              this.failedNavigation(error);
+              return EMPTY;
+            }),
+          );
+        }),
+        takeUntilDestroyed(),
+      )
+      .subscribe((id) => this.navigate(id, false, this.contextKey()));
     merge(this.route.queryParamMap.pipe(map(() => undefined)), this.retryDetail)
       .pipe(
         switchMap(() => {
@@ -78,6 +170,7 @@ export class ObservationPanelComponent {
               : null,
           );
           const closing = this.rawId() !== null && raw === null;
+          this.cancelPendingMove();
           this.rawIsOccurrenceId.set(occurrenceId !== null);
           this.rawId.set(raw);
           this.detail.set(null);
@@ -128,13 +221,15 @@ export class ObservationPanelComponent {
   }
 
   move(direction: number): void {
-    const ids = this.orderedIds();
-    if (ids.length < 2 || this.position() < 0) return;
-    this.navigate(ids[(this.position() + direction + ids.length) % ids.length], false, this.contextKey());
+    const total = this.total();
+    const position = this.position();
+    if (total < 2 || position < 0) return;
+    this.moveTo.next((position + direction + total) % total);
   }
 
   dismiss(invalidate = false): void {
     this.dismissRequest.next();
+    this.cancelPendingMove();
     this.detail.set(null);
     this.activePoint.emit(null);
     const detailsOpen = this.rawId() !== null;
@@ -156,6 +251,20 @@ export class ObservationPanelComponent {
     this.retryDetail.next();
   }
 
+  private cancelPendingMove(): void {
+    this.cancelMove.next();
+    this.pendingPosition.set(null);
+  }
+
+  private locate(position: number): { query: SpeciesQuery; index: number } | null {
+    let start = 0;
+    for (const { query, count } of this.species()) {
+      if (position < start + count) return query ? { query, index: position - start } : null;
+      start += count;
+    }
+    return null;
+  }
+
   private navigate(id: number | null, replaceUrl: boolean, context: string | null): void {
     void this.router
       .navigate([], {
@@ -172,6 +281,7 @@ export class ObservationPanelComponent {
   }
 
   private failedNavigation(error: unknown): void {
+    this.pendingPosition.set(null);
     this.logger.error('Failed to navigate to observation', 'ObservationPanel', error);
     this.navigationError.set(true);
     this.state.set('error');

@@ -17,7 +17,7 @@
   border-radius: 0.25rem;
 }
 
-.row:not(.group-heading):not(.leaf):hover .label {
+.row:not(.group-heading):not(.leaf):not(.more):hover .label {
   text-decoration: underline;
 }
 
@@ -97,6 +97,18 @@
   cursor: pointer;
   &:hover {
     text-decoration: underline;
+  }
+}
+
+.row.more {
+  width: fit-content;
+  min-height: 2rem;
+  margin: var(--adb-spacing-2xsm) 0;
+  padding: 0 var(--adb-spacing-sm);
+  border-radius: var(--adb-radius-3xl);
+  background: var(--adb-surface-base-subtle);
+  &:hover {
+    background: var(--adb-surface-base-subtle-hover);
   }
 }
 

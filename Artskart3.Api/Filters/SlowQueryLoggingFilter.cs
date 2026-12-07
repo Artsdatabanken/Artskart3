@@ -128,7 +128,8 @@ public class SlowQueryLoggingFilter : IAsyncActionFilter
             .Select(argument => argument switch
             {
                 IObservationFilter observationFilter => observationFilter,
-                ObservationListInfoRequestDto request => request.Filter,
+                ObservationSummaryRequestDto request => request.Filter,
+                ObservationSummaryPageRequestDto request => request.Filter,
                 _ => null,
             })
             .FirstOrDefault(observationFilter => observationFilter != null);
@@ -137,5 +138,7 @@ public class SlowQueryLoggingFilter : IAsyncActionFilter
     }
 
     private static bool TakesFilter(Type parameterType) =>
-        typeof(IObservationFilter).IsAssignableFrom(parameterType) || parameterType == typeof(ObservationListInfoRequestDto);
+        typeof(IObservationFilter).IsAssignableFrom(parameterType)
+        || parameterType == typeof(ObservationSummaryRequestDto)
+        || parameterType == typeof(ObservationSummaryPageRequestDto);
 }

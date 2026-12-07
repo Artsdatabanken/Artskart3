@@ -594,6 +594,8 @@
     "loading": "Loading observations …",
     "error": "Could not load the observations.",
     "retry": "Try again",
+    "showMore": "Show more",
+    "pageError": "Could not load more. Try again",
     "categorySummary": {
       "redList": "Species with red-list category {{codes}}.",
       "alienSpecies": "Species with alien-species category {{codes}}."

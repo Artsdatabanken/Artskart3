@@ -3,9 +3,11 @@ import { Injectable, inject } from '@angular/core';
 import { Observable } from 'rxjs';
 import {
   ObservationAnnotationDto,
-  ObservationListInfoDto,
   ObservationDetailDto,
   ObservationSearchFilter,
+  ObservationSummaryItemDto,
+  ObservationSummaryPageRequestDto,
+  ObservationSummaryRowDto,
   PagedObservationImageResponse,
   PagedObservationResponse,
 } from '../../types/api.types';
@@ -37,7 +39,11 @@ export class ObservationService {
     return this.http.post<PagedObservationImageResponse>(`${this.SearchObservationEndpoint}ObservationImages`, filter);
   }
 
-  getObservationByLocation(ids: number[], filter: ObservationSearchFilter): Observable<ObservationListInfoDto[]> {
-    return this.http.post<ObservationListInfoDto[]>(`${this.SearchObservationEndpoint}ObservationList`, { Ids: ids, Filter: filter });
+  getObservationSummary(locationIds: readonly number[], filter: ObservationSearchFilter): Observable<ObservationSummaryRowDto[]> {
+    return this.http.post<ObservationSummaryRowDto[]>(`${this.SearchObservationEndpoint}ObservationSummary`, { locationIds, filter });
+  }
+
+  getObservationSummaryPage(request: ObservationSummaryPageRequestDto): Observable<ObservationSummaryItemDto[]> {
+    return this.http.post<ObservationSummaryItemDto[]>(`${this.SearchObservationEndpoint}ObservationSummary/Observations`, request);
   }
 }

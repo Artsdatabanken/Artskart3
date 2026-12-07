@@ -204,123 +204,90 @@ public class SearchControllerTests
         await act.Should().ThrowAsync<Exception>();
     }
 
-        // -----------------------------------------------------------------------
-    // GetObservationListInfo
+    // -----------------------------------------------------------------------
+    // GetObservationSummary / GetObservationSummaryPage
     // -----------------------------------------------------------------------
 
     [Fact]
-    public async Task GetObservationListInfo_WithValidRequest_ReturnsObservations()
+    public async Task GetObservationSummary_WithValidRequest_ReturnsRows()
     {
-        var observations = new List<ObservationListInfoDto>
-        {
-            new() { Id = 1, DisplayName = "Species A" },
-            new() { Id = 2, DisplayName = "Species B" }
-        };
-        var request = new ObservationListInfoRequestDto
-        {
-            Ids = [123, 456],
-            Filter = new ObservationSearchFilterDto()
-        };
+        var rows = new List<ObservationSummaryRowDto> { new() { LocationId = 123, TaxonId = 1, Count = 3 } };
+        var request = new ObservationSummaryRequestDto { LocationIds = [123] };
         _serviceMock
-            .Setup(s => s.GetObservationListInfo(request, It.IsAny<CancellationToken>()))
+            .Setup(s => s.GetObservationSummaryAsync(request, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(rows);
+
+        var result = await _sut.GetObservationSummary(request);
+
+        result.Result.Should().BeOfType<OkObjectResult>().Which.Value.Should().BeSameAs(rows);
+    }
+
+    [Fact]
+    public async Task GetObservationSummary_WithTooManyLocationIds_ReturnsBadRequest()
+    {
+        var request = new ObservationSummaryRequestDto
+        {
+            LocationIds = Enumerable.Range(1, SearchConstants.MaxLocationIdsObservationSummary + 1),
+        };
+
+        var result = await _sut.GetObservationSummary(request);
+
+        result.Result.Should().BeOfType<BadRequestObjectResult>();
+        _serviceMock.Verify(s => s.GetObservationSummaryAsync(It.IsAny<ObservationSummaryRequestDto>(), It.IsAny<CancellationToken>()), Times.Never);
+    }
+
+    [Fact]
+    public async Task GetObservationSummaryPage_WithValidRequest_ReturnsObservations()
+    {
+        var observations = new List<ObservationSummaryItemDto> { new() { Id = 1, LocationId = 123 } };
+        var request = new ObservationSummaryPageRequestDto { LocationIds = [123], TaxonId = 1, RegistrationStatusId = 1, Take = 25 };
+        _serviceMock
+            .Setup(s => s.GetObservationSummaryPageAsync(request, It.IsAny<CancellationToken>()))
             .ReturnsAsync(observations);
 
-        var result = await _sut.GetObservationListInfo(request);
+        var result = await _sut.GetObservationSummaryPage(request);
 
-        var okResult = result.Result.Should().BeOfType<OkObjectResult>().Subject;
-        var resultList = okResult.Value as IEnumerable<ObservationListInfoDto>;
-        resultList.Should().BeEquivalentTo(observations);
-        _serviceMock.Verify(s => s.GetObservationListInfo(request, It.IsAny<CancellationToken>()), Times.Once);
+        result.Result.Should().BeOfType<OkObjectResult>().Which.Value.Should().BeSameAs(observations);
+    }
+
+    [Theory]
+    [InlineData(0, 0, 25)]
+    [InlineData(4, 0, 25)]
+    [InlineData(1, -1, 25)]
+    [InlineData(1, 0, 0)]
+    [InlineData(1, 0, SearchConstants.MaxObservationSummaryPageSize + 1)]
+    public async Task GetObservationSummaryPage_WithInvalidRequest_ReturnsBadRequest(int registrationStatusId, int skip, int take)
+    {
+        var request = new ObservationSummaryPageRequestDto
+        {
+            LocationIds = [123],
+            TaxonId = 1,
+            RegistrationStatusId = registrationStatusId,
+            Skip = skip,
+            Take = take,
+        };
+
+        var result = await _sut.GetObservationSummaryPage(request);
+
+        result.Result.Should().BeOfType<BadRequestObjectResult>();
+        _serviceMock.Verify(s => s.GetObservationSummaryPageAsync(It.IsAny<ObservationSummaryPageRequestDto>(), It.IsAny<CancellationToken>()), Times.Never);
     }
 
     [Fact]
-    public async Task GetObservationListInfo_WithNullFilter_UsesDefaultFilter()
+    public async Task GetObservationSummaryPage_WithTooManyCategoryIds_ReturnsBadRequest()
     {
-        var observations = new List<ObservationListInfoDto>
+        var request = new ObservationSummaryPageRequestDto
         {
-            new() { Id = 1, DisplayName = "Species A" }
+            LocationIds = [123],
+            TaxonId = 1,
+            RegistrationStatusId = 1,
+            Take = 25,
+            CategoryIds = Enumerable.Range(1, SearchConstants.MaxFilterArraySize + 1).Select(id => (int?)id),
         };
-        var request = new ObservationListInfoRequestDto
-        {
-            Ids = [123],
-            Filter = null
-        };
-        _serviceMock
-            .Setup(s => s.GetObservationListInfo(It.IsAny<ObservationListInfoRequestDto>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(observations);
 
-        var result = await _sut.GetObservationListInfo(request);
+        var result = await _sut.GetObservationSummaryPage(request);
 
-        var okResult = result.Result.Should().BeOfType<OkObjectResult>().Subject;
-        var resultList = okResult.Value as IEnumerable<ObservationListInfoDto>;
-        resultList.Should().BeEquivalentTo(observations);
-        _serviceMock.Verify(s => s.GetObservationListInfo(
-            It.Is<ObservationListInfoRequestDto>(r => r.Ids.SequenceEqual(new List<int> { 123 }.AsReadOnly())),
-            It.IsAny<CancellationToken>()),
-            Times.Once);
-    }
-
-    [Fact]
-    public async Task GetObservationListInfo_WhenServiceThrows_Throws()
-    {
-        var request = new ObservationListInfoRequestDto { Ids = [123] };
-        _serviceMock
-            .Setup(s => s.GetObservationListInfo(It.IsAny<ObservationListInfoRequestDto>(), It.IsAny<CancellationToken>()))
-            .ThrowsAsync(new InvalidOperationException("DB error"));
-
-        var act = () => _sut.GetObservationListInfo(request);
-
-        await act.Should().ThrowAsync<InvalidOperationException>();
-    }
-
-    [Fact]
-    public async Task GetObservationListInfo_WithEmptyIds_ReturnsEmpty()
-    {
-        var request = new ObservationListInfoRequestDto
-        {
-            Ids = [],
-            Filter = new ObservationSearchFilterDto()
-        };
-        _serviceMock
-            .Setup(s => s.GetObservationListInfo(request, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(new List<ObservationListInfoDto>());
-
-        var result = await _sut.GetObservationListInfo(request);
-
-        var okResult = result.Result.Should().BeOfType<OkObjectResult>().Subject;
-        var resultList = okResult.Value as IEnumerable<ObservationListInfoDto>;
-        resultList.Should().BeEmpty();
-    }
-
-    [Fact]
-    public async Task GetObservationListInfo_WithActiveFilter_ReturnsObservations()
-    {
-        var observations = new List<ObservationListInfoDto>
-        {
-            new() { Id = 1, DisplayName = "Species A" }
-        };
-        var request = new ObservationListInfoRequestDto
-        {
-            Ids = [123],
-            Filter = new ObservationSearchFilterDto { TaxonGroupIds = [1] }
-        };
-        _serviceMock
-            .Setup(s => s.GetObservationListInfo(request, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(observations);
-
-        var result = await _sut.GetObservationListInfo(request);
-
-        var okResult = result.Result.Should().BeOfType<OkObjectResult>().Subject;
-        var resultList = okResult.Value as IEnumerable<ObservationListInfoDto>;
-        resultList.Should().BeEquivalentTo(observations);
-        _serviceMock.Verify(s => s.GetObservationListInfo(
-                It.Is<ObservationListInfoRequestDto>(r =>
-                    r.Filter != null
-                    && r.Filter.TaxonGroupIds != null
-                    && r.Filter.TaxonGroupIds.Length == 1
-                    && r.Filter.TaxonGroupIds[0] == 1),
-                It.IsAny<CancellationToken>()),
-            Times.Once);
+        result.Result.Should().BeOfType<BadRequestObjectResult>();
     }
 
     // -----------------------------------------------------------------------
@@ -392,7 +359,8 @@ public class SearchControllerTests
         nameof(SearchController.GetLocationCount),
         nameof(SearchController.GetObservations),
         nameof(SearchController.GetObservationImages),
-        nameof(SearchController.GetObservationListInfo),
+        nameof(SearchController.GetObservationSummary),
+        nameof(SearchController.GetObservationSummaryPage),
         nameof(SearchController.GetAreaMarkers),
         nameof(SearchController.GetAreaCounts),
         nameof(SearchController.SearchSpecies),
@@ -419,8 +387,10 @@ public class SearchControllerTests
             nameof(SearchController.GetObservations) => () => _sut.GetObservations(cancellationToken: token),
             nameof(SearchController.GetObservationImages) => () =>
                 _sut.GetObservationImages(new ObservationSearchFilterDto { PageNumber = 1, ResultsPerPage = 20 }, token),
-            nameof(SearchController.GetObservationListInfo) => () =>
-                _sut.GetObservationListInfo(new ObservationListInfoRequestDto { Ids = [1] }, token),
+            nameof(SearchController.GetObservationSummary) => () =>
+                _sut.GetObservationSummary(new ObservationSummaryRequestDto { LocationIds = [1] }, token),
+            nameof(SearchController.GetObservationSummaryPage) => () =>
+                _sut.GetObservationSummaryPage(new ObservationSummaryPageRequestDto { LocationIds = [1], TaxonId = 1, RegistrationStatusId = 1, Take = 25 }, token),
             nameof(SearchController.GetAreaMarkers) => () =>
                 _sut.GetAreaMarkers(1, new LocationSearchFilterDto { TaxonIds = [1] }, token),
             nameof(SearchController.GetAreaCounts) => () => _sut.GetAreaCounts(cancellationToken: token),
@@ -446,7 +416,9 @@ public class SearchControllerTests
             .ThrowsAsync(exception);
         _serviceMock.Setup(s => s.GetObservationImagesAsync(It.IsAny<ObservationSearchFilterDto>(), It.IsAny<CancellationToken>()))
             .ThrowsAsync(exception);
-        _serviceMock.Setup(s => s.GetObservationListInfo(It.IsAny<ObservationListInfoRequestDto>(), It.IsAny<CancellationToken>()))
+        _serviceMock.Setup(s => s.GetObservationSummaryAsync(It.IsAny<ObservationSummaryRequestDto>(), It.IsAny<CancellationToken>()))
+            .ThrowsAsync(exception);
+        _serviceMock.Setup(s => s.GetObservationSummaryPageAsync(It.IsAny<ObservationSummaryPageRequestDto>(), It.IsAny<CancellationToken>()))
             .ThrowsAsync(exception);
         _serviceMock.Setup(s => s.GetAreaMarkersAsync(It.IsAny<int>(), It.IsAny<LocationSearchFilterDto?>(), It.IsAny<CancellationToken>()))
             .ThrowsAsync(exception);
