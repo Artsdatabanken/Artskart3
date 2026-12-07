@@ -113,7 +113,11 @@ export interface paths {
                     headers: {
                         [name: string]: unknown;
                     };
-                    content?: never;
+                    content: {
+                        "text/plain": components["schemas"]["StartExportResponseDto"];
+                        "application/json": components["schemas"]["StartExportResponseDto"];
+                        "text/json": components["schemas"]["StartExportResponseDto"];
+                    };
                 };
             };
         };
@@ -298,39 +302,6 @@ export interface paths {
         };
         put?: never;
         post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/export/csv/anonymous-session": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        post: {
-            parameters: {
-                query?: never;
-                header?: never;
-                path?: never;
-                cookie?: never;
-            };
-            requestBody?: never;
-            responses: {
-                /** @description OK */
-                200: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content?: never;
-                };
-            };
-        };
         delete?: never;
         options?: never;
         head?: never;
@@ -3032,6 +3003,12 @@ export interface components {
             name?: null | string;
             filter?: components["schemas"]["ObservationSearchFilterDto"];
             selectedColumns?: string[];
+            startAnonymously?: boolean;
+        };
+        StartExportResponseDto: {
+            /** Format: int32 */
+            jobId: number;
+            anonymousToken?: null | string;
         };
         StatisticsInstitutionDto: {
             /** Format: int32 */

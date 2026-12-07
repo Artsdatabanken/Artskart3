@@ -44,6 +44,71 @@ describe('ExportService', () => {
     httpTesting.verify();
     localStorage.removeItem(STORAGE_KEY);
     vi.restoreAllMocks();
+    vi.unstubAllGlobals();
+  });
+
+  it('does not send an anonymous token when previewing an export', async () => {
+    session = null;
+    const preview = firstValueFrom(service.getSummary({}, 'eksport'));
+
+    const request = httpTesting.expectOne('/api/export/csv/summary');
+    expect(request.request.headers.has('X-Anonymous-User-Id')).toBe(false);
+    request.flush({});
+    await expect(preview).resolves.toEqual({});
+  });
+
+  it('serializes anonymous starts and stores the first token before sending the next start', async () => {
+    session = null;
+    localStorage.removeItem(STORAGE_KEY);
+    vi.stubGlobal('navigator', {});
+
+    const first = firstValueFrom(service.startExport({}, 'første'));
+    const second = firstValueFrom(service.startExport({}, 'andre'));
+    await Promise.resolve();
+
+    const initialRequest = httpTesting.expectOne('/api/export/csv/start');
+    expect(initialRequest.request.body).toMatchObject({ name: 'første', startAnonymously: true });
+    expect(initialRequest.request.headers.has('X-Anonymous-User-Id')).toBe(false);
+    initialRequest.flush({ jobId: 1, anonymousToken: ANONYMOUS_USER_ID });
+    await expect(first).resolves.toMatchObject({ jobId: 1 });
+    expect(localStorage.getItem(STORAGE_KEY)).toBe(ANONYMOUS_USER_ID);
+
+    const nextRequest = httpTesting.expectOne('/api/export/csv/start');
+    expect(nextRequest.request.body).toMatchObject({ name: 'andre', startAnonymously: true });
+    expect(nextRequest.request.headers.get('X-Anonymous-User-Id')).toBe(ANONYMOUS_USER_ID);
+    nextRequest.flush({ jobId: 2 });
+    await expect(second).resolves.toMatchObject({ jobId: 2 });
+    expect(localStorage.getItem(STORAGE_KEY)).toBe(ANONYMOUS_USER_ID);
+  });
+
+  it('stores a replacement from an anonymous start under the browser-wide lock', async () => {
+    session = null;
+    const lock = vi.fn(async (_name: string, start: () => Promise<unknown>) => {
+      const response = await start();
+      expect(localStorage.getItem(STORAGE_KEY)).toBe(SECOND_ANONYMOUS_USER_ID);
+      return response;
+    });
+    vi.stubGlobal('navigator', { locks: { request: lock } });
+
+    const started = firstValueFrom(service.startExport({}, 'eksport'));
+    const request = httpTesting.expectOne('/api/export/csv/start');
+    expect(request.request.headers.get('X-Anonymous-User-Id')).toBe(ANONYMOUS_USER_ID);
+    request.flush({ jobId: 42, anonymousToken: SECOND_ANONYMOUS_USER_ID });
+
+    await expect(started).resolves.toMatchObject({ jobId: 42 });
+    expect(lock).toHaveBeenCalledOnce();
+  });
+
+  it('does not retry an expired signed-in start as a guest', async () => {
+    const started = firstValueFrom(service.startExport({}, 'eksport'));
+    const request = httpTesting.expectOne('/api/export/csv/start');
+    expect(request.request.body.startAnonymously).toBeUndefined();
+    expect(request.request.headers.has('X-Anonymous-User-Id')).toBe(false);
+    request.flush(null, { status: 401, statusText: 'Unauthorized' });
+
+    await expect(started).rejects.toMatchObject({ status: 401 });
+    httpTesting.expectNone((req) => req.url.startsWith('/api/export/csv/'));
+    expect(localStorage.getItem(STORAGE_KEY)).toBe(ANONYMOUS_USER_ID);
   });
 
   it('claims anonymous exports before fetching authenticated history', async () => {
@@ -78,7 +143,21 @@ describe('ExportService', () => {
     expect(consoleError).toHaveBeenCalledWith('Kunne ikke overføre anonyme eksporter', expect.any(HttpErrorResponse));
   });
 
-  it('does not claim when there is no stored token', async () => {
+  it('allows the next history request to claim again after a concurrent start', async () => {
+    const first = firstValueFrom(service.getHistory());
+    httpTesting.expectOne('/api/export/csv/claim-anonymous').flush(null, { status: 409, statusText: 'Conflict' });
+    httpTesting.expectOne('/api/export/csv/history').flush([]);
+    await first;
+    expect(localStorage.getItem(STORAGE_KEY)).toBe(ANONYMOUS_USER_ID);
+
+    const second = firstValueFrom(service.getHistory());
+    httpTesting.expectOne('/api/export/csv/claim-anonymous').flush({ claimedCount: 1 });
+    httpTesting.expectOne('/api/export/csv/history').flush([]);
+    await second;
+    expect(localStorage.getItem(STORAGE_KEY)).toBeNull();
+  });
+
+  it('fetches authenticated history even without a stored anonymous token', async () => {
     localStorage.removeItem(STORAGE_KEY);
 
     const historyPromise = firstValueFrom(service.getHistory());
@@ -146,5 +225,29 @@ describe('ExportService', () => {
     httpTesting.expectNone('/api/export/csv/claim-anonymous');
     httpTesting.expectOne('/api/export/csv/history').flush([]);
     await expect(historyPromise).resolves.toEqual([]);
+  });
+
+  it('returns empty anonymous history without calling the API when there is no token', async () => {
+    session = null;
+    localStorage.removeItem(STORAGE_KEY);
+
+    const historyPromise = firstValueFrom(service.getHistory());
+
+    httpTesting.expectNone((req) => req.url.startsWith('/api/export/csv/'));
+    await expect(historyPromise).resolves.toEqual([]);
+  });
+
+  it('clears a rejected anonymous token without creating a session to load history', async () => {
+    session = null;
+
+    const historyPromise = firstValueFrom(service.getHistory());
+
+    const request = httpTesting.expectOne('/api/export/csv/history');
+    expect(request.request.headers.get('X-Anonymous-User-Id')).toBe(ANONYMOUS_USER_ID);
+    request.flush(null, { status: 401, statusText: 'Unauthorized' });
+
+    httpTesting.expectNone((req) => req.url.startsWith('/api/export/csv/'));
+    await expect(historyPromise).resolves.toEqual([]);
+    expect(localStorage.getItem(STORAGE_KEY)).toBeNull();
   });
 });

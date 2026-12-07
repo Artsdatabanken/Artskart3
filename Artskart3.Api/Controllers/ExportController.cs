@@ -64,7 +64,8 @@ public class ExportController : ControllerBase
     [AllowAnonymous]
     [HttpPost("start")]
     [EnableRateLimiting(ExportConstants.AnonymousExportStartRateLimitPolicy)]
-    public async Task<ActionResult<object>> StartExport([FromBody] StartExportRequestDto? request, CancellationToken cancellationToken)
+    [ResponseCache(NoStore = true, Location = ResponseCacheLocation.None)]
+    public async Task<ActionResult<StartExportResponseDto>> StartExport([FromBody] StartExportRequestDto? request, CancellationToken cancellationToken)
     {
         if (request?.Filter == null)
             return BadRequest(new { error = "Filter er påkrevd." });
@@ -72,18 +73,26 @@ public class ExportController : ControllerBase
         if (ValidateFilter(request.Filter) is { } filterError)
             return filterError;
 
-        var error = TryGetUserId(out var userId);
-        if (error != null) return error;
+        Guid? authenticatedUserId = null;
+        if (User.Identity?.IsAuthenticated == true)
+        {
+            if (GetAuthenticatedUserId() is not { } userId)
+                return InvalidSub();
+            authenticatedUserId = userId;
+        }
+        else if (!request.StartAnonymously)
+        {
+            return Unauthorized(new { error = "Innlogging kreves med mindre du starter eksporten anonymt." });
+        }
 
         if (await CustomAreaSizeErrorAsync(request.Filter, cancellationToken) is { } customAreaError)
             return customAreaError;
 
-        var isAnonymous = User.Identity?.IsAuthenticated != true;
-
         try
         {
-            var jobId = await _exportService.StartExportAsync(userId, isAnonymous, request.Filter, request.SelectedColumns ?? [], request.Name, cancellationToken);
-            return Ok(new { jobId });
+            var token = authenticatedUserId.HasValue ? null : Request.Headers[AnonymousUserHeader].FirstOrDefault();
+            var result = await _exportService.StartExportAsync(authenticatedUserId, token, request.Filter, request.SelectedColumns ?? [], request.Name, cancellationToken);
+            return Ok(result);
         }
         catch (InvalidOperationException ex)
         {
@@ -95,7 +104,7 @@ public class ExportController : ControllerBase
     [HttpGet("{jobId:int}/status")]
     public async Task<ActionResult<CsvExportJobDto>> GetStatus(int jobId, CancellationToken cancellationToken)
     {
-        var error = TryGetUserId(out var userId);
+        var (userId, error) = await ResolveUserIdAsync(cancellationToken);
         if (error != null) return error;
 
         var status = await _exportService.GetJobStatusAsync(jobId, userId, cancellationToken);
@@ -109,7 +118,7 @@ public class ExportController : ControllerBase
     [HttpGet("{jobId:int}/download")]
     public async Task<ActionResult> Download(int jobId, CancellationToken cancellationToken)
     {
-        var error = TryGetUserId(out var userId);
+        var (userId, error) = await ResolveUserIdAsync(cancellationToken);
         if (error != null) return error;
 
         var blobPath = await _exportService.GetCsvBlobPathAsync(jobId, userId, cancellationToken);
@@ -125,7 +134,7 @@ public class ExportController : ControllerBase
     [HttpGet("{jobId:int}/download/excel")]
     public async Task<ActionResult> DownloadExcel(int jobId, CancellationToken cancellationToken)
     {
-        var error = TryGetUserId(out var userId);
+        var (userId, error) = await ResolveUserIdAsync(cancellationToken);
         if (error != null) return error;
 
         var excelBlobPath = await _exportService.GetExcelBlobPathAsync(jobId, userId, cancellationToken);
@@ -141,7 +150,7 @@ public class ExportController : ControllerBase
     [HttpPost("{jobId:int}/cancel")]
     public async Task<ActionResult> Cancel(int jobId, CancellationToken cancellationToken)
     {
-        var error = TryGetUserId(out var userId);
+        var (userId, error) = await ResolveUserIdAsync(cancellationToken);
         if (error != null) return error;
 
         var success = await _exportService.CancelExportAsync(jobId, userId, cancellationToken);
@@ -155,39 +164,31 @@ public class ExportController : ControllerBase
     [HttpGet("history")]
     public async Task<ActionResult<List<CsvExportJobDto>>> GetHistory(CancellationToken cancellationToken)
     {
-        var error = TryGetUserId(out var userId);
+        var (userId, error) = await ResolveUserIdAsync(cancellationToken);
         if (error != null) return error;
 
         var history = await _exportService.GetUserExportHistoryAsync(userId, cancellationToken);
         return Ok(history);
     }
 
-    /// <summary>
-    /// Utsteder en signert anonym bruker-ID. Klienten lagrer tokenet i
-    /// localStorage og sender det som X-Anonymous-User-Id-header.
-    /// </summary>
-    [AllowAnonymous]
-    [HttpPost("anonymous-session")]
-    public ActionResult<object> CreateAnonymousSession(CancellationToken cancellationToken)
-    {
-        return Ok(new { token = _anonymousUserTokens.CreateToken() });
-    }
-
     [HttpPost("claim-anonymous")]
     public async Task<ActionResult<object>> ClaimAnonymousExports(CancellationToken cancellationToken)
     {
-        if (!Guid.TryParse(User.FindFirst("sub")?.Value, out var userId) || userId == Guid.Empty)
-            return Unauthorized(new { error = "Bruker mangler gyldig 'sub'-claim." });
+        if (GetAuthenticatedUserId() is not { } userId)
+            return InvalidSub();
 
-        // Bare token serveren selv har signert godtas — ellers kunne en innlogget
-        // bruker sendt en annen brukers sub her og flyttet hele eksporthistorikken
-        // deres over til sin egen konto.
-        var token = Request.Headers[AnonymousUserHeader].FirstOrDefault();
-        if (!_anonymousUserTokens.TryGetUserId(token, out var anonymousUserId))
+        if (Request.Headers[AnonymousUserHeader].FirstOrDefault() is not { Length: > 0 } token)
             return BadRequest(new { error = $"Mangler gyldig {AnonymousUserHeader}-header." });
 
-        var claimedCount = await _exportService.ClaimAnonymousExportsAsync(userId, anonymousUserId, cancellationToken);
-        return Ok(new { claimedCount });
+        try
+        {
+            var claimedCount = await _exportService.ClaimAnonymousExportsAsync(userId, token, cancellationToken);
+            return Ok(new { claimedCount });
+        }
+        catch (InvalidOperationException ex)
+        {
+            return Conflict(new { error = ex.Message });
+        }
     }
 
     /// <summary>
@@ -211,26 +212,33 @@ public class ExportController : ControllerBase
 
     /// <summary>
     /// Innloggede brukere identifiseres med «sub»-claimet. Anonyme brukere må ha et
-    /// token serveren selv har signert (se /anonymous-session), sendt som
-    /// X-Anonymous-User-Id-header. Signaturen beviser at ID-en er utstedt som anonym,
-    /// så en sub kan ikke spoofes gjennom headeren.
+    /// token serveren selv har utstedt ved eksportstart, sendt som
+    /// X-Anonymous-User-Id-header. ID-en slås opp fra tokenet, så en sub kan ikke
+    /// spoofes gjennom headeren.
     /// </summary>
-    private ActionResult? TryGetUserId(out Guid userId)
+    private async Task<(Guid UserId, ActionResult? Error)> ResolveUserIdAsync(CancellationToken cancellationToken)
     {
         if (User.Identity?.IsAuthenticated == true)
         {
             // En autentisert bruker med ugyldig sub er en feiltilstand, ikke en
             // anonym bruker — ikke fall tilbake på headeren og lagre jobben på en
             // ID som ikke har noe med kontoen å gjøre.
-            if (Guid.TryParse(User.FindFirst("sub")?.Value, out userId) && userId != Guid.Empty)
-                return null;
+            if (GetAuthenticatedUserId() is { } userId)
+                return (userId, null);
 
-            return Unauthorized(new { error = "Bruker mangler gyldig 'sub'-claim." });
+            return (Guid.Empty, InvalidSub());
         }
 
-        if (_anonymousUserTokens.TryGetUserId(Request.Headers[AnonymousUserHeader].FirstOrDefault(), out userId))
-            return null;
+        var token = Request.Headers[AnonymousUserHeader].FirstOrDefault();
+        if (await _anonymousUserTokens.GetUserIdAsync(token, cancellationToken) is { } anonymousUserId)
+            return (anonymousUserId, null);
 
-        return Unauthorized(new { error = $"Mangler brukeridentitet ('sub'-claim eller {AnonymousUserHeader}-header)." });
+        return (Guid.Empty, Unauthorized(new { error = $"Mangler brukeridentitet ('sub'-claim eller {AnonymousUserHeader}-header)." }));
     }
+
+    private Guid? GetAuthenticatedUserId() =>
+        Guid.TryParse(User.FindFirst("sub")?.Value, out var userId) && userId != Guid.Empty ? userId : null;
+
+    private UnauthorizedObjectResult InvalidSub() =>
+        Unauthorized(new { error = "Bruker mangler gyldig 'sub'-claim." });
 }
