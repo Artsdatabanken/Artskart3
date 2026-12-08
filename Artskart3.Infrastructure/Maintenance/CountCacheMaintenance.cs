@@ -1,6 +1,7 @@
 using System.Diagnostics;
 using System.Reflection;
 using Artskart3.Core.Application.Maintenance;
+using Artskart3.Core.Application.Services;
 using Microsoft.Data.SqlClient;
 using Microsoft.Extensions.Logging;
 
@@ -29,14 +30,23 @@ public class CountCacheMaintenance : ICountCacheMaintenance
     private const string FasettSkript = "Artskart3.Infrastructure.Scripts.BuildFacetCountCache.sql";
     private const string HistoriskSkript = "Artskart3.Infrastructure.Scripts.BuildHistoricalAreaLocations.sql";
 
+    private const string OmrådeTilstand = "dbo.AreaCountCacheState";
+    private const string LokasjonTilstand = "dbo.LocationCountCacheState";
+    private const string FasettTilstand = "dbo.FacetCountCacheState";
+
     /// <summary>
-    /// Alle tre tilstandstabellene i én setning. Samme mønster som
-    /// <c>20261021125247_AddFilterMaskToCountCaches</c> bruker.
+    /// Leser hvilke buffere som er klare og setter alle til 'Building' i samme batch.
+    /// Lokasjonsbufferen bygges med områdebufferens skjemaversjon, som i helsesjekken.
     /// </summary>
-    private const string SettStatus = """
-        UPDATE dbo.AreaCountCacheState SET Status = @status;
-        UPDATE dbo.LocationCountCacheState SET Status = @status;
-        UPDATE dbo.FacetCountCacheState SET Status = @status;
+    private const string LesOgUgyldiggjør = $"""
+        SELECT
+            CAST(CASE WHEN EXISTS (SELECT 1 FROM {OmrådeTilstand} WHERE Id = 1 AND Status = 'Ready' AND SchemaVersion = @omrade) THEN 1 ELSE 0 END AS bit),
+            CAST(CASE WHEN EXISTS (SELECT 1 FROM {LokasjonTilstand} WHERE Id = 1 AND Status = 'Ready' AND SchemaVersion = @omrade) THEN 1 ELSE 0 END AS bit),
+            CAST(CASE WHEN EXISTS (SELECT 1 FROM {FasettTilstand} WHERE Id = 1 AND Status = 'Ready' AND SchemaVersion = @fasett) THEN 1 ELSE 0 END AS bit);
+
+        UPDATE {OmrådeTilstand} SET Status = 'Building';
+        UPDATE {LokasjonTilstand} SET Status = 'Building';
+        UPDATE {FasettTilstand} SET Status = 'Building';
         """;
 
     private readonly MaintenanceOptions _innstillinger;
@@ -54,22 +64,53 @@ public class CountCacheMaintenance : ICountCacheMaintenance
         _logger = logger;
     }
 
-    public async Task UgyldiggjørAsync(CancellationToken cancellationToken)
+    public async Task<CountCacheReadiness> UgyldiggjørAsync(CancellationToken cancellationToken)
     {
-        await SettStatusAsync("Building", cancellationToken);
+        await using var tilkobling = new SqlConnection(_innstillinger.ConnectionString);
+        await tilkobling.OpenAsync(cancellationToken);
+
+        await using var kommando = new SqlCommand(LesOgUgyldiggjør, tilkobling) { CommandTimeout = 60 };
+        kommando.Parameters.Add("@omrade", System.Data.SqlDbType.Int).Value = AreaCountCacheDimensions.SchemaVersion;
+        kommando.Parameters.Add("@fasett", System.Data.SqlDbType.Int).Value = FacetCountCacheDimensions.SchemaVersion;
+
+        var klare = CountCacheReadiness.None;
+
+        await using (var leser = await kommando.ExecuteReaderAsync(cancellationToken))
+        {
+            if (await leser.ReadAsync(cancellationToken))
+                klare = new CountCacheReadiness(leser.GetBoolean(0), leser.GetBoolean(1), leser.GetBoolean(2));
+        }
 
         _logger.LogInformation(
-            "Tellebufferne er satt til Building. Omrade- og lokasjonskall aggregerer live "
-            + "til de er bygget igjen: riktige svar, men tregere.");
+            "Tellebufferne er satt til Building. Kallene aggregerer live til de er klare igjen: "
+            + "riktige svar, men tregere. Klare for: omrade {Omrade}, lokasjon {Lokasjon}, fasett {Fasett}",
+            klare.Area, klare.Location, klare.Facet);
+
+        return klare;
     }
 
-    public async Task GjenopprettAsync(CancellationToken cancellationToken)
+    public async Task GjenopprettAsync(CountCacheReadiness før, CancellationToken cancellationToken)
     {
-        await SettStatusAsync("Ready", cancellationToken);
+        ArgumentNullException.ThrowIfNull(før);
+
+        if (!før.Area)
+        {
+            _logger.LogInformation("Omradebufferen var ikke klar. Alle tre bygges.");
+            await ByggOmAsync(cancellationToken);
+            return;
+        }
+
+        // Områdebufferen må stå som Ready før de andre bygges: skriptene deres krever det.
+        await SettReadyAsync(OmrådeTilstand, cancellationToken);
+
+        if (før.Location) await SettReadyAsync(LokasjonTilstand, cancellationToken);
+        else await KjørSkriptAsync("lokasjonsbufferen", LokasjonSkript, cancellationToken);
+
+        if (før.Facet) await SettReadyAsync(FasettTilstand, cancellationToken);
+        else await KjørSkriptAsync("fasettbufferen", FasettSkript, cancellationToken);
 
         _logger.LogInformation(
-            "Tellebufferne er satt tilbake til Ready uten ombygging. Importen skrev ingen "
-            + "rader, saa innholdet er like gyldig som for.");
+            "Tellebufferne er klare. Importen skrev ingen rader, saa bare de som ikke var klare ble bygget.");
     }
 
     public async Task ByggOmAsync(CancellationToken cancellationToken)
@@ -85,13 +126,13 @@ public class CountCacheMaintenance : ICountCacheMaintenance
     public Task ByggHistoriskeOmrådekoblingerAsync(CancellationToken cancellationToken) =>
         KjørSkriptAsync("historiske omradekoblinger", HistoriskSkript, cancellationToken);
 
-    private async Task SettStatusAsync(string status, CancellationToken cancellationToken)
+    private async Task SettReadyAsync(string tilstandstabell, CancellationToken cancellationToken)
     {
         await using var tilkobling = new SqlConnection(_innstillinger.ConnectionString);
         await tilkobling.OpenAsync(cancellationToken);
 
-        await using var kommando = new SqlCommand(SettStatus, tilkobling) { CommandTimeout = 60 };
-        kommando.Parameters.Add("@status", System.Data.SqlDbType.NVarChar, 20).Value = status;
+        await using var kommando = new SqlCommand(
+            $"UPDATE {tilstandstabell} SET Status = 'Ready';", tilkobling) { CommandTimeout = 60 };
 
         await kommando.ExecuteNonQueryAsync(cancellationToken);
     }

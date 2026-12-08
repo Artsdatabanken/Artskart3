@@ -196,6 +196,12 @@ TRUNCATE TABLE dbo.FacetCountCacheLevel1;
 TRUNCATE TABLE dbo.FacetCountCacheLevel2;
 TRUNCATE TABLE dbo.FacetCountCacheSpecies;
 
+-- EF kan ikke sette komprimering på en primærnøkkel. Tabellen er tom her, så det er gratis.
+IF EXISTS (SELECT 1 FROM sys.partitions
+           WHERE object_id = OBJECT_ID('dbo.FacetCountCacheSpecies') AND index_id IN (0, 1)
+             AND data_compression_desc <> 'PAGE')
+    ALTER TABLE dbo.FacetCountCacheSpecies REBUILD WITH (DATA_COMPRESSION = PAGE);
+
 -- ---------------------------------------------------------------------------
 -- Flerverdi-bøttene, lest tilbake fra områdebufferens medlemstabell
 --

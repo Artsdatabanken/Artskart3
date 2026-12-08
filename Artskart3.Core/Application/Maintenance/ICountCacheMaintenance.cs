@@ -21,21 +21,23 @@ namespace Artskart3.Core.Application.Maintenance;
 public interface ICountCacheMaintenance
 {
     /// <summary>
-    /// Setter <c>Status</c> til <c>'Building'</c> i begge tilstandstabellene. Oppslaget
+    /// Setter <c>Status</c> til <c>'Building'</c> i tilstandstabellene. Oppslaget
     /// leser bare <c>'Ready'</c>, så kallene faller tilbake til live aggregering —
     /// riktige svar, bare tregere.
     /// </summary>
-    Task UgyldiggjørAsync(CancellationToken cancellationToken);
+    /// <returns>Hvilke buffere som var klare før de ble ugyldiggjort.</returns>
+    Task<CountCacheReadiness> UgyldiggjørAsync(CancellationToken cancellationToken);
 
     /// <summary>
-    /// Setter <c>Status</c> tilbake til <c>'Ready'</c> uten å bygge noe.
+    /// Setter bufferne som var klare tilbake til <c>'Ready'</c>, og bygger resten.
     ///
-    /// BARE NÅR IMPORTEN IKKE SKREV EN ENESTE RAD. En natt uten nye poster er det
-    /// normale utfallet, og da er bufferen like gyldig som før — den skal ikke stå
-    /// ugyldig til neste natt bare fordi vi ugyldiggjorde den i forkant. Kalles aldri
-    /// etter en import som faktisk skrev noe.
+    /// BARE NÅR IMPORTEN IKKE SKREV EN ENESTE RAD. Da er en klar buffer like gyldig som
+    /// før. En som ikke var klar — halvbygget, aldri bygget eller med gammel
+    /// skjemaversjon — ville stått ubrukt til neste import som skriver noe.
+    ///
+    /// Var ikke områdebufferen klar, bygges alle tre: de andre slår opp i bøttene dens.
     /// </summary>
-    Task GjenopprettAsync(CancellationToken cancellationToken);
+    Task GjenopprettAsync(CountCacheReadiness før, CancellationToken cancellationToken);
 
     /// <summary>
     /// Bygger områdebufferen, deretter lokasjonsbufferen.

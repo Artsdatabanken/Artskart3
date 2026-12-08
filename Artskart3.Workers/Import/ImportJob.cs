@@ -222,7 +222,7 @@ public class ImportJob
         // SourceRows-vakten dekker ikke dette: den fanger bare en import som endrer
         // radantallet i ObservationEntityIndex, og slipper forbi en UPDATE som bytter
         // verdier, en sletting og innsetting som går opp i null, og en koordinatretting.
-        await _buffere.UgyldiggjørAsync(cancellationToken);
+        var klareBuffere = await _buffere.UgyldiggjørAsync(cancellationToken);
 
         await SpeilDatakildene(cancellationToken);
 
@@ -253,7 +253,7 @@ public class ImportJob
         // én spørring.
         var omtolket = await _importService.TolkKøenAsync(cancellationToken);
 
-        await KjørEtterarbeid([.. resultater, .. omtolket], cancellationToken);
+        await KjørEtterarbeid([.. resultater, .. omtolket], klareBuffere, cancellationToken);
     }
 
     /// <summary>
@@ -575,6 +575,7 @@ public class ImportJob
     /// </summary>
     private async Task KjørEtterarbeid(
         IReadOnlyList<ImportNodeResult> resultater,
+        CountCacheReadiness klareBuffere,
         CancellationToken cancellationToken)
     {
         try
@@ -590,23 +591,22 @@ public class ImportJob
 
         if (!endret)
         {
-            // BUFFERNE SKAL TILBAKE TIL 'Ready'. De ble ugyldiggjort før importen, og
-            // uten dette ville en stille natt etterlatt dem ugyldige til neste
-            // ombygging — altså tregt til noen oppdaget det. Ingen rad ble skrevet, så
-            // innholdet er like gyldig som før.
+            // De klare bufferne settes tilbake til 'Ready', og de som ikke var klare
+            // bygges. Ellers ville en ny skjemaversjon eller et avbrutt bygg stått ubrukt
+            // til neste import som skriver noe.
             _logger.LogInformation(
-                "Ingen poster ble importert eller slettet. Tellingene hoppes over og "
-                + "bufferne settes tilbake.");
+                "Ingen poster ble importert eller slettet. Tellingene hoppes over, og "
+                + "bare tellebuffere som ikke var klare bygges.");
 
             try
             {
-                await _buffere.GjenopprettAsync(cancellationToken);
+                await _buffere.GjenopprettAsync(klareBuffere, cancellationToken);
             }
             catch (Exception feil)
             {
                 _logger.LogError(feil,
-                    "Klarte ikke sette bufferne tilbake til Ready. De svarer riktig, "
-                    + "men tregt, til neste ombygging.");
+                    "Tellebufferne ble ikke gjort klare. De svarer riktig, men tregt, "
+                    + "til neste ombygging.");
             }
 
             return;
