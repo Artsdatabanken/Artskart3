@@ -1,6 +1,8 @@
+using System.Data;
 using Artskart3.Core.Application.Import.Writing;
 using Artskart3.Core.Application.Persistence;
 using Artskart3.Core.Domain.Entities;
+using Microsoft.Data.SqlClient;
 using Microsoft.EntityFrameworkCore;
 
 namespace Artskart3.Workers.Import;
@@ -124,9 +126,10 @@ public sealed class DatabaseImportProgressSink : IImportProgressSink
 
         var nå = _klokke.GetUtcNow().UtcDateTime;
 
-        object tidsstempel = _inkrementelt && summary.LastTrackInfoDateImported is { } t
-            ? t
-            : DBNull.Value;
+        var tidsstempel = new SqlParameter("@lastTrackInfoDateImported", SqlDbType.DateTime2)
+        {
+            Value = _inkrementelt && summary.LastTrackInfoDateImported is { } t ? t : DBNull.Value,
+        };
 
         if (_forventetRunde is { } forventet)
         {
