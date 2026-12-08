@@ -96,6 +96,7 @@ import type ImageWrapper from 'ol/Image';
 import { PlaceSearchComponent } from './place-search/place-search.component';
 import type { PlaceSearchResult } from '@artsdatabanken/nbic-map-component';
 import { MapLayerService } from '@shared/services/map/map-layer.service';
+import { MapPanelStateService } from '@shared/services/map/map-panel-state.service';
 import {
   UNCLUSTERED_LOCATION_RADIUS,
   UNCLUSTERED_POLYGON_MARKER_REACH,
@@ -149,6 +150,7 @@ export class MapComponent implements AfterViewInit, OnDestroy {
   private readonly mapOverlayLoadKeys: EventsKey[] = [];
   private readonly mapOverlayRefreshTimers = new Map<number, ReturnType<typeof setTimeout>>();
   private readonly mapLayerService = inject(MapLayerService);
+  private readonly mapPanelState = inject(MapPanelStateService);
   private readonly restoreActiveLayersEffect = effect(() => {
     const activeLayers = this.mapLayerService.activeLayers();
     if (this.mapReady) this.restoreActiveLayers(activeLayers);
@@ -363,6 +365,10 @@ export class MapComponent implements AfterViewInit, OnDestroy {
   readonly observationRows = signal<ObservationSummaryRowDto[]>([]);
   readonly observationSelection = signal<ObservationSelection | null>(null);
   readonly observationRequestState = signal<ObservationRequestState>('ready');
+  private readonly syncObservationPanel = effect(() => {
+    const listOpen = this.showObservationList() && this.observationSelection() !== null;
+    this.mapPanelState.setOpen('observation', listOpen || !!this.observationPanel()?.detailsOpen());
+  });
   private readonly listedLocationIds = computed(
     () => new Set(this.showObservationList() ? (this.observationSelection()?.locationIds ?? []) : []),
   );
@@ -2201,6 +2207,7 @@ export class MapComponent implements AfterViewInit, OnDestroy {
   }
 
   ngOnDestroy(): void {
+    this.mapPanelState.setOpen('observation', false);
     this.cleanup();
   }
 }
