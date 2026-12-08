@@ -29,6 +29,13 @@ public class ImportProgress
     /// </summary>
     public int LastCacheRowId { get; set; }
 
+    /// <summary>
+    /// <c>TrackInfoDateImported</c> for samme post, satt bare når kjøringen var
+    /// inkrementell. Den inkrementelle lesingen sorterer på (tidsstempel, id), så der er
+    /// det paret som er grensen. <c>null</c> betyr at merket er fra en full lesing.
+    /// </summary>
+    public DateTime? LastTrackInfoDateImported { get; set; }
+
     /// <summary>Rundenummeret som sist ble publisert, fra 1. Bare til for logging.</summary>
     public int Round { get; set; }
 

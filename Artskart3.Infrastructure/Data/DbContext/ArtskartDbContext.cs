@@ -84,6 +84,8 @@ public partial class ArtskartDbContext : DbContext, IArtsKartDbContext
 
     public virtual DbSet<ImportProgress> ImportProgresses { get; set; }
 
+    public virtual DbSet<ReprocessQueueItem> ReprocessQueue { get; set; }
+
     public virtual DbSet<ProcessRecordResult> ProcessRecordResults { get; set; }
 
     public virtual DbSet<ProcessSourceDataResult> ProcessSourceDataResults { get; set; }
@@ -803,6 +805,13 @@ public partial class ArtskartDbContext : DbContext, IArtsKartDbContext
             entity.HasIndex(e => e.ProxyId, "IX_Observation_ProxyId")
                 .UseDataCompression(DataCompressionType.Page);
 
+            // Importens sjekk av uendrede poster, se EfProcessedRecordIndex. Uten den skanner
+            // oppslaget hele tabellen for hver node med endringer: målt 32-43 s og 6M
+            // lesinger per node, 7.12.2026.
+            entity.HasIndex(e => new { e.NodeId, e.OccurrenceId }, "IX_Observation_NodeId_OccurrenceId")
+                .IncludeProperties(e => new { e.ProxyId, e.HashCode, e.ProcessEngineId })
+                .UseDataCompression(DataCompressionType.Page);
+
             // CompleteFilter — InstitutionOrgId og DatasetOrgId er bevisst IKKE
             // modellert som relasjoner. Selve FK-constrainten opprettes med rå SQL i
             // migrasjonen, så databasen har referanseintegriteten uten at EF eier
@@ -1066,6 +1075,19 @@ public partial class ArtskartDbContext : DbContext, IArtsKartDbContext
 
             entity.Property(e => e.NodeId).ValueGeneratedNever();
             entity.Property(e => e.UpdatedAt).HasColumnType("datetime2");
+            entity.Property(e => e.LastTrackInfoDateImported).HasColumnType("datetime2");
+        });
+
+        modelBuilder.Entity<ReprocessQueueItem>(entity =>
+        {
+            entity.HasKey(e => new { e.NodeId, e.ProxyId }).HasName("PK_dbo.ReprocessQueue");
+
+            entity.ToTable("ReprocessQueue");
+
+            entity.Property(e => e.NodeId).ValueGeneratedNever();
+            entity.Property(e => e.ProxyId).HasMaxLength(255);
+            entity.Property(e => e.Reason).HasMaxLength(100);
+            entity.Property(e => e.QueuedAt).HasColumnType("datetime2");
         });
 
         modelBuilder.Entity<ProsessEngineHistory>(entity =>

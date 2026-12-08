@@ -44,24 +44,43 @@ public class CacheRecordReader : ICacheRecordReader
         ArgumentNullException.ThrowIfNull(options);
         ArgumentOutOfRangeException.ThrowIfLessThan(options.BatchSize, 1);
 
+        if (options.ProxyIds is { } proxyIder)
+        {
+            await foreach (var post in LesProxyIderAsync(nodeId, options, proxyIder, cancellationToken))
+            {
+                yield return post;
+            }
+
+            yield break;
+        }
+
         var inkrementelt = options.ChangedAfter.HasValue;
 
-        // GJENOPPTAKELSE GIR BARE MENING I ID-REKKEFØLGE. Den inkrementelle stien
-        // sorterer på (TrackInfoDateImported, Id), og en rad-id alene plasserer ingen
-        // entydig grense der: alt med et tidligere tidsstempel og en høyere id ville
-        // blitt hoppet over. Å feile her er riktigere enn å lese halve noden stille.
-        if (inkrementelt && options.StartAfterCacheRowId > 0)
+        // GRENSEN MÅ PASSE REKKEFØLGEN. Den inkrementelle stien sorterer på
+        // (TrackInfoDateImported, Id), og der plasserer en rad-id alene ingen entydig
+        // grense: alt med et tidligere tidsstempel og en høyere id ville blitt hoppet over.
+        // Den fulle stien sorterer på id, og der betyr et tidsstempel ingenting. Å feile
+        // her er riktigere enn å lese halve noden stille.
+        if (inkrementelt && options.StartAfterCacheRowId > 0 && options.StartAfterTrackInfoDateImported is null)
         {
             throw new ArgumentException(
-                "StartAfterCacheRowId kan ikke kombineres med ChangedAfter: den inkrementelle "
-                + "lesingen sorterer på (TrackInfoDateImported, Id), og en rad-id alene er ikke "
-                + "en entydig grense i den rekkefølgen.",
+                "En inkrementell lesing kan bare gjenopptas med både StartAfterCacheRowId og "
+                + "StartAfterTrackInfoDateImported: den sorterer på (TrackInfoDateImported, Id), "
+                + "og en rad-id alene er ikke en entydig grense i den rekkefølgen.",
+                nameof(options));
+        }
+
+        if (!inkrementelt && options.StartAfterTrackInfoDateImported is not null)
+        {
+            throw new ArgumentException(
+                "StartAfterTrackInfoDateImported gjelder bare inkrementelle lesinger: den fulle "
+                + "lesingen sorterer på id.",
                 nameof(options));
         }
 
         var lest = 0;
         var sisteId = options.StartAfterCacheRowId;
-        DateTime? sisteTrackDate = null;
+        DateTime? sisteTrackDate = options.StartAfterTrackInfoDateImported;
 
         while (options.MaxRecords is null || lest < options.MaxRecords)
         {
@@ -140,6 +159,38 @@ public class CacheRecordReader : ICacheRecordReader
             .ToListAsync(cancellationToken);
 
         return rader.Select(x => (x.NodeId, x.RecordCount)).ToList();
+    }
+
+    /// <summary>
+    /// Leser bestemte poster for omtolkningskøen.
+    ///
+    /// OPPSLAG I INDEKSEN, IKKE SIDING PÅ ID. Med lista som filter på den vanlige
+    /// sidingen måtte SQL Server gå gjennom noden i Id-rekkefølge for hver side, og for
+    /// node 1010 er det 38 millioner rader per bunt. Her slås hver bit av lista opp
+    /// direkte i <c>IX_Nid_Pid (NodeId, ProxyId)</c>. Innenfor en bit kommer postene i
+    /// Id-rekkefølge. <c>ChangedAfter</c>, <c>StartAfterCacheRowId</c> og
+    /// <c>MaxRecords</c> gjelder ikke her.
+    /// </summary>
+    private async IAsyncEnumerable<CacheReadItem> LesProxyIderAsync(
+        int nodeId,
+        CacheReadOptions options,
+        IReadOnlyCollection<string> proxyIder,
+        [EnumeratorCancellation] CancellationToken cancellationToken)
+    {
+        foreach (var bit in proxyIder.Chunk(options.BatchSize))
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+
+            var rader = await Filtrer(
+                    _context.DarwinCoreProxies.AsNoTracking(), nodeId, options.EntityStatus, changedAfter: null)
+                .Where(x => bit.Contains(x.ProxyId))
+                .ToListAsync(cancellationToken);
+
+            foreach (var rad in rader.OrderBy(x => x.Id))
+            {
+                yield return LesRad(rad);
+            }
+        }
     }
 
     private Task<List<CacheDarwinCoreProxy>> NesteBatchAsync(

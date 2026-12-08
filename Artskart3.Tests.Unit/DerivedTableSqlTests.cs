@@ -136,15 +136,16 @@ public class DerivedTableSqlTests
         sql.Should().Contain("INNER JOIN #IndeksObservasjoner x ON x.ObservationId = o.Id");
     }
 
+    /// <summary>Alle 24 kolonnene, også flaggene filtrene leser fra indeksen.</summary>
     [Fact]
-    public void Indeksen_far_alle_nitten_kolonnene()
+    public void Indeksen_far_alle_tjuefire_kolonnene()
     {
         var liste = Regex.Match(
             Steg("ObservationEntityIndex"),
             @"INSERT INTO dbo\.ObservationEntityIndex \(([^)]*)\)",
             RegexOptions.Singleline).Groups[1].Value;
 
-        liste.Split(',').Select(x => x.Trim()).Should().HaveCount(19);
+        liste.Split(',').Select(x => x.Trim()).Should().HaveCount(24);
     }
 
     /// <summary>
@@ -212,6 +213,24 @@ public class DerivedTableSqlTests
         sql.Should().Contain("o.QualityIssue = CASE WHEN EXISTS");
         sql.Should().Contain("t.TagId = 8");
         sql.Should().Contain("o.GbifId =").And.Contain("'gbif.org/occurrence/'");
+    }
+
+    /// <summary>
+    /// Filterflaggene leses fra indeksen, og indeksen kopierer dem fra posten. Ble de
+    /// ikke satt her, sto de på 0 for alt importen skrev.
+    /// </summary>
+    [Theory]
+    [InlineData("Introduced", 1)]
+    [InlineData("UncertainIdentification", 2)]
+    [InlineData("HiddenByAnnotation", 7)]
+    [InlineData("ChangedByAnnotation", 9)]
+    [InlineData("Sensitive", 10)]
+    public void Filterflaggene_utledes_av_taggene(string kolonne, int tagg)
+    {
+        var sql = Steg("Observation (utledede");
+
+        Regex.IsMatch(sql, $@"o\.{kolonne} = CASE WHEN EXISTS \(SELECT 1 FROM dbo\.ObservationTags t\s+WHERE t\.ObservationId = o\.Id AND t\.TagId = {tagg}\)")
+            .Should().BeTrue();
     }
 
     /// <summary>

@@ -87,6 +87,14 @@ var importOptions = builder.Configuration.GetSection(ImportOptions.SectionName).
 builder.Services.AddSingleton(importOptions);
 builder.Services.AddImportServices(importOptions);
 
+if (importOptions.Nodes.Length > 0)
+{
+    logger.LogWarning(
+        "Import:Nodes er satt ({Noder}). Importen kjører bare disse nodene, og de andre "
+        + "datakildene får ikke nye data.",
+        string.Join(", ", importOptions.Nodes));
+}
+
 // Skrivingen har sin egen tilkobling fordi staging-tabellene lever i sesjonen og
 // derfor ikke kan dele EFs. Samme database, egen forbindelse.
 builder.Services.AddSingleton(new ObservationWriterOptions
@@ -217,6 +225,7 @@ builder.Services.AddHttpClient<IInstitutionAliasSource, RavenInstitutionSource>(
 builder.Services.AddScoped<OrganizationAliasRefreshService>();
 
 builder.Services.AddScoped<TaxonomyRefreshService>();
+builder.Services.AddScoped<Artskart3.Infrastructure.Import.TaxonomyObservationUpdater>();
 builder.Services.AddScoped<TaxonomyRefreshJob>();
 
 // Verneområder fra Miljødirektoratet. IKKE midlertidig, i motsetning til speilingen

@@ -122,6 +122,41 @@ public class ObservationWriterRoundTripTests
     }
 
     /// <summary>
+    /// En runde med bare slettinger skal publiseres. Ellers blir poster som er slettet i
+    /// kilden, stående i index når natten ikke har andre endringer for noden.
+    /// </summary>
+    [Fact]
+    public async Task En_bunt_med_bare_slettinger_sletter()
+    {
+        var connectionString = Environment.GetEnvironmentVariable(ConnectionVariable);
+
+        if (string.IsNullOrWhiteSpace(connectionString))
+        {
+            _output.WriteLine($"{ConnectionVariable} er ikke satt - testen gjør ingenting.");
+            return;
+        }
+
+        await KrevTestbase(connectionString);
+        await Rydd(connectionString);
+
+        var skriver = Skriver(connectionString);
+
+        var første = new ImportBatch();
+        første.Add(Post("test/samling/1", Lokalitet("test_600000_6600000_100")));
+        await skriver.PublishAsync(første, cancellationToken: CancellationToken.None);
+
+        var slett = new ImportBatch();
+        slett.AddDeleted("test/samling/1");
+        await skriver.PublishAsync(slett, cancellationToken: CancellationToken.None);
+
+        var skrevet = await LesAntall(connectionString);
+
+        skrevet["Observation"].Should().Be(0);
+        skrevet["ObservationDetails"].Should().Be(0);
+        skrevet["ObservationTags"].Should().Be(0);
+    }
+
+    /// <summary>
     /// Kontrollsteget skal stoppe runden, og feilen skal si hvilket steg det var.
     /// Stegkjeden hindrer dubletter per node (<c>ImportCheckUniqueIdStep</c>), men
     /// kommer de hit likevel, ville <c>MERGE</c> feilet med feil 8672 og en melding

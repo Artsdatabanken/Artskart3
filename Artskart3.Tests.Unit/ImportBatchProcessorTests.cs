@@ -426,19 +426,52 @@ public class ImportBatchProcessorTests
     }
 
     /// <summary>
-    /// Vannmerket skal ikke flyttes forbi en post som ble avvist: var avvisningen
-    /// forbigående, ville posten aldri blitt forsøkt igjen.
+    /// En avvist post flytter vannmerket, som i Artskart 2. Ellers leses en hale av
+    /// avviste poster på nytt hver natt.
     /// </summary>
     [Fact]
-    public async Task Vannmerket_flyttes_ikke_av_en_avvist_post()
+    public async Task Vannmerket_flyttes_av_en_avvist_post()
     {
         var leser = new FakeLeser(Post(1, "a"), Post(2, "b", avvis: true));
 
-        await Prosessor(leser).RunAsync(
+        var resultat = await Prosessor(leser).RunAsync(
             new ImportNodeRequest { Settings = Innstillinger }, CancellationToken.None);
 
         _framdrift.Runder.Should().ContainSingle()
-            .Which.LastCacheRowId.Should().Be(1, "post 2 ble avvist");
+            .Which.LastCacheRowId.Should().Be(2);
+        resultat.LastTrackInfoDateImported.Should()
+            .Be(new DateTime(2026, 10, 1, 0, 2, 0, DateTimeKind.Utc));
+    }
+
+    /// <summary>
+    /// En slettet post flytter vannmerket. Ellers leses en hale av slettede poster på
+    /// nytt hver natt — node 26 leste 268 000 slik.
+    /// </summary>
+    [Fact]
+    public async Task Vannmerket_flyttes_av_en_slettet_post()
+    {
+        var leser = new FakeLeser(Post(1, "a"), Post(2, "b", slettet: true), Post(3, "c", slettet: true));
+
+        var resultat = await Prosessor(leser).RunAsync(
+            new ImportNodeRequest { Settings = Innstillinger }, CancellationToken.None);
+
+        _framdrift.Runder.Should().ContainSingle()
+            .Which.LastCacheRowId.Should().Be(3);
+        resultat.LastTrackInfoDateImported.Should()
+            .Be(new DateTime(2026, 10, 1, 0, 3, 0, DateTimeKind.Utc));
+    }
+
+    [Fact]
+    public async Task Bare_slettede_poster_flytter_vannmerket()
+    {
+        var leser = new FakeLeser(Post(1, "a", slettet: true), Post(2, "b", slettet: true));
+
+        var resultat = await Prosessor(leser).RunAsync(
+            new ImportNodeRequest { Settings = Innstillinger }, CancellationToken.None);
+
+        resultat.Imported.Should().Be(0);
+        resultat.LastTrackInfoDateImported.Should()
+            .Be(new DateTime(2026, 10, 1, 0, 2, 0, DateTimeKind.Utc));
     }
 
     [Fact]

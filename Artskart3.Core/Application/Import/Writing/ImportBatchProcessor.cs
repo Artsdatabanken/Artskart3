@@ -201,9 +201,12 @@ public class ImportBatchProcessor
                     telling.Merk(post, record);
                     break;
 
+                // AVVISTE FLYTTER VANNMERKET, som i Artskart 2. En avvisning som går over,
+                // for eksempel et takson som kommer senere, tas av RetryTaxons eller køen.
                 case ImportRecordStatus.Rejected:
                     telling.Avviste++;
                     _utfall?.RecordRejected(post, utfall);
+                    telling.Merk(post, record);
                     break;
 
                 case ImportRecordStatus.Deleted:
@@ -214,10 +217,16 @@ public class ImportBatchProcessor
                     // index i rundens transaksjon. For dette ble den bare talt opp, og
                     // en post som var fjernet i kilden ble staaende i index for alltid.
                     bunt.AddDeleted(utfall.Observation.ProxyId!);
+
+                    // SLETTEDE FLYTTER VANNMERKET, som i Artskart 2. Ellers leses halen
+                    // hver natt: node 26 leste de samme 268 000 slettede radene fordi den
+                    // siste levende posten var fra 2022.
+                    telling.Merk(post, record);
                     break;
 
                 case ImportRecordStatus.DeletedWithoutIdentity:
                     telling.SlettedeUtenIdentitet++;
+                    telling.Merk(post, record);
                     break;
 
                 // POSTEN STÅR ALT RIKTIG I INDEX. Den telles, men skrives ikke — og

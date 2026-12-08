@@ -65,6 +65,16 @@ public static class DerivedTableSql
         new("ObservationEntityIndex", EntityIndex)
     ];
 
+    /// <summary>
+    /// Det som avhenger av taksonet, for poster som bare har fått nytt takson eller ny
+    /// kategori. Brukes av <see cref="TaxonomyObservationUpdater"/>.
+    /// </summary>
+    public static IReadOnlyList<PublishStep> TaxonomySteps { get; } =
+    [
+        new("ObservationTaxonHierarchy", TaxonHierarchy),
+        new("ObservationEntityIndex", EntityIndex)
+    ];
+
     public static string FullScript => string.Join("\n\n", Steps.Select(x => x.Sql));
 
     /// <summary>
@@ -84,6 +94,10 @@ public static class DerivedTableSql
     /// lenken i <c>ObservationDetails.Notes</c>) er eksportens kolonner, med samme
     /// regler som <c>Scripts/BackfillObservationExportColumns.sql</c>. Til forskjell fra
     /// backfillen settes de alltid, så de går tilbake til 0 og NULL når kilden forsvinner.
+    ///
+    /// Filterflaggene kommer også fra taggene: <c>Introduced</c> (1), <c>UncertainIdentification</c>
+    /// (2), <c>HiddenByAnnotation</c> (7), <c>ChangedByAnnotation</c> (9) og <c>Sensitive</c> (10).
+    /// Indeksen kopierer dem herfra.
     /// </summary>
     private static string ObservationColumns => """
         UPDATE o
@@ -101,6 +115,16 @@ public static class DerivedTableSql
                                             WHERE t.ObservationId = o.Id AND t.TagId = 3) THEN 1 ELSE 0 END,
             o.QualityIssue = CASE WHEN EXISTS (SELECT 1 FROM dbo.ObservationTags t
                                                WHERE t.ObservationId = o.Id AND t.TagId = 8) THEN 1 ELSE 0 END,
+            o.Introduced = CASE WHEN EXISTS (SELECT 1 FROM dbo.ObservationTags t
+                                             WHERE t.ObservationId = o.Id AND t.TagId = 1) THEN 1 ELSE 0 END,
+            o.UncertainIdentification = CASE WHEN EXISTS (SELECT 1 FROM dbo.ObservationTags t
+                                                          WHERE t.ObservationId = o.Id AND t.TagId = 2) THEN 1 ELSE 0 END,
+            o.HiddenByAnnotation = CASE WHEN EXISTS (SELECT 1 FROM dbo.ObservationTags t
+                                                     WHERE t.ObservationId = o.Id AND t.TagId = 7) THEN 1 ELSE 0 END,
+            o.ChangedByAnnotation = CASE WHEN EXISTS (SELECT 1 FROM dbo.ObservationTags t
+                                                      WHERE t.ObservationId = o.Id AND t.TagId = 9) THEN 1 ELSE 0 END,
+            o.Sensitive = CASE WHEN EXISTS (SELECT 1 FROM dbo.ObservationTags t
+                                            WHERE t.ObservationId = o.Id AND t.TagId = 10) THEN 1 ELSE 0 END,
             o.GbifId = (SELECT CASE WHEN g.GbifId > 0 THEN g.GbifId END
                         FROM dbo.ObservationDetails d
                         CROSS APPLY (SELECT SUBSTRING(d.Notes, CHARINDEX('gbif.org/occurrence/', d.Notes) + 20, 30) AS Hale) h
@@ -188,7 +212,8 @@ public static class DerivedTableSql
             BasisOfRecordId, CategoryId, CoordinatePrecisionInMeters, DateTimeCollected,
             MonthCollected, HasMediaFiles, RegistrationStatusId, TaxonGroupId,
             SpeciesTaxonId, GenusTaxonId, FamilyTaxonId, OrderTaxonId,
-            BehaviorId, DatasetOrgId, InstitutionOrgId, LocationId
+            BehaviorId, DatasetOrgId, InstitutionOrgId, LocationId,
+            ChangedByAnnotation, Sensitive, UncertainIdentification, Introduced, HiddenByAnnotation
         )
         SELECT DISTINCT
             o.Id,
@@ -211,7 +236,12 @@ public static class DerivedTableSql
             o.BehaviorId,
             o.DatasetOrgId,
             o.InstitutionOrgId,
-            o.LocationId
+            o.LocationId,
+            o.ChangedByAnnotation,
+            o.Sensitive,
+            o.UncertainIdentification,
+            o.Introduced,
+            o.HiddenByAnnotation
         FROM dbo.Observation o
         INNER JOIN #IndeksObservasjoner x ON x.ObservationId = o.Id
         INNER JOIN dbo.Location l ON l.Id = o.LocationId

@@ -10,8 +10,8 @@ namespace Artskart3.Workers.Taxonomy;
 ///
 /// I DRIFT KJEDES SPEILINGEN I STEDET, som første steg i <c>ImportJob</c>, styrt av
 /// <c>Taxonomy:RefreshBeforeImport</c>. Da ligger den før importen i samme kjede, og
-/// nodene med endrede taksoner markeres for omkjøring i samme slengen — se
-/// <c>ImportJob.SpeilTaksonomien</c>. Denne jobben markerer INGENTING; den speiler bare.
+/// postene på de endrede taksonene rettes i samme slengen — se
+/// <c>ImportJob.SpeilTaksonomien</c>. Denne jobben retter INGENTING; den speiler bare.
 ///
 /// MIDLERTIDIG. Hele denne mappen skal slettes når harvest-delen flytter dokumentene
 /// til SQL Server. Da er det én mappe og én jobbregistrering som forsvinner.

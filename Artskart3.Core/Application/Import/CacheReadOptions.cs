@@ -39,6 +39,18 @@ public class CacheReadOptions
     public int StartAfterCacheRowId { get; set; }
 
     /// <summary>
+    /// Sammen med <see cref="StartAfterCacheRowId"/>: grensen en inkrementell lesing
+    /// gjenopptas etter. Den sorterer på (TrackInfoDateImported, Id), så begge må med.
+    /// </summary>
+    public DateTime? StartAfterTrackInfoDateImported { get; set; }
+
+    /// <summary>
+    /// Bare disse postene, for omtolkning fra <c>ReprocessQueue</c>. <c>null</c> leser
+    /// alle. Oppslaget går på cachens indeks <c>IX_Nid_Pid (NodeId, ProxyId)</c>.
+    /// </summary>
+    public IReadOnlyCollection<string>? ProxyIds { get; set; }
+
+    /// <summary>
     /// Antall rader per spørring mot cachen. Hver rad bærer en komprimert blob, så
     /// dette styrer minnebruken under lesing mer enn noe annet.
     /// </summary>

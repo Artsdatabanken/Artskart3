@@ -76,6 +76,25 @@ public class CacheRecordReaderTests
         poster.Should().OnlyContain(x => x.Record!.NodeDatabaseID == 50);
     }
 
+    /// <summary>
+    /// Omtolkningskøen leser bare postene den ber om, også når de spenner over flere
+    /// batcher, og bare i noden den ber om.
+    /// </summary>
+    [Fact]
+    public async Task ReadNodeAsync_leser_bare_proxyidene_det_spoerres_om()
+    {
+        var rader = Enumerable.Range(1, 25).Select(i => Rad(i, 50)).Append(Rad(26, 18)).ToArray();
+        using var context = NyKontekst(rader);
+        var leser = NyLeser(context);
+
+        var poster = await leser.ReadNodeAsync(
+            50,
+            new CacheReadOptions { ProxyIds = ["p_2", "p_9", "p_20", "p_26", "finnes_ikke"], BatchSize = 2 },
+            CancellationToken.None).ToListAsync();
+
+        poster.Select(x => x.ProxyId).Should().Equal("p_2", "p_9", "p_20");
+    }
+
     [Fact]
     public async Task ReadNodeAsync_setter_hash_og_radid_fra_kolonnene()
     {
@@ -294,6 +313,54 @@ public class CacheRecordReaderTests
             CancellationToken.None).ToListAsync();
 
         poster.Should().HaveCount(2);
+    }
+
+    /// <summary>
+    /// En inkrementell lesing gjenopptas etter paret (tidsstempel, rad-id). Rader med
+    /// samme tidsstempel og høyere id skal med, også når id-en er lavere enn grensens
+    /// for et senere tidsstempel.
+    /// </summary>
+    [Fact]
+    public async Task ReadNodeAsync_gjenopptar_inkrementelt_etter_tidsstempel_og_radid()
+    {
+        var t1 = Basis.AddHours(1);
+        var t2 = Basis.AddHours(2);
+        using var context = NyKontekst(
+            Rad(10, 50, trackDate: t1),
+            Rad(11, 50, trackDate: t1),
+            Rad(12, 50, trackDate: t1),
+            Rad(5, 50, trackDate: t2),
+            Rad(20, 50, trackDate: t2));
+        var leser = NyLeser(context);
+
+        var poster = await leser
+            .ReadNodeAsync(
+                50,
+                new CacheReadOptions
+                {
+                    ChangedAfter = Basis,
+                    StartAfterCacheRowId = 11,
+                    StartAfterTrackInfoDateImported = t1,
+                    BatchSize = 2
+                },
+                CancellationToken.None)
+            .ToListAsync();
+
+        poster.Select(x => x.CacheRowId).Should().Equal(12, 5, 20);
+    }
+
+    [Fact]
+    public async Task ReadNodeAsync_nekter_tidsstempel_paa_en_full_lesing()
+    {
+        using var context = NyKontekst(Rad(1, 50));
+        var leser = NyLeser(context);
+
+        var handling = async () => await leser.ReadNodeAsync(
+            50,
+            new CacheReadOptions { StartAfterCacheRowId = 1, StartAfterTrackInfoDateImported = Basis },
+            CancellationToken.None).ToListAsync();
+
+        await handling.Should().ThrowAsync<ArgumentException>();
     }
 
     /// <summary>

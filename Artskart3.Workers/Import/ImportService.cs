@@ -152,6 +152,29 @@ public class ImportService
     }
 
     /// <summary>
+    /// Advarer når <see cref="ImportOptions.Nodes"/> holder aktive noder utenfor
+    /// kjøringen. De står ellers stille uten at noe sier fra: node 459 sto i en uke
+    /// fordi en glemt miljøvariabel begrenset kjøringen til node 1010.
+    /// </summary>
+    /// <param name="valgte">Nodene i overstyringen.</param>
+    /// <param name="aktive">Nodene som ikke er merket slettet i <c>DataSource</c>.</param>
+    /// <param name="logger">Loggeren advarselen skrives til.</param>
+    public static void AdvarOmNodeoverstyring(
+        IReadOnlyCollection<int> valgte, IReadOnlyCollection<int> aktive, ILogger logger)
+    {
+        var utenfor = aktive.Except(valgte).Count();
+
+        if (utenfor == 0) return;
+
+        logger.LogWarning(
+            "Import:Nodes begrenser kjøringen til {Valgte} noder. {Utenfor} av {Aktive} aktive "
+            + "noder hoppes over og får ikke nye data. Fjern overstyringen hvis det ikke er tilsiktet.",
+            valgte.Count,
+            utenfor,
+            aktive.Count);
+    }
+
+    /// <summary>
     /// Regelen for tomt utgiverregister. Skilt ut av samme grunn som
     /// <see cref="AdvarOmTommeAliaser"/>: vakten er billig å teste, og den kostet tre
     /// kjøringer å oppdage da den ikke fantes.
@@ -196,6 +219,10 @@ public class ImportService
         if (_innstillinger.Nodes.Length > 0)
         {
             noder = _innstillinger.Nodes;
+
+            var aktive = await _dataSources.ActiveNodesAsync(cancellationToken);
+
+            AdvarOmNodeoverstyring(noder, [.. aktive.Select(x => x.NodeId)], _logger);
         }
         else
         {
@@ -374,14 +401,13 @@ public class ImportService
         // en terminal mens noden kjorer, uten en sporring.
         var utfallssamler = new DatabaseUtfallssamler(_context, nodeId, _klokke, _prosessorlogger);
 
-        // GJENOPPTAKELSE GJELDER BARE FULLE LESINGER. Den inkrementelle stien sorterer på
-        // (TrackInfoDateImported, Id), der en rad-id alene ikke er en entydig grense — og
-        // en inkrementell kjøring er kort nok til at et avbrudd koster lite uansett.
-        var kanGjenopptas = changedAfter is null;
+        // GJENOPPTAKELSE GJELDER BEGGE STIENE. Den fulle lesingen gjenopptas etter en
+        // rad-id, den inkrementelle etter paret (tidsstempel, rad-id), som er rekkefølgen
+        // den leser i. Node 40 hadde 390 000 rader å lese inkrementelt og mistet alt to
+        // ganger på et nettverksbrudd i andre runde.
+        var inkrementelt = changedAfter is not null;
 
-        var startEtter = kanGjenopptas
-            ? await HentVannmerkeAsync(nodeId, cancellationToken)
-            : 0;
+        var gjenopptak = await HentVannmerkeAsync(nodeId, inkrementelt, cancellationToken);
 
         // HOPP OVER UENDREDE POSTER, men ikke i alle modi.
         //
@@ -410,13 +436,11 @@ public class ImportService
             () => Byggkjede(annotasjoner),
             _prosessorlogger,
             utfall: utfallssamler,
-            framdrift: kanGjenopptas
-                ? new DatabaseImportProgressSink(_context, nodeId, _klokke, _logger)
-                : null,
+            framdrift: new DatabaseImportProgressSink(_context, nodeId, _klokke, _logger, inkrementelt),
             _lokalitetsbuffer,
-            // Uten vannmerke ville en stopp bare kastet bort arbeidet som var gjort, så
-            // de to henger sammen: stoppen er trygg nettopp fordi merket står.
-            stoppForespurt: kanGjenopptas ? LagStoppsjekk() : null,
+            // Stoppen er trygg fordi merket står: uten det ville en stopp bare kastet bort
+            // arbeidet som var gjort.
+            stoppForespurt: LagStoppsjekk(),
             uendretIndeks: hoppOverUendrede ? _uendretIndeks : null);
 
         var forespørsel = new ImportNodeRequest
@@ -433,7 +457,8 @@ public class ImportService
             Read = new CacheReadOptions
             {
                 ChangedAfter = changedAfter,
-                StartAfterCacheRowId = startEtter,
+                StartAfterCacheRowId = gjenopptak?.LastCacheRowId ?? 0,
+                StartAfterTrackInfoDateImported = inkrementelt ? gjenopptak?.LastTrackInfoDateImported : null,
                 EntityStatus = valg.HoppOverSlettede
                     ? CacheEntityStatus.NotDeleted
                     : CacheEntityStatus.All
@@ -455,7 +480,7 @@ public class ImportService
         //
         // Kastet kjøringen, eller ble prosessen drept, kommer vi aldri hit. Raden blir
         // stående, som er det vi vil.
-        if (kanGjenopptas && !resultat.Stopped)
+        if (!resultat.Stopped)
         {
             await SlettVannmerkeAsync(nodeId, cancellationToken);
         }
@@ -483,11 +508,157 @@ public class ImportService
                 nodeId,
                 resultat.Imported,
                 resultat.Rejected,
-                resultat.LastTrackInfoDateImported,
+                // En gjenopptatt kjøring som ikke fant mer å lese, har ikke noe eget merke.
+                // Da gjelder merket den fortsatte fra, ellers leses alt på nytt neste natt.
+                resultat.LastTrackInfoDateImported
+                    ?? (inkrementelt ? gjenopptak?.LastTrackInfoDateImported : null),
                 resultat.LastRecordDateLastModified,
                 resultat.LastCatalogNumber,
                 EndretNoe: resultat.Imported > 0 || resultat.Deleted > 0),
             cancellationToken);
+
+        return resultat;
+    }
+
+    /// <summary>Hvor mange poster fra køen som leses og publiseres om gangen.</summary>
+    private const int Købunt = 50_000;
+
+    /// <summary>
+    /// Tolker postene i <c>ReprocessQueue</c> på nytt fra cachen, node for node og i
+    /// bunter, gjennom den samme kjeden og publiseringen som en ordinær import.
+    ///
+    /// RØRER IKKE <c>ImportState</c> ELLER VANNMERKET. Bare utvalgte poster er lest, så
+    /// ingenting er sagt om resten av noden.
+    ///
+    /// INGEN HASHSJEKK. Posten står i køen fordi den skal tolkes om, selv om kilden er
+    /// uendret.
+    ///
+    /// RADENE SLETTES ETTER AT BUNTEN ER PUBLISERT. Stoppes eller feiler kjøringen, står
+    /// bunten igjen og tolkes om neste gang. Det er trygt, fordi publiseringen oppdaterer
+    /// på <c>ProxyId</c>. En post som er slettet i cachen, slettes også i A3, som ved en
+    /// vanlig import. En post som ikke finnes i cachen lenger, blir bare fjernet fra køen.
+    /// </summary>
+    public async Task<IReadOnlyList<ImportNodeResult>> TolkKøenAsync(CancellationToken cancellationToken)
+    {
+        var kø = _context.Set<ReprocessQueueItem>();
+
+        var noder = await kø.AsNoTracking()
+            .Select(x => x.NodeId)
+            .Distinct()
+            .OrderBy(x => x)
+            .ToListAsync(cancellationToken);
+
+        if (noder.Count == 0) return [];
+
+        _logger.LogInformation(
+            "Omtolkningskøen har poster for {Antall} noder: {Noder}", noder.Count, string.Join(", ", noder));
+
+        var resultater = new List<ImportNodeResult>();
+        var stoppForespurt = LagStoppsjekk();
+
+        foreach (var nodeId in noder)
+        {
+            try
+            {
+                var konfig = await _dataSources.ByNodeIdAsync(nodeId, cancellationToken)
+                             ?? throw new InvalidOperationException($"Node {nodeId} finnes ikke i DataSource.");
+
+                var annotasjoner = await ByggAnnotasjonsmatcherAsync(nodeId, konfig.GbifDataSetId, cancellationToken);
+
+                while (true)
+                {
+                    cancellationToken.ThrowIfCancellationRequested();
+
+                    if (stoppForespurt?.Invoke() == true)
+                    {
+                        _logger.LogInformation("Omtolkningen stoppet før node {Node}. Køen står igjen.", nodeId);
+                        return resultater;
+                    }
+
+                    var proxyIder = await kø.AsNoTracking()
+                        .Where(x => x.NodeId == nodeId)
+                        .OrderBy(x => x.ProxyId)
+                        .Select(x => x.ProxyId)
+                        .Take(Købunt)
+                        .ToListAsync(cancellationToken);
+
+                    if (proxyIder.Count == 0) break;
+
+                    var resultat = await TolkOmAsync(nodeId, konfig, annotasjoner, proxyIder, stoppForespurt, cancellationToken);
+                    resultater.Add(resultat);
+
+                    if (resultat.Stopped)
+                    {
+                        _logger.LogInformation("Omtolkningen stoppet i node {Node}. Bunten står igjen i køen.", nodeId);
+                        return resultater;
+                    }
+
+                    kø.RemoveRange(proxyIder.Select(x => new ReprocessQueueItem { NodeId = nodeId, ProxyId = x }));
+                    await _context.SaveChangesAsync(cancellationToken);
+
+                    _logger.LogInformation(
+                        "Node {Node}: {Bedt} poster fra køen, {Lest} lest fra cachen, {Importert} importert, "
+                        + "{Avvist} avvist, {Slettet} slettet",
+                        nodeId, proxyIder.Count, resultat.Read, resultat.Imported, resultat.Rejected, resultat.Deleted);
+                }
+            }
+            catch (Exception feil) when (feil is not OperationCanceledException)
+            {
+                // Som for de ordinære nodene: én node som feiler, skal ikke stoppe resten.
+                _logger.LogError(feil, "Omtolkningen av node {Node} feilet. Postene står igjen i køen.", nodeId);
+            }
+        }
+
+        return resultater;
+    }
+
+    private async Task<ImportNodeResult> TolkOmAsync(
+        int nodeId,
+        DataSourceConfig konfig,
+        AnnotationMatcher? annotasjoner,
+        IReadOnlyCollection<string> proxyIder,
+        Func<bool>? stoppForespurt,
+        CancellationToken cancellationToken)
+    {
+        var motorId = await HentProsessmotorId(cancellationToken);
+        var nå = _klokke.GetUtcNow().UtcDateTime;
+        var tilstand = await _tilstand.HentAsync(nodeId, cancellationToken);
+        var utfallssamler = new DatabaseUtfallssamler(_context, nodeId, _klokke, _prosessorlogger);
+
+        var prosessor = new ImportBatchProcessor(
+            _cacheRecordReader,
+            _skriver,
+            () => Byggkjede(annotasjoner),
+            _prosessorlogger,
+            utfall: utfallssamler,
+            framdrift: null,
+            _lokalitetsbuffer,
+            stoppForespurt: stoppForespurt,
+            uendretIndeks: null);
+
+        var resultat = await prosessor.RunAsync(
+            new ImportNodeRequest
+            {
+                Settings = new ImportRunSettings
+                {
+                    NodeId = nodeId,
+                    ProcessEngineId = motorId,
+                    ProcessedAt = nå,
+                    ImportedAt = nå,
+                    IsDatasetSensitive = konfig.IsSensitive,
+                    LastFinished = tilstand?.DateLastProcessedFinished
+                },
+                Read = new CacheReadOptions
+                {
+                    ProxyIds = proxyIder,
+                    EntityStatus = CacheEntityStatus.All
+                },
+                Overrides = konfig.PropertyOverrides,
+                BatchSize = _innstillinger.BatchSize
+            },
+            cancellationToken);
+
+        utfallssamler.LoggSammendrag();
 
         return resultat;
     }
@@ -516,20 +687,40 @@ public class ImportService
     /// ble avbrutt. Nullstilling av en node må slette raden sammen med observasjonene —
     /// gjør den ikke det, hopper neste kjøring stille over alt fram til det gamle merket.
     /// </summary>
-    private async Task<int> HentVannmerkeAsync(int nodeId, CancellationToken cancellationToken)
+    /// <remarks>
+    /// MERKET MÅ VÆRE FRA SAMME SLAGS LESING. Et merke fra en full lesing har ikke
+    /// tidsstempel og kan ikke plassere en inkrementell grense, og omvendt betyr et
+    /// tidsstempel ingenting i id-rekkefølge. Passer det ikke, leses noden fra start, og
+    /// raden overskrives av første runde.
+    /// </remarks>
+    private async Task<ImportProgress?> HentVannmerkeAsync(
+        int nodeId, bool inkrementelt, CancellationToken cancellationToken)
     {
         var rad = await _context.Set<ImportProgress>()
             .AsNoTracking()
             .FirstOrDefaultAsync(x => x.NodeId == nodeId, cancellationToken);
 
-        if (rad is null) return 0;
+        if (rad is null) return null;
+
+        if (inkrementelt != rad.LastTrackInfoDateImported.HasValue)
+        {
+            _logger.LogWarning(
+                "Node {Node}: gjenopptakelsesmerket er fra en {Merke} lesing, men denne er {Denne}. "
+                + "Leser fra start.",
+                nodeId,
+                rad.LastTrackInfoDateImported.HasValue ? "inkrementell" : "full",
+                inkrementelt ? "inkrementell" : "full");
+
+            return null;
+        }
 
         _logger.LogInformation(
             "Node {Node} gjenopptas: {Antall} poster er alt publisert i {Runder} runder, "
-            + "leser videre etter cache-rad {Rad}.",
-            nodeId, rad.Observations, rad.Round, rad.LastCacheRowId);
+            + "leser videre etter cache-rad {Rad}{Tid}.",
+            nodeId, rad.Observations, rad.Round, rad.LastCacheRowId,
+            rad.LastTrackInfoDateImported is { } t ? $" ({t:O})" : string.Empty);
 
-        return rad.LastCacheRowId;
+        return rad;
     }
 
     private async Task SlettVannmerkeAsync(int nodeId, CancellationToken cancellationToken)

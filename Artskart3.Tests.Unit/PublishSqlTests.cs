@@ -141,6 +141,24 @@ public class PublishSqlTests
     /// lett å glemme: lenker en annen post TIL den vi sletter, blokkerer
     /// <c>LinkedObservationId</c> slettingen.
     /// </summary>
+    /// <summary>
+    /// Identiteter som ikke finnes i index tas ut før slettesetningene, og er ingen
+    /// igjen, kjøres de ikke. Ellers går hver setning mot alle tabellene for ingenting.
+    /// </summary>
+    [Fact]
+    public void Slettesteget_tar_ut_identiteter_som_ikke_finnes_forst()
+    {
+        var sql = Steg("Slettet");
+
+        var utvalg = sql.IndexOf("WHERE NOT EXISTS (SELECT 1 FROM dbo.Observation o WHERE o.ProxyId = s.ProxyId)",
+            StringComparison.Ordinal);
+        var retur = sql.IndexOf("IF NOT EXISTS (SELECT 1 FROM #stg_Slettet) RETURN;", StringComparison.Ordinal);
+
+        utvalg.Should().BeGreaterThan(-1);
+        retur.Should().BeGreaterThan(utvalg);
+        sql.IndexOf("DELETE l", StringComparison.Ordinal).Should().BeGreaterThan(retur);
+    }
+
     [Fact]
     public void Slettesteget_rydder_lenker_i_begge_retninger()
     {
@@ -313,7 +331,22 @@ public class PublishSqlTests
     [InlineData("ObservationProject")]
     public void Koblingstabellene_slettes_for_hele_runden(string tabell)
     {
-        Steg(tabell).Should().Contain("INNER JOIN #stg_Observation s ON s.ProxyId = o.ProxyId");
+        Steg(tabell).Should().Contain("FROM #stg_Observation s")
+            .And.Contain("INNER JOIN dbo.Observation o ON o.ProxyId = s.ProxyId");
+    }
+
+    /// <summary>
+    /// Uten låst rekkefølge kan optimereren skanne hele koblingstabellen og lese
+    /// staging-heapen én gang per rad.
+    /// </summary>
+    [Theory]
+    [InlineData("ObservationTags")]
+    [InlineData("ObservationTaxons")]
+    [InlineData("ObservationBehaviors")]
+    [InlineData("ObservationProject")]
+    public void Koblingstabellene_slettes_med_last_rekkefolge(string tabell)
+    {
+        Steg(tabell).Should().Contain("OPTION (FORCE ORDER, LOOP JOIN)");
     }
 
     [Theory]

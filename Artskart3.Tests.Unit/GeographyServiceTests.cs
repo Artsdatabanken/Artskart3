@@ -599,6 +599,77 @@ public class GeographyServiceTests
         treff!.Point.X.Should().Be(600, "den gjeldende kommunen skal vinne");
     }
 
+    // --- Flere treff på kommunenavnet alene ---------------------------------
+
+    /// <summary>To kommuner, gjeldende og historisk, med samme navn og ulike grenser.</summary>
+    private static FakeKilde ToFylkerKilde(params AreaGeometry[] kommuner) => new(
+        [
+            Område(100, "01", "Østfold", 2, true, Rute(0, 0, 1000, 1000)),
+            Område(101, "18", "Nordland", 2, true, Rute(5000, 5000, 9000, 9000)),
+            .. kommuner
+        ]);
+
+    [Fact]
+    public void Gjeldende_kommune_vinner_naar_fylket_mangler()
+    {
+        // Trondheim: 1601 er historisk, 5001 gjeldende med Klæbu.
+        var kilde = ToFylkerKilde(
+            Område(1, "1601", "Trondheim", 1, true, Rute(0, 0, 100, 100), isCurrent: false, parentFid: "01"),
+            Område(2, "5001", "Trondheim", 1, true, Rute(0, 0, 300, 300), isCurrent: true, parentFid: "18"));
+
+        Tjeneste(kilde).TryGetMunicipalityCentroid("Trondheim", null, out var treff).Should().BeTrue();
+
+        treff!.Point.X.Should().Be(150, "den gjeldende kommunen");
+        treff.MatchedOn.Should().Be("kommunenavn");
+    }
+
+    [Fact]
+    public void Flere_gjeldende_kommuner_med_samme_navn_gir_ingen_koordinat()
+    {
+        var kilde = ToFylkerKilde(
+            Område(1, "0101", "Bø", 1, true, Rute(0, 0, 100, 100), parentFid: "01"),
+            Område(2, "1867", "Bø", 1, true, Rute(6000, 6000, 6100, 6100), parentFid: "18"));
+
+        Tjeneste(kilde).TryGetMunicipalityCentroid("Bø", null, out var treff).Should().BeFalse();
+        treff.Should().BeNull();
+    }
+
+    [Fact]
+    public void Flere_historiske_kommuner_med_samme_navn_gir_ingen_koordinat()
+    {
+        var kilde = ToFylkerKilde(
+            Område(1, "0101", "Vik", 1, true, Rute(0, 0, 100, 100), isCurrent: false, parentFid: "01"),
+            Område(2, "1801", "Vik", 1, true, Rute(6000, 6000, 6100, 6100), isCurrent: false, parentFid: "18"));
+
+        Tjeneste(kilde).TryGetMunicipalityCentroid("Vik", null, out _).Should().BeFalse();
+    }
+
+    /// <summary>Sarpsborg finnes som 105, 3003 og 3105 med samme omriss.</summary>
+    [Fact]
+    public void Treff_med_samme_senterpunkt_regnes_som_ett()
+    {
+        var kilde = ToFylkerKilde(
+            Område(1, "3003", "Sarpsborg", 1, true, Rute(0, 0, 100, 100), parentFid: "30"),
+            Område(2, "3105", "Sarpsborg", 1, true, Rute(0, 0, 100, 100), parentFid: "01"));
+
+        Tjeneste(kilde).TryGetMunicipalityCentroid("Sarpsborg", null, out var treff).Should().BeTrue();
+        treff!.Point.X.Should().Be(50);
+    }
+
+    /// <summary>
+    /// Skjerstad finnes ikke i områdene. Med tomt fylkesfelt traff «fylkesfeltet som
+    /// kommunenavn» alle fylkene, og posten fikk et vilkårlig fylke.
+    /// </summary>
+    [Fact]
+    public void Ukjent_kommune_uten_fylke_gir_ikke_et_vilkarlig_fylke()
+    {
+        Tjeneste(ToFylkerKilde())
+            .TryGetMunicipalityCentroid("Skjerstad", null, out var treff)
+            .Should().BeFalse();
+
+        treff.Should().BeNull();
+    }
+
     /// <summary>
     /// En kommune uten gjenkjent fylke får tomt fylkesnavn. Artskart 2 kaller
     /// <c>.Name</c> på oppslaget uten nullsjekk, og kaster for hele byggingen.
@@ -693,9 +764,6 @@ public class GeographyServiceTests
         // overtatt Artskart 2s fid 99-geometri.
         var tjeneste = Tjeneste(SvalbardKilde());
 
-        // Oppslaget svarer likevel: siste utvei, «fylkesfeltet som kommunenavn», gjør
-        // FirstOrDefault(Municipality == fylke), og med tomt fylkesfelt treffer den
-        // vilkårlig. Det er eldre oppførsel og ikke det denne testen handler om.
         // Invarianten er at havområdets EGET senterpunkt aldri returneres.
         tjeneste.TryGetMunicipalityCentroid("Svalbard og Bjørnøya med havområder", null, out var treff);
 

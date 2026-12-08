@@ -61,7 +61,7 @@ public sealed class SeedForNulldagIntegrationTests
 
         var setninger = Seedsetninger();
 
-        setninger.Should().HaveCount(9, "migrasjonen seeder ni tabeller med rå SQL");
+        setninger.Should().HaveCount(10, "migrasjonen seeder ti tabeller med rå SQL");
 
         for (var i = 0; i < ganger; i++)
         {
@@ -78,6 +78,8 @@ public sealed class SeedForNulldagIntegrationTests
                 "SELECT Id, Name FROM dbo.ProsessEngineHistory ORDER BY Id;", tilkobling, transaksjon),
             ["Tag"] = await Les(
                 "SELECT Id, Name FROM dbo.Tag ORDER BY Id;", tilkobling, transaksjon),
+            ["Behavior"] = await Les(
+                "SELECT Id, Name FROM dbo.Behavior ORDER BY Id;", tilkobling, transaksjon),
             ["MediaFileType"] = await Les(
                 "SELECT Id, MimeType FROM dbo.MediaFileType ORDER BY Id;", tilkobling, transaksjon),
             ["ObservationQualityType"] = await Les(
@@ -162,6 +164,23 @@ public sealed class SeedForNulldagIntegrationTests
     /// mangelen levde til node 8 og 22 i nulldagskjøringen, etter 21 noder som gikk fint.
     /// Verdiene er hentet ordrett fra den produksjonslike basen.
     /// </summary>
+    /// <summary>
+    /// ATFERDENE. Uten dem ble all atferd «unrecognised», med feil og QualityIssue-tagg,
+    /// og artsregler som krever hekking slo aldri inn. Id-ene er Artskart 2s, og
+    /// <c>SensitiveBehavior</c> sammenlikner med dem.
+    /// </summary>
+    [Fact]
+    public async Task Atferdene_dekker_de_seks_fra_artskart_2()
+    {
+        var rader = (await Kjør())["Behavior"];
+
+        rader.Should().BeEquivalentTo(new (int, string?)[]
+        {
+            (1, "moving"), (2, "feeding"), (3, "dead"), (4, "stationary"),
+            (6, "reproductive"), (7, "possiblereproductive")
+        });
+    }
+
     [Fact]
     public async Task Kvalitetsverdiene_dekker_de_tre_fra_artskart_2()
     {

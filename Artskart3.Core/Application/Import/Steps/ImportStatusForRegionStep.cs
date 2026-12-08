@@ -49,7 +49,7 @@ public class ImportStatusForRegionStep : IImportStep
     /// den samme, men ingen enkelt fid kan antas å bety det samme. Se
     /// <c>ForskjellerAK2OgAK3.md</c> kapittel 4.
     /// </summary>
-    private static readonly HashSet<string> SvalbardFider = new(StringComparer.Ordinal)
+    public static IReadOnlySet<string> SvalbardFider { get; } = new HashSet<string>(StringComparer.Ordinal)
     {
         "2101",
         "2102",
@@ -82,15 +82,16 @@ public class ImportStatusForRegionStep : IImportStep
 
         var påSvalbard = observation.Location?.Areas.Any(x => SvalbardFider.Contains(x.Fid)) ?? false;
 
-        observation.CategoryId = FinnKategori(context.TaxonProperties, påSvalbard)?.Id;
+        observation.CategoryId = KategoriFor(context.TaxonProperties, påSvalbard)?.Id;
 
         return ImportRecordResult.Ok();
     }
 
     /// <summary>
-    /// Velger kategorien som gjelder for regionen posten ligger i.
+    /// Velger kategorien som gjelder for regionen posten ligger i. Brukes også av den
+    /// målrettede oppdateringen etter en taksonomiendring, så regelen er den samme.
     /// </summary>
-    private CategoryRef? FinnKategori(IReadOnlyList<TaxonPropertyInfo> egenskaper, bool påSvalbard)
+    public CategoryRef? KategoriFor(IReadOnlyList<TaxonPropertyInfo> egenskaper, bool påSvalbard)
     {
         // Nyeste vurdering først. Årstallet er de fire siste tegnene i prefikset.
         var sortert = egenskaper

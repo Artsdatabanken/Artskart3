@@ -24,9 +24,9 @@ public class ImportNodeRequest
 
     /// <summary>
     /// Hvor mange poster som samles opp før en runde skrives. Se
-    /// <c>ObservationWriterOptions.BatchSize</c> for hvorfor den er så stor.
+    /// <c>ImportOptions.BatchSize</c>.
     /// </summary>
-    public int BatchSize { get; init; } = 250_000;
+    public int BatchSize { get; init; } = 50_000;
 }
 
 /// <summary>

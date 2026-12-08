@@ -25,11 +25,14 @@ public class ImportOptions
     public string? AnnotationFixtureDirectory { get; set; }
 
     /// <summary>
-    /// Hvor mange poster som samles opp før en runde skrives. 250 000 er planens
-    /// forslag: nok til at columnstore komprimerer radgruppene (minst 102 400), og
-    /// lite nok til at en avbrutt kjøring ikke mister mye.
+    /// Hvor mange poster som samles opp før en runde skrives. Hver observasjon gir flere
+    /// rader i ObservationEntityIndex, så 50 000 ventes å holde seg over de 102 400 som
+    /// columnstore trenger for å komprimere radgruppene direkte (ikke målt). Mindre
+    /// runder holder bulk-kopien og transaksjonen korte:
+    /// runder på 250 000 (2,7 millioner rader i staging) mistet forbindelsen to ganger
+    /// på node 40, 7.12.2026.
     /// </summary>
-    public int BatchSize { get; set; } = 250_000;
+    public int BatchSize { get; set; } = 50_000;
 
     /// <summary>
     /// Fil som ber importen stoppe. Finnes den, stanser kjøringen etter den runden som

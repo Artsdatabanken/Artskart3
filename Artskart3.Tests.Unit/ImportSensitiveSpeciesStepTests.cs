@@ -526,6 +526,72 @@ public class ImportSensitiveSpeciesStepTests
         resultat.SensitiveData!.East.Should().Be(717046, "originalen bevares likevel");
     }
 
+    /// <summary>
+    /// Uten koordinat skal funnet likevel bort fra nodens vanlige lokalitet: den deles med
+    /// usensitive funn og bærer lokalitetsteksten til funnet som opprettet den.
+    /// </summary>
+    [Fact]
+    public void Funn_uten_koordinat_faar_en_sensitiv_lokalitet()
+    {
+        var funn = Funn();
+        funn.Latitude = 0;
+        funn.Longitude = 0;
+
+        var (_, resultat, kontekst, _, geografi) = Kjør(HubroRegel(cellSize: 4), funn: funn);
+
+        resultat.Location!.LookupId.Should().Be("59_0_0_4_sensitiv");
+        resultat.Location.NodeId.Should().Be(0);
+        resultat.Location.LocationId.Should().BeNull();
+        resultat.Location.Locality.Should().Be("Locality data withheld");
+        resultat.Location.East.Should().Be(0);
+        resultat.Location.North.Should().Be(0);
+        resultat.Location.Geometry.Should().BeOfType<Point>()
+            .Which.Coordinate.Should().Be(new Coordinate(0, 0));
+        resultat.Location.Areas.Should().BeEmpty("origo ligger ikke i noe område");
+        geografi.Oppslag.Should().BeEmpty();
+        kontekst.Location.Should().BeSameAs(resultat.Location);
+    }
+
+    [Fact]
+    public void Funn_uten_koordinat_paa_samme_node_deler_sensitiv_lokalitet()
+    {
+        var første = Funn();
+        første.Latitude = 0;
+        første.Longitude = 0;
+
+        var andre = Funn();
+        andre.Latitude = 0;
+        andre.Longitude = 0;
+        andre.East = 123456;
+        andre.North = 6543210;
+
+        var a = Kjør(HubroRegel(), funn: første).Funn.Location!.LookupId;
+        var b = Kjør(HubroRegel(), funn: andre).Funn.Location!.LookupId;
+
+        a.Should().Be(b);
+    }
+
+    /// <summary>
+    /// Node 1010 bygger vanlige nøkler av kildens LocationID. Den sensitive nøkkelen gjør
+    /// ikke det: Artskart 2 bruker alltid punktet og ruten.
+    /// </summary>
+    [Fact]
+    public void Sensitiv_noekkel_paa_node_1010_bruker_punktet_ikke_kildens_lokalitet()
+    {
+        var funn = Funn();
+        funn.NodeId = 1010;
+
+        var steg = new ImportSensitiveSpeciesStep(
+            new FastRegel(HubroRegel(cellSize: 4)), new FastRutenett(), new FastGeografi(),
+            new ProjNetCoordinateTransformer());
+
+        steg.ValidateAndImport(
+            new CacheRecord { LocationID = "lokalitet-fra-kilden" }, funn,
+            new ImportContext { AllScientificNameIds = [Hubro] });
+
+        funn.Location!.LookupId.Should().Be("1010_718000_7708000_4_sensitiv");
+    }
+
     [Fact]
     public void Avgjoerelsen_settes_paa_observasjonen()
     {

@@ -34,6 +34,10 @@ public class ImportTaxonomyStepTests
             return this;
         }
 
+        public void Reload()
+        {
+        }
+
         public TaxonMatch? Resolve(string name, string? recordTaxonRank, string? authorString)
         {
             Spørsmål.Add((name, recordTaxonRank, authorString));

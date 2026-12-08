@@ -21,6 +21,12 @@ public interface ITaxonNameResolver
     /// </param>
     /// <param name="authorString">Forfatterstrengen, i små bokstaver.</param>
     TaxonMatch? Resolve(string name, string? recordTaxonRank, string? authorString);
+
+    /// <summary>
+    /// Leser taksonomien på nytt ved neste oppslag. Kalles etter en speiling som endret
+    /// noe, ellers slår importen opp mot taksonomien som gjaldt da prosessen startet.
+    /// </summary>
+    void Reload();
 }
 
 /// <summary>

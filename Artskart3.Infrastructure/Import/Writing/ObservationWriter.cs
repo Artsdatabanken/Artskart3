@@ -17,11 +17,10 @@ public class ObservationWriterOptions
     public string ConnectionString { get; set; } = string.Empty;
 
     /// <summary>
-    /// Hvor mange poster som samles opp før en runde skrives. Planen foreslår 250 000:
-    /// nok til at columnstore komprimerer radgruppene (minst 102 400), og lite nok til
-    /// at en avbrutt kjøring ikke mister mye.
+    /// Hvor mange poster som samles opp før en runde skrives. Se
+    /// <c>ImportOptions.BatchSize</c>.
     /// </summary>
-    public int BatchSize { get; set; } = 250_000;
+    public int BatchSize { get; set; } = 50_000;
 
     /// <summary>Tidsavbrudd for én bulk-kopiering, i sekunder. 0 er uendelig.</summary>
     public int BulkCopyTimeoutSeconds { get; set; } = 600;
@@ -82,7 +81,8 @@ public class ObservationWriter : IObservationWriter
     {
         ArgumentNullException.ThrowIfNull(batch);
 
-        if (batch.Count == 0)
+        // TotalCount, ikke Count: en runde med bare slettinger skal også publiseres.
+        if (batch.TotalCount == 0)
         {
             return new PublishResult(0, 0, 0, TimeSpan.Zero);
         }

@@ -72,7 +72,7 @@ public class GeographyService : IGeographyService
     private readonly WKTReader _wktReader = new(NtsGeometryServices.Instance);
 
     private STRtree<IndeksertOmrade>? _tre;
-    private Dictionary<(string Municipality, string County), CentroidHit>? _sentroider;
+    private Dictionary<(string Municipality, string County), Sentroideoppforing>? _sentroider;
 
     /// <summary>
     /// Koordinatsystemet områdene i treet er merket med, lest av det første området som
@@ -217,24 +217,25 @@ public class GeographyService : IGeographyService
         // 1. Kommune og fylke stemmer.
         if (sentroider.TryGetValue((kommune, fylke), out var treff))
         {
-            result = treff with { MatchedOn = "kommune+fylke" };
+            result = treff.Treff with { MatchedOn = "kommune+fylke" };
             return true;
         }
 
-        // 2. Kommunenavnet alene, uansett fylke. Første treff vinner — ordboken har
-        //    ingen definert rekkefølge, så for et kommunenavn som finnes i to fylker er
-        //    utfallet i praksis vilkårlig. Dagens oppførsel.
-        var påKommune = sentroider.FirstOrDefault(x => x.Key.Municipality == kommune);
-        if (påKommune.Value is not null)
+        // 2. Kommunenavnet alene, uansett fylke. Bare et entydig treff gjelder, ellers
+        //    får posten ingen koordinat. Avvik fra Artskart 2, som tar et vilkårlig treff.
+        var påKommune = EntydigPåKommunenavn(sentroider, kommune, out var flereKommuner);
+        if (påKommune is not null)
         {
-            result = påKommune.Value with { MatchedOn = "kommunenavn" };
+            result = påKommune with { MatchedOn = "kommunenavn" };
             return true;
         }
+
+        if (flereKommuner) return false;
 
         // 3. Fylket alene.
-        if (sentroider.TryGetValue((string.Empty, fylke), out var fylkesTreff))
+        if (fylke.Length > 0 && sentroider.TryGetValue((string.Empty, fylke), out var fylkesTreff))
         {
-            result = fylkesTreff with { MatchedOn = "fylke" };
+            result = fylkesTreff.Treff with { MatchedOn = "fylke" };
             return true;
         }
 
@@ -242,26 +243,63 @@ public class GeographyService : IGeographyService
         //    kildedata at Artskart 2 prøver det.
         if (sentroider.TryGetValue((fylke, kommune), out var byttetTreff))
         {
-            result = byttetTreff with { MatchedOn = "byttet om" };
+            result = byttetTreff.Treff with { MatchedOn = "byttet om" };
             return true;
         }
 
-        var påFylkeSomKommune = sentroider.FirstOrDefault(x => x.Key.Municipality == fylke);
-        if (påFylkeSomKommune.Value is not null)
+        // Med tomt fylkesfelt ville dette truffet alle fylkene, som har tom kommunedel.
+        if (fylke.Length > 0)
         {
-            result = påFylkeSomKommune.Value with { MatchedOn = "fylkesfeltet som kommunenavn" };
-            return true;
+            var påFylkeSomKommune = EntydigPåKommunenavn(sentroider, fylke, out var flereFylker);
+            if (påFylkeSomKommune is not null)
+            {
+                result = påFylkeSomKommune with { MatchedOn = "fylkesfeltet som kommunenavn" };
+                return true;
+            }
+
+            if (flereFylker) return false;
         }
 
         // 5. Kommunefeltet som fylkesnavn.
         if (sentroider.TryGetValue((string.Empty, kommune), out var kommuneSomFylke))
         {
-            result = kommuneSomFylke with { MatchedOn = "kommunefeltet som fylkesnavn" };
+            result = kommuneSomFylke.Treff with { MatchedOn = "kommunefeltet som fylkesnavn" };
             return true;
         }
 
         return false;
     }
+
+    /// <summary>
+    /// Senterpunktet for et kommunenavn uansett fylke, når det er entydig. Finnes navnet
+    /// blant de gjeldende kommunene, teller bare de. Treff med samme senterpunkt og
+    /// presisjon regnes som ett. <paramref name="flere"/> er sann når treffene peker
+    /// på ulike steder.
+    /// </summary>
+    private static CentroidHit? EntydigPåKommunenavn(
+        Dictionary<(string Municipality, string County), Sentroideoppforing> sentroider,
+        string navn,
+        out bool flere)
+    {
+        var kandidater = sentroider
+            .Where(x => x.Key.Municipality == navn)
+            .Select(x => x.Value)
+            .ToList();
+
+        if (kandidater.Any(x => x.Gjeldende)) kandidater = kandidater.Where(x => x.Gjeldende).ToList();
+
+        var steder = kandidater
+            .Select(x => x.Treff)
+            .DistinctBy(x => (x.Point.X, x.Point.Y, x.PrecisionInMeters))
+            .ToList();
+
+        flere = steder.Count > 1;
+
+        return steder.Count == 1 ? steder[0] : null;
+    }
+
+    /// <summary>Et senterpunkt i navneoppslaget, og om området er gjeldende.</summary>
+    private sealed record Sentroideoppforing(CentroidHit Treff, bool Gjeldende);
 
     private bool TryTolk(string wkt, string? footprintSrs, int decimals, out FootprintGeometry? result)
     {
@@ -442,7 +480,7 @@ public class GeographyService : IGeographyService
         return _treSrid;
     }
 
-    private Dictionary<(string Municipality, string County), CentroidHit> HentSentroider()
+    private Dictionary<(string Municipality, string County), Sentroideoppforing> HentSentroider()
     {
         if (_sentroider is not null) return _sentroider;
 
@@ -519,7 +557,7 @@ public class GeographyService : IGeographyService
     /// null — finnes ikke fylket, kaster hele byggingen. Her får kommunen tomt
     /// fylkesnavn i stedet, slik at de øvrige kommunene fortsatt kan slås opp.
     /// </summary>
-    private static Dictionary<(string Municipality, string County), CentroidHit> ByggSentroider(
+    private static Dictionary<(string Municipality, string County), Sentroideoppforing> ByggSentroider(
         IReadOnlyList<AreaGeometry> områder,
         List<string> manglendeØygruppefider)
     {
@@ -528,21 +566,17 @@ public class GeographyService : IGeographyService
             .GroupBy(x => x.Fid, StringComparer.Ordinal)
             .ToDictionary(x => x.Key, x => x.First(), StringComparer.Ordinal);
 
-        var resultat = new Dictionary<(string, string), CentroidHit>();
-        var erGjeldende = new Dictionary<(string, string), bool>();
+        var resultat = new Dictionary<(string, string), Sentroideoppforing>();
 
         void LeggTil((string, string) nøkkel, AreaGeometry område)
         {
-            var treff = Sentroide(område);
-
-            if (erGjeldende.TryGetValue(nøkkel, out var fantesGjeldende))
+            if (resultat.TryGetValue(nøkkel, out var fantes))
             {
                 // Finnes nøkkelen fra før, overskrives den bare av et gjeldende område.
-                if (!område.IsCurrent || fantesGjeldende) return;
+                if (!område.IsCurrent || fantes.Gjeldende) return;
             }
 
-            resultat[nøkkel] = treff;
-            erGjeldende[nøkkel] = område.IsCurrent;
+            resultat[nøkkel] = new Sentroideoppforing(Sentroide(område), område.IsCurrent);
         }
 
         foreach (var kommune in områder.Where(x => x.AreaTypeId == 1))

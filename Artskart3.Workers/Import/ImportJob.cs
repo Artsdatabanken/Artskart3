@@ -1,5 +1,6 @@
 using Artskart3.Core.Application.Import.Writing;
 using Artskart3.Core.Application.Maintenance;
+using Artskart3.Infrastructure.Import;
 using Artskart3.Core.Application.Import;
 using Artskart3.Workers.Maintenance;
 using Artskart3.Workers.Areas;
@@ -151,7 +152,12 @@ public class ImportJob
     private readonly DataSourceMirrorOptions _datakilder;
     private readonly TaxonomyRefreshService _taksonomispeiling;
     private readonly TaxonomyOptions _taksonomi;
-    private readonly IImportStateStore _tilstand;
+    private readonly TaxonomyObservationUpdater _taksonomioppdatering;
+    private readonly ITaxonNameResolver _navneoppslag;
+
+    // Satt før rettingen starter, ikke etter: feiler den halvveis, kan noen bunter
+    // alt være skrevet, og da må tellingene kjøres.
+    private bool _taksonomienKanHaEndretPoster;
 
     private readonly ILogger<ImportJob> _logger;
 
@@ -166,7 +172,8 @@ public class ImportJob
         DataSourceMirrorOptions datakilder,
         TaxonomyRefreshService taksonomispeiling,
         TaxonomyOptions taksonomi,
-        IImportStateStore tilstand,
+        TaxonomyObservationUpdater taksonomioppdatering,
+        ITaxonNameResolver navneoppslag,
         ILogger<ImportJob> logger,
         AreaRefreshService? omradespeiling = null,
         OrganizationRefreshService? organisasjonsspeiling = null,
@@ -185,7 +192,8 @@ public class ImportJob
         _datakilder = datakilder;
         _taksonomispeiling = taksonomispeiling;
         _taksonomi = taksonomi;
-        _tilstand = tilstand;
+        _taksonomioppdatering = taksonomioppdatering;
+        _navneoppslag = navneoppslag;
         _logger = logger;
     }
 
@@ -198,8 +206,13 @@ public class ImportJob
     /// to importer kunnet overlappe, og de deler staging-navn og lokalitetsbuffer uten
     /// noen lås av sitt eget. Kort tidsavbrudd med vilje: en andre kjøring skal FEILE
     /// raskt framfor å stå i kø bak en som kan ta timer. Neste natt prøver igjen.
+    ///
+    /// INGEN AUTOMATISKE NYE FORSØK. Hangfires standard er ti, med økende ventetid, og
+    /// det ville gitt en full import midt på dagen for en feil som sjelden er borte ved
+    /// neste forsøk. Jobben blir stående som feilet i dashbordet.
     /// </summary>
     [DisableConcurrentExecution(timeoutInSeconds: 60)]
+    [AutomaticRetry(Attempts = 0)]
     public async Task ExecuteAsync(CancellationToken cancellationToken)
     {
         // FØR FØRSTE RAD SKRIVES, ikke etterpå. Står bufferne som 'Ready' gjennom
@@ -236,7 +249,11 @@ public class ImportJob
                 Math.Round(resultat.Elapsed.TotalSeconds, 1));
         }
 
-        await KjørEtterarbeid(resultater, cancellationToken);
+        // Etter de ordinære nodene, så postene tolkes med nattens cache. Tom kø koster
+        // én spørring.
+        var omtolket = await _importService.TolkKøenAsync(cancellationToken);
+
+        await KjørEtterarbeid([.. resultater, .. omtolket], cancellationToken);
     }
 
     /// <summary>
@@ -455,23 +472,18 @@ public class ImportJob
     }
 
     /// <summary>
-    /// Taksonomien speiles fra Artskart 2s RavenDB, og nodene med endrede taksoner
-    /// markeres for omkjøring.
+    /// Taksonomien speiles fra Artskart 2s RavenDB, og postene på de endrede taksonene
+    /// rettes.
     ///
     /// FØRST I KJEDEN, FØR IMPORTEN. Redigeringen av taksonomien lever i Artskart 2
     /// inntil videre, så endringer kommer underveis — og de må være på plass FØR
     /// postene tolkes, ellers matcher natten mot gårsdagens taksonomi.
     ///
-    /// MARKERINGEN ER DET SOM GJØR SPEILINGEN NYTTIG. En taksonomiendring rører verken
-    /// cachens hash eller prosessmotor-id-en, så hopp-over-uendret ville hoppet over
-    /// nøyaktig de postene som nettopp fikk foreldet taksonkobling. Uten dette steget
-    /// ville speilingen oppdatert <c>Taxon</c> mens observasjonene pekte feil videre.
-    ///
-    /// ARTSKART 2 GJØR DET FINERE. <c>TaxonomyMaintenanceService.UpdateObservations</c>
-    /// retter de enkelte postene — TaxonId, hierarkiet, artsgruppen og
-    /// rødlistekategoriene — i bunter på 250, drevet av en hendelsesstrøm med vannmerke.
-    /// Her tolkes hele noden om i stedet. Samme resultat, dyrere vei, og en brøkdel av
-    /// koden.
+    /// RETTINGEN ER DET SOM GJØR SPEILINGEN NYTTIG. En taksonomiendring rører verken
+    /// cachens hash eller prosessmotor-id-en, så importen ville ikke sett postene som
+    /// nettopp fikk foreldet taksonkobling. <see cref="TaxonomyObservationUpdater"/>
+    /// retter bare de postene, som Artskart 2s
+    /// <c>TaxonomyMaintenanceService.UpdateObservations</c>. Ingen node leses om.
     ///
     /// KASTER IKKE VIDERE. Hangfire kjører en feilet jobb på nytt, og en retry her ville
     /// reimportert alt fordi RavenDB ikke svarte. Importen kjører videre på den
@@ -492,6 +504,11 @@ public class ImportJob
         {
             var resultat = await _taksonomispeiling.RefreshAsync(cancellationToken);
 
+            // Navneoppslaget er en singleton som ellers beholder taksonomien fra da
+            // prosessen startet. Speilingen kan også ha merket taksoner slettet, som ikke
+            // står i ChangedTaxonIds, så det lastes på nytt uansett.
+            _navneoppslag.Reload();
+
             if (resultat.ChangedTaxonIds.Count == 0)
             {
                 _logger.LogInformation(
@@ -500,16 +517,37 @@ public class ImportJob
                 return;
             }
 
-            var markerte = await _tilstand.MarkerForTaksonomiomkjøringAsync(
+            _taksonomienKanHaEndretPoster = true;
+
+            var rettet = await _taksonomioppdatering.OppdaterAsync(
                 resultat.ChangedTaxonIds, cancellationToken);
 
             _logger.LogInformation(
-                "Taksonomien er speilet fra {Kilde}: {Taksoner} taksoner endret, "
-                + "{Noder} noder markert for omkjøring{Liste}",
+                "Taksonomien er speilet fra {Kilde}: {Taksoner} taksoner endret, {Poster} poster rettet.",
                 resultat.Source,
                 resultat.ChangedTaxonIds.Count,
-                markerte.Count,
-                markerte.Count == 0 ? "." : ": " + string.Join(", ", markerte));
+                rettet);
+
+            // Køen tømmes etter de ordinære nodene i samme kjøring. Egen feilhåndtering,
+            // så en feil her ikke logges som en feilet speiling.
+            try
+            {
+                // Uten rang og forfatter: et navn som treffer bare med dem, blir ikke med.
+                // En post som tas med uten å treffe, avvises bare igjen.
+                var (navn, treff, iKø) = await _taksonomioppdatering.LeggAvvisteNavnIKøAsync(
+                    x => _navneoppslag.Resolve(x.ToLowerInvariant(), null, string.Empty) is not null,
+                    cancellationToken);
+
+                _logger.LogInformation(
+                    "Avviste navn prøvd mot den nye taksonomien: {Navn} navn, {Treff} treffer nå, "
+                    + "{Poster} poster lagt i omtolkningskøen.",
+                    navn, treff, iKø);
+            }
+            catch (Exception feil) when (feil is not OperationCanceledException)
+            {
+                _logger.LogError(feil,
+                    "Klarte ikke legge postene avvist med NoTaxonomicMatch i omtolkningskøen.");
+            }
         }
         catch (Exception feil)
         {
@@ -548,7 +586,7 @@ public class ImportJob
             _logger.LogError(feil, "Columnstore-vedlikeholdet feilet. Importen er uberørt.");
         }
 
-        var endret = resultater.Any(x => x.Imported > 0 || x.Deleted > 0);
+        var endret = _taksonomienKanHaEndretPoster || resultater.Any(x => x.Imported > 0 || x.Deleted > 0);
 
         if (!endret)
         {

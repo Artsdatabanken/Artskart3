@@ -121,6 +121,34 @@ public class TaxonNameResolverTests
         kilde.Lastinger.Should().Be(1);
     }
 
+    private sealed class SkiftendeTaksonomi(params TaxonomySnapshot[] snapshots) : ITaxonomySource
+    {
+        private int _neste;
+
+        public TaxonomySnapshot LoadAll() => snapshots[Math.Min(_neste++, snapshots.Length - 1)];
+    }
+
+    /// <summary>
+    /// Etter en speiling har navnet flyttet til et nytt takson. Uten <c>Reload</c> ville
+    /// oppslaget svart med taksonomien fra da prosessen startet.
+    /// </summary>
+    [Fact]
+    public void Reload_gir_taksonomien_slik_den_er_naa()
+    {
+        var kilde = new SkiftendeTaksonomi(
+            new TaxonomySnapshot([Takson(100)], [Navn(1, 100, "Vulpes vulpes")]),
+            new TaxonomySnapshot([Takson(100), Takson(200)], [Navn(1, 200, "Vulpes vulpes")]));
+
+        var oppslag = new TaxonNameResolver(kilde, NullLogger<TaxonNameResolver>.Instance);
+
+        oppslag.Resolve("vulpes vulpes", null, null)!.Taxon.Id.Should().Be(100);
+        oppslag.Resolve("vulpes vulpes", null, null)!.Taxon.Id.Should().Be(100, "uten Reload lastes ingenting på nytt");
+
+        oppslag.Reload();
+
+        oppslag.Resolve("vulpes vulpes", null, null)!.Taxon.Id.Should().Be(200);
+    }
+
     // --- Parentesinnhold ----------------------------------------------------
 
     /// <summary>

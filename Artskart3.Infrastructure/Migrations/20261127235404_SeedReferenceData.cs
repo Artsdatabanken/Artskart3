@@ -95,6 +95,25 @@ public partial class SeedReferenceData : Migration
             WHERE NOT EXISTS (SELECT 1 FROM dbo.BasisOfRecord b WHERE b.Id = v.Id);
             """);
 
+        // --- Behavior -------------------------------------------------------
+        //
+        // Artskart 2s seks atferder, lest ut av Artskart 2-basen 6. desember 2026.
+        // Uten dem blir all atferd «unrecognised», og artsregler som krever atferd slår
+        // ikke inn. Variantene skilles med pipe, se IReferenceValueRegistry.
+        migrationBuilder.Sql("""
+            INSERT INTO dbo.Behavior (Id, Name, Variants, CreatedAt, UpdatedAt, IsDeleted)
+            SELECT v.Id, v.Name, v.Variants, SYSUTCDATETIME(), SYSUTCDATETIME(), 0
+            FROM (VALUES
+                (1, N'moving', N'onpassage-certainlynotalocalbreedingnorwinteringbird(includesbirdsattractedtolighthouses)|moving'),
+                (2, N'feeding', N'feeding'),
+                (3, N'dead', N'trafikkdrept|funnet død|skutt/avlivet'),
+                (4, N'stationary', N'hvilende|soling|hibernating'),
+                (6, N'reproductive', N'reproduction|nest|nestingorbreeding'),
+                (7, N'possiblereproductive', N'possiblereproductive|birdnotfullgrown')
+            ) AS v(Id, Name, Variants)
+            WHERE NOT EXISTS (SELECT 1 FROM dbo.Behavior b WHERE b.Id = v.Id);
+            """);
+
         // --- ProsessEngineHistory -------------------------------------------
         //
         // ImportService.HentProsessmotorId leser MAX(Id) og KASTER på en tom tabell.

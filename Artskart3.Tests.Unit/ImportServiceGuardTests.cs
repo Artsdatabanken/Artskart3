@@ -30,11 +30,19 @@ public class ImportServiceGuardTests
     /// </summary>
     private sealed class TomLeser : ICacheRecordReader
     {
+        /// <summary>Hva hver lesing ba om: noden og ProxyId-ene, om noen.</summary>
+        public List<(int Node, IReadOnlyCollection<string>? ProxyIder)> Lesinger { get; } = [];
+
+        /// <summary>Lesevalgene for hver lesing, i samme rekkefølge.</summary>
+        public List<CacheReadOptions> Valg { get; } = [];
+
         public async IAsyncEnumerable<CacheReadItem> ReadNodeAsync(
             int nodeId,
             CacheReadOptions options,
             [System.Runtime.CompilerServices.EnumeratorCancellation] CancellationToken cancellationToken)
         {
+            Lesinger.Add((nodeId, options.ProxyIds));
+            Valg.Add(options);
             await Task.CompletedTask;
 
             yield break;
@@ -98,9 +106,13 @@ public class ImportServiceGuardTests
         return context;
     }
 
-    private ImportService Tjeneste(ImportOptions innstillinger, IArtsKartDbContext? context = null) =>
+    private ImportService Tjeneste(
+        ImportOptions innstillinger,
+        IArtsKartDbContext? context = null,
+        TomLeser? leser = null,
+        IImportStateStore? tilstand = null) =>
         new(
-            new TomLeser(),
+            leser ?? new TomLeser(),
             _register.Object,
             new ImportStepChainFactory(
                 Mock.Of<IOrganizationRegistry>(),
@@ -118,7 +130,7 @@ public class ImportServiceGuardTests
             // Attrappen svarer null på Hent, altså «noden er aldri kjørt». Disse testene
             // går gjennom ImportNodeAsync, som ikke leser tilstanden — men den SKRIVES
             // etter en fullført node, og uten en attrapp ville hver test kastet.
-            Mock.Of<IImportStateStore>(),
+            tilstand ?? Mock.Of<IImportStateStore>(),
             Mock.Of<IImportLogStore>(),
             Mock.Of<IProcessedRecordIndex>(),
             innstillinger,
@@ -131,6 +143,61 @@ public class ImportServiceGuardTests
     /// som grensen mot det som var: tidligere nektet tjenesten å starte uten
     /// <c>AllowImportWithoutMasking</c>, og maskeringen gjorde den sperren unødvendig.
     /// </summary>
+    /// <summary>
+    /// En inkrementell kjøring som ble avbrutt, fortsetter etter paret (tidsstempel,
+    /// rad-id) fra forrige kjøring, ikke fra vannmerket i ImportState.
+    /// </summary>
+    [Fact]
+    public async Task Inkrementell_kjoring_gjenopptas_etter_tidsstempel_og_radid()
+    {
+        _register.Setup(x => x.ByNodeIdAsync(43, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(Konfig());
+
+        var tidsstempel = new DateTime(2026, 11, 30, 3, 0, 0, DateTimeKind.Utc);
+        var context = (Artskart3.Infrastructure.Data.ArtskartDbContext)Kontekst();
+        context.Set<ImportProgress>().Add(new ImportProgress
+        {
+            NodeId = 43, LastCacheRowId = 777, LastTrackInfoDateImported = tidsstempel,
+            Round = 2, Observations = 100_000, UpdatedAt = tidsstempel
+        });
+        context.SaveChanges();
+
+        var leser = new TomLeser();
+
+        await Tjeneste(new ImportOptions(), context, leser)
+            .ImportNodeAsync(43, new DateTime(2026, 11, 25), CancellationToken.None);
+
+        leser.Valg.Should().ContainSingle().Which.Should().Match<CacheReadOptions>(x =>
+            x.StartAfterCacheRowId == 777 && x.StartAfterTrackInfoDateImported == tidsstempel);
+    }
+
+    /// <summary>
+    /// Et merke fra en full lesing kan ikke plassere en inkrementell grense. Da leses
+    /// noden fra vannmerket, ikke fra en rad-id som betyr noe annet i den rekkefølgen.
+    /// </summary>
+    [Fact]
+    public async Task Merke_fra_full_lesing_brukes_ikke_av_en_inkrementell()
+    {
+        _register.Setup(x => x.ByNodeIdAsync(43, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(Konfig());
+
+        var context = (Artskart3.Infrastructure.Data.ArtskartDbContext)Kontekst();
+        context.Set<ImportProgress>().Add(new ImportProgress
+        {
+            NodeId = 43, LastCacheRowId = 777, Round = 2, Observations = 100_000,
+            UpdatedAt = new DateTime(2026, 11, 30, 3, 0, 0, DateTimeKind.Utc)
+        });
+        context.SaveChanges();
+
+        var leser = new TomLeser();
+
+        await Tjeneste(new ImportOptions(), context, leser)
+            .ImportNodeAsync(43, new DateTime(2026, 11, 25), CancellationToken.None);
+
+        leser.Valg.Should().ContainSingle().Which.Should().Match<CacheReadOptions>(x =>
+            x.StartAfterCacheRowId == 0 && x.StartAfterTrackInfoDateImported == null);
+    }
+
     [Fact]
     public async Task Kjorer_uten_noe_maskeringsflagg()
     {
@@ -222,6 +289,8 @@ public class ImportServiceGuardTests
             .ReturnsAsync((DataSourceConfig?)null);
         _register.Setup(x => x.ByNodeIdAsync(3, It.IsAny<CancellationToken>()))
             .ReturnsAsync(Konfig());
+        _register.Setup(x => x.ActiveNodesAsync(It.IsAny<CancellationToken>()))
+            .ReturnsAsync([new DataSourceSummary(1, null, false, 1), new DataSourceSummary(3, null, false, 1)]);
 
         var tjeneste = Tjeneste(new ImportOptions { Nodes = [1, 2, 3] });
 
@@ -229,5 +298,108 @@ public class ImportServiceGuardTests
 
         resultat.Should().HaveCount(2, "node 2 finnes ikke i registeret");
         resultat.Select(x => x.NodeId).Should().Equal(1, 3);
+    }
+
+    // --- Omtolkningskøen ---------------------------------------------------
+
+    private static IArtsKartDbContext KontekstMedKø(params (int Node, string ProxyId)[] poster)
+    {
+        var context = (Artskart3.Infrastructure.Data.ArtskartDbContext)Kontekst();
+
+        foreach (var (node, proxyId) in poster)
+        {
+            context.Set<ReprocessQueueItem>().Add(new ReprocessQueueItem
+            {
+                NodeId = node,
+                ProxyId = proxyId,
+                Reason = "test",
+                QueuedAt = new DateTime(2026, 12, 6, 0, 0, 0, DateTimeKind.Utc)
+            });
+        }
+
+        context.SaveChanges();
+        context.ChangeTracker.Clear();
+
+        return context;
+    }
+
+    /// <summary>
+    /// Køen leses node for node, bare med ProxyId-ene som står der, og tømmes etterpå.
+    /// ImportState skrives ikke: bare utvalgte poster er lest, så ingenting er sagt om
+    /// resten av noden.
+    /// </summary>
+    [Fact]
+    public async Task Koen_leses_per_node_med_proxyidene_og_tommes()
+    {
+        _register.Setup(x => x.ByNodeIdAsync(It.IsAny<int>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(Konfig());
+
+        var context = KontekstMedKø((43, "b"), (43, "a"), (44, "c"));
+        var leser = new TomLeser();
+        var tilstand = new Mock<IImportStateStore>();
+
+        var resultater = await Tjeneste(new ImportOptions(), context, leser, tilstand.Object)
+            .TolkKøenAsync(CancellationToken.None);
+
+        resultater.Should().HaveCount(2);
+        leser.Lesinger.Should().HaveCount(2);
+        leser.Lesinger[0].Node.Should().Be(43);
+        leser.Lesinger[0].ProxyIder.Should().BeEquivalentTo("a", "b");
+        leser.Lesinger[1].Node.Should().Be(44);
+        leser.Lesinger[1].ProxyIder.Should().BeEquivalentTo("c");
+
+        context.Set<ReprocessQueueItem>().Should().BeEmpty();
+        tilstand.Verify(x => x.LagreSuksessAsync(It.IsAny<ImportNodeOutcome>(), It.IsAny<CancellationToken>()), Times.Never);
+    }
+
+    [Fact]
+    public async Task Tom_ko_leser_ingenting()
+    {
+        var leser = new TomLeser();
+
+        var resultater = await Tjeneste(new ImportOptions(), KontekstMedKø(), leser).TolkKøenAsync(CancellationToken.None);
+
+        resultater.Should().BeEmpty();
+        leser.Lesinger.Should().BeEmpty();
+    }
+
+    /// <summary>En node som feiler, beholder postene sine i køen og stopper ikke resten.</summary>
+    [Fact]
+    public async Task En_node_som_feiler_beholder_postene_i_koen()
+    {
+        _register.Setup(x => x.ByNodeIdAsync(43, It.IsAny<CancellationToken>()))
+            .ReturnsAsync((DataSourceConfig?)null);
+        _register.Setup(x => x.ByNodeIdAsync(44, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(Konfig());
+
+        var context = KontekstMedKø((43, "a"), (44, "c"));
+
+        await Tjeneste(new ImportOptions(), context).TolkKøenAsync(CancellationToken.None);
+
+        context.Set<ReprocessQueueItem>().Select(x => x.ProxyId).Should().Equal("a");
+    }
+
+    [Fact]
+    public async Task Stoppfila_stopper_for_koen_leses()
+    {
+        var stoppfil = Path.GetTempFileName();
+
+        try
+        {
+            var context = KontekstMedKø((43, "a"));
+            var leser = new TomLeser();
+            _register.Setup(x => x.ByNodeIdAsync(43, It.IsAny<CancellationToken>()))
+                .ReturnsAsync(Konfig());
+
+            await Tjeneste(new ImportOptions { StopFilePath = stoppfil }, context, leser)
+                .TolkKøenAsync(CancellationToken.None);
+
+            leser.Lesinger.Should().BeEmpty();
+            context.Set<ReprocessQueueItem>().Should().HaveCount(1);
+        }
+        finally
+        {
+            File.Delete(stoppfil);
+        }
     }
 }

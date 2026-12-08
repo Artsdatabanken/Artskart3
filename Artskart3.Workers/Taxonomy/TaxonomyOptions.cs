@@ -49,8 +49,8 @@ public sealed class TaxonomyOptions
     public int BatchSize { get; init; } = 1000;
 
     /// <summary>
-    /// Kjør speilingen som første steg i den nattlige importen, og marker nodene med
-    /// endrede taksoner for omkjøring.
+    /// Kjør speilingen som første steg i den nattlige importen, og rett postene på de
+    /// endrede taksonene.
     ///
     /// KJEDET OG IKKE EN EGEN CRON. Samme begrunnelse som for etterarbeidet i
     /// <c>ImportJob</c>: en egen cron rett før importen ville vært et veddemål på hvor

@@ -439,9 +439,20 @@ public static class PublishSql
     /// rad med samme identitet — da er den levende dagens tilstand, og en innsetting
     /// etterpå skal vinne. Motsatt rekkefølge ville slettet en post som nettopp ble
     /// skrevet.
+    ///
+    /// IDENTITETER SOM IKKE FINNES, TAS UT FØRST. Cachen kan ha hundretusener av
+    /// slettemerkede rader som aldri har vært i index, og hver setning under ville da
+    /// gått mot alle tabellene for ingenting: node 26 brukte 1 081 s på å slette 0 av
+    /// 268 000, 7.12.2026.
     /// </summary>
     private static string Slettet =>
         """
+        DELETE s
+        FROM #stg_Slettet s
+        WHERE NOT EXISTS (SELECT 1 FROM dbo.Observation o WHERE o.ProxyId = s.ProxyId);
+
+        IF NOT EXISTS (SELECT 1 FROM #stg_Slettet) RETURN;
+
         DELETE l
         FROM dbo.ObservationLink l
         INNER JOIN dbo.Observation o
@@ -478,12 +489,19 @@ public static class PublishSql
         INNER JOIN #stg_Slettet s ON s.ProxyId = o.ProxyId;
         """;
 
+    /// <summary>
+    /// SLETTINGEN HAR LÅST REKKEFØLGE: staging → <c>IX_Observation_ProxyId</c> → nøkkelen.
+    /// Uten hint valgte optimereren 7.12.2026 å skanne hele <c>ObservationBehaviors</c>
+    /// (17 M rader) og lese staging-heapen én gang per rad, og omtolkningen fikk
+    /// tidsavbrudd på en bunt med 961 poster.
+    /// </summary>
     private static string Koblingstabell(string tabell, string verdikolonne) =>
         $"""
          DELETE c
-         FROM dbo.{tabell} c
-         INNER JOIN dbo.Observation o ON o.Id = c.ObservationId
-         INNER JOIN #stg_Observation s ON s.ProxyId = o.ProxyId;
+         FROM #stg_Observation s
+         INNER JOIN dbo.Observation o ON o.ProxyId = s.ProxyId
+         INNER JOIN dbo.{tabell} c ON c.ObservationId = o.Id
+         OPTION (FORCE ORDER, LOOP JOIN);
 
          INSERT INTO dbo.{tabell} (ObservationId, {verdikolonne})
          SELECT DISTINCT o.Id, s.{verdikolonne}

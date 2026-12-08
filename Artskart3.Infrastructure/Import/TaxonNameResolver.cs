@@ -55,6 +55,7 @@ namespace Artskart3.Infrastructure.Import;
 ///
 /// LASTES VED FØRSTE BRUK, og lastingen er tråd-trygg. Samme begrunnelse som for
 /// <see cref="GeographyService"/>: en worker som ikke importerer skal ikke bruke minnet.
+/// <see cref="Reload"/> får neste oppslag til å laste på nytt, etter en taksonomispeiling.
 /// </summary>
 public class TaxonNameResolver : ITaxonNameResolver
 {
@@ -62,9 +63,9 @@ public class TaxonNameResolver : ITaxonNameResolver
     private readonly ILogger<TaxonNameResolver> _logger;
     private readonly Lock _låse = new();
 
-    private ILookup<string, TaxonNameEntry>? _påSammensattNavn;
-    private ILookup<string, TaxonNameEntry>? _påNavn;
-    private Dictionary<int, TaxonRecord>? _taksoner;
+    // Ett objekt, så Reload bytter alle tre samtidig og et oppslag som pågår ser enten
+    // den gamle eller den nye taksonomien, aldri en blanding.
+    private volatile Oppslag? _oppslag;
 
     public TaxonNameResolver(ITaxonomySource source, ILogger<TaxonNameResolver> logger)
     {
@@ -76,22 +77,22 @@ public class TaxonNameResolver : ITaxonNameResolver
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(name);
 
-        Last();
+        var oppslag = Last();
 
         var diagnostikk = string.Empty;
 
         // 1. Navn og forfatter som kilden oppgav det.
-        var treff = Velg(_påSammensattNavn![name].ToArray(), recordTaxonRank, ref diagnostikk);
+        var treff = Velg(oppslag, oppslag.SammensattNavn[name].ToArray(), recordTaxonRank, ref diagnostikk);
         if (treff is not null) return treff with { Diagnostics = diagnostikk };
 
         // 2. Samme, men uten parentesinnhold: «mergus (mergellus) albellus» finnes også
         //    som «mergus albellus».
         var utenParenteser = TaxonomyHelper.RemoveScientificNameParanteseContent(name);
-        treff = Velg(_påSammensattNavn[utenParenteser].ToArray(), recordTaxonRank, ref diagnostikk);
+        treff = Velg(oppslag, oppslag.SammensattNavn[utenParenteser].ToArray(), recordTaxonRank, ref diagnostikk);
         if (treff is not null) return treff with { Diagnostics = diagnostikk };
 
         // 3. Navnet alene, med forfatteren som tiebreaker.
-        treff = VelgPåNavn(utenParenteser, recordTaxonRank, authorString, ref diagnostikk);
+        treff = VelgPåNavn(oppslag, utenParenteser, recordTaxonRank, authorString, ref diagnostikk);
         if (treff is not null) return treff with { Diagnostics = diagnostikk };
 
         // 4. Forkortet navn. En underart oppgitt med fire ledd kan være art pluss
@@ -108,7 +109,7 @@ public class TaxonNameResolver : ITaxonNameResolver
         if (antallLedd > 0)
         {
             var forkortet = string.Join(" ", ledd.Take(antallLedd));
-            treff = VelgPåNavn(forkortet, recordTaxonRank, authorString, ref diagnostikk);
+            treff = VelgPåNavn(oppslag, forkortet, recordTaxonRank, authorString, ref diagnostikk);
             if (treff is not null) return treff with { Diagnostics = diagnostikk };
         }
 
@@ -119,20 +120,20 @@ public class TaxonNameResolver : ITaxonNameResolver
     /// Plukker ett navn blant treffene på det sammensatte navnet: ett treff vinner, så
     /// rangen kilden oppgav, så høyeste rang hvis den er entydig.
     /// </summary>
-    private TaxonMatch? Velg(TaxonNameEntry[] kandidater, string? recordTaxonRank, ref string diagnostikk)
+    private TaxonMatch? Velg(Oppslag oppslag, TaxonNameEntry[] kandidater, string? recordTaxonRank, ref string diagnostikk)
     {
         if (kandidater.Length == 0) return null;
 
-        if (kandidater.Length == 1) return Treff(kandidater[0]);
+        if (kandidater.Length == 1) return Treff(oppslag, kandidater[0]);
 
         if (!string.IsNullOrWhiteSpace(recordTaxonRank))
         {
             var påRang = PåRang(kandidater, recordTaxonRank);
-            if (påRang.Length == 1) return Treff(påRang[0]);
+            if (påRang.Length == 1) return Treff(oppslag, påRang[0]);
         }
 
         var etterRang = kandidater.OrderBy(x => x.RankId).ToArray();
-        if (etterRang[0].RankId != etterRang[1].RankId) return Treff(etterRang[0]);
+        if (etterRang[0].RankId != etterRang[1].RankId) return Treff(oppslag, etterRang[0]);
 
         diagnostikk = "Multiple hits: " + string.Join(",", kandidater.Select(x => x.ToString()));
 
@@ -145,6 +146,7 @@ public class TaxonNameResolver : ITaxonNameResolver
     /// rang.
     /// </summary>
     private TaxonMatch? VelgPåNavn(
+        Oppslag oppslag,
         string navn,
         string? recordTaxonRank,
         string? authorString,
@@ -155,11 +157,11 @@ public class TaxonNameResolver : ITaxonNameResolver
         // sagt noe annet enn det siste leddet som faktisk prøvde.
         diagnostikk = string.Empty;
 
-        var kandidater = _påNavn![navn].ToArray();
+        var kandidater = oppslag.Navn[navn].ToArray();
 
         if (kandidater.Length == 0) return null;
 
-        if (kandidater.Length == 1) return Treff(kandidater[0]);
+        if (kandidater.Length == 1) return Treff(oppslag, kandidater[0]);
 
         // Forfatteren sammenlignes i små bokstaver. Målt: 0 av 228 639 navn har NULL
         // som forfatter (29 146 har tom streng), så Artskart 2s manglende nullsjekk er
@@ -172,23 +174,23 @@ public class TaxonNameResolver : ITaxonNameResolver
 
         if (medForfatter.Length > 0)
         {
-            if (medForfatter.Length == 1) return Treff(medForfatter[0]);
+            if (medForfatter.Length == 1) return Treff(oppslag, medForfatter[0]);
 
             var gyldige = medForfatter.Where(x => x.Accepted).ToArray();
-            if (gyldige.Length == 1) return Treff(gyldige[0]);
+            if (gyldige.Length == 1) return Treff(oppslag, gyldige[0]);
 
             // Ingen gyldige, men alle peker på samme takson: da er det samme hvilket
             // navn vi tar. Artskart 2 tar det første av ALLE kandidatene her, ikke av
             // dem som matchet forfatteren — bevart.
             if (gyldige.Length == 0 && medForfatter.All(x => x.TaxonId == medForfatter[0].TaxonId))
             {
-                return Treff(kandidater[0]);
+                return Treff(oppslag, kandidater[0]);
             }
 
             if (!string.IsNullOrWhiteSpace(recordTaxonRank))
             {
                 var påRang = PåRang(kandidater, recordTaxonRank);
-                if (påRang.Length == 1) return Treff(påRang[0]);
+                if (påRang.Length == 1) return Treff(oppslag, påRang[0]);
             }
 
             diagnostikk = "Multiple with author hits: " + string.Join(",", kandidater.Select(x => x.ToString()));
@@ -197,21 +199,21 @@ public class TaxonNameResolver : ITaxonNameResolver
         }
 
         var gyldigeUtenForfatter = kandidater.Where(x => x.Accepted).ToArray();
-        if (gyldigeUtenForfatter.Length == 1) return Treff(gyldigeUtenForfatter[0]);
+        if (gyldigeUtenForfatter.Length == 1) return Treff(oppslag, gyldigeUtenForfatter[0]);
 
         if (gyldigeUtenForfatter.Length == 0 && kandidater.All(x => x.TaxonId == kandidater[0].TaxonId))
         {
-            return Treff(kandidater[0]);
+            return Treff(oppslag, kandidater[0]);
         }
 
         if (!string.IsNullOrWhiteSpace(recordTaxonRank))
         {
             var påRang = PåRang(kandidater, recordTaxonRank);
-            if (påRang.Length == 1) return Treff(påRang[0]);
+            if (påRang.Length == 1) return Treff(oppslag, påRang[0]);
         }
 
         var etterRang = kandidater.OrderBy(x => x.RankId).ToArray();
-        if (etterRang[0].RankId != etterRang[1].RankId) return Treff(etterRang[0]);
+        if (etterRang[0].RankId != etterRang[1].RankId) return Treff(oppslag, etterRang[0]);
 
         diagnostikk = "Multiple hits: " + string.Join(",", kandidater.Select(x => x.ToString()));
 
@@ -229,9 +231,9 @@ public class TaxonNameResolver : ITaxonNameResolver
     /// Binder navnetreffet til taksonet. Mangler taksonet — noe som bare kan skje hvis
     /// navnet peker på en slettet rad — er treffet verdiløst.
     /// </summary>
-    private TaxonMatch? Treff(TaxonNameEntry navn)
+    private TaxonMatch? Treff(Oppslag oppslag, TaxonNameEntry navn)
     {
-        if (!_taksoner!.TryGetValue(navn.TaxonId, out var takson))
+        if (!oppslag.Taksoner.TryGetValue(navn.TaxonId, out var takson))
         {
             _logger.LogWarning(
                 "Navn {NameId} peker på takson {TaxonId} som ikke finnes i taksonomien",
@@ -243,13 +245,18 @@ public class TaxonNameResolver : ITaxonNameResolver
         return new TaxonMatch(takson, navn.NameId, navn.ScientificNameFormatted, string.Empty);
     }
 
-    private void Last()
+    public void Reload()
     {
-        if (_taksoner is not null) return;
+        lock (_låse) _oppslag = null;
+    }
+
+    private Oppslag Last()
+    {
+        if (_oppslag is { } lastet) return lastet;
 
         lock (_låse)
         {
-            if (_taksoner is not null) return;
+            if (_oppslag is { } iMellomtiden) return iMellomtiden;
 
             var klokke = System.Diagnostics.Stopwatch.StartNew();
             var snapshot = _source.LoadAll();
@@ -275,20 +282,28 @@ public class TaxonNameResolver : ITaxonNameResolver
 
             // Nøklene normaliseres med den samme funksjonen importen kjører på kildens
             // navn — ellers ville ingenting matchet.
-            _påSammensattNavn = navn.ToLookup(x =>
-                TaxonomyHelper.CleanScientificName(x.CompositeName.ToLowerInvariant()));
-
-            _påNavn = navn.ToLookup(x =>
-                TaxonomyHelper.CleanScientificName(x.ScientificName!.ToLowerInvariant()));
-
-            _taksoner = snapshot.Taxa.ToDictionary(x => x.Id);
+            var oppslag = new Oppslag(
+                navn.ToLookup(x =>
+                    TaxonomyHelper.CleanScientificName(x.CompositeName.ToLowerInvariant())),
+                navn.ToLookup(x =>
+                    TaxonomyHelper.CleanScientificName(x.ScientificName!.ToLowerInvariant())),
+                snapshot.Taxa.ToDictionary(x => x.Id));
 
             klokke.Stop();
 
             _logger.LogInformation(
                 "Lastet taksonomien: {TaxonCount} taksoner, {NameCount} navneoppføringer "
                 + "({CompositeKeys} sammensatte nøkler, {NameKeys} navnenøkler) på {ElapsedMs} ms",
-                _taksoner.Count, navn.Count, _påSammensattNavn.Count, _påNavn.Count, klokke.ElapsedMilliseconds);
+                oppslag.Taksoner.Count, navn.Count, oppslag.SammensattNavn.Count, oppslag.Navn.Count,
+                klokke.ElapsedMilliseconds);
+
+            _oppslag = oppslag;
+            return oppslag;
         }
     }
+
+    private sealed record Oppslag(
+        ILookup<string, TaxonNameEntry> SammensattNavn,
+        ILookup<string, TaxonNameEntry> Navn,
+        Dictionary<int, TaxonRecord> Taksoner);
 }

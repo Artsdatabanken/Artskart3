@@ -51,12 +51,13 @@ public sealed class DatabaseImportProgressSink : IImportProgressSink
         SET Observations = Observations + {1},
             LastCacheRowId = {2},
             Round = {3},
-            UpdatedAt = {4}
+            UpdatedAt = {4},
+            LastTrackInfoDateImported = {5}
         WHERE NodeId = {0};
 
         IF @@ROWCOUNT = 0
-            INSERT INTO dbo.ImportProgress (NodeId, LastCacheRowId, Round, Observations, UpdatedAt)
-            VALUES ({0}, {2}, {3}, {1}, {4});
+            INSERT INTO dbo.ImportProgress (NodeId, LastCacheRowId, Round, Observations, UpdatedAt, LastTrackInfoDateImported)
+            VALUES ({0}, {2}, {3}, {1}, {4}, {5});
         """;
 
     /// <summary>
@@ -75,7 +76,8 @@ public sealed class DatabaseImportProgressSink : IImportProgressSink
         SET Observations = Observations + {1},
             LastCacheRowId = {2},
             Round = {3},
-            UpdatedAt = {4}
+            UpdatedAt = {4},
+            LastTrackInfoDateImported = {6}
         WHERE NodeId = {0} AND Round = {5};
         """;
 
@@ -83,6 +85,7 @@ public sealed class DatabaseImportProgressSink : IImportProgressSink
     private readonly TimeProvider _klokke;
     private readonly ILogger _logger;
     private readonly int _nodeId;
+    private readonly bool _inkrementelt;
 
     /// <summary>
     /// Runden vi skrev sist, eller <c>null</c> før første skriving i denne kjøringen.
@@ -93,16 +96,26 @@ public sealed class DatabaseImportProgressSink : IImportProgressSink
     /// </summary>
     private int? _forventetRunde;
 
+    /// <param name="context">Basen merket skrives til.</param>
+    /// <param name="nodeId">Noden merket gjelder.</param>
+    /// <param name="klokke">Gir <c>UpdatedAt</c>.</param>
+    /// <param name="logger">Loggeren.</param>
+    /// <param name="inkrementelt">
+    /// Om kjøringen leser inkrementelt. Da lagres også tidsstempelet, fordi grensen der er
+    /// paret (tidsstempel, rad-id).
+    /// </param>
     public DatabaseImportProgressSink(
         IArtsKartDbContext context,
         int nodeId,
         TimeProvider klokke,
-        ILogger logger)
+        ILogger logger,
+        bool inkrementelt = false)
     {
         _context = context;
         _nodeId = nodeId;
         _klokke = klokke;
         _logger = logger;
+        _inkrementelt = inkrementelt;
     }
 
     public async Task RoundPublishedAsync(ImportRoundSummary summary, CancellationToken cancellationToken)
@@ -111,11 +124,15 @@ public sealed class DatabaseImportProgressSink : IImportProgressSink
 
         var nå = _klokke.GetUtcNow().UtcDateTime;
 
+        object tidsstempel = _inkrementelt && summary.LastTrackInfoDateImported is { } t
+            ? t
+            : DBNull.Value;
+
         if (_forventetRunde is { } forventet)
         {
             var endret = await _context.Database.ExecuteSqlRawAsync(
                 UpsertMedEier,
-                [_nodeId, summary.Observations, summary.LastCacheRowId, summary.Round, nå, forventet],
+                [_nodeId, summary.Observations, summary.LastCacheRowId, summary.Round, nå, forventet, tidsstempel],
                 cancellationToken);
 
             if (endret == 0)
@@ -132,7 +149,7 @@ public sealed class DatabaseImportProgressSink : IImportProgressSink
         {
             await _context.Database.ExecuteSqlRawAsync(
                 Upsert,
-                [_nodeId, summary.Observations, summary.LastCacheRowId, summary.Round, nå],
+                [_nodeId, summary.Observations, summary.LastCacheRowId, summary.Round, nå, tidsstempel],
                 cancellationToken);
         }
 

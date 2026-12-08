@@ -2,6 +2,7 @@ using Artskart3.Core.Application.Import.Helpers;
 using Artskart3.Core.Application.Import.Models;
 using Artskart3.Core.Application.Import.Sensitivity;
 using Artskart3.Core.Domain.Enums;
+using NetTopologySuite.Geometries;
 
 namespace Artskart3.Core.Application.Import.Steps;
 
@@ -53,6 +54,8 @@ public class ImportSensitiveSpeciesStep : IImportStep
     /// gitteret over 16 km, slik Artskart 2 gjør.
     /// </summary>
     private const int SkjultRutestørrelse = 50;
+
+    private static Point Origo => new(new Coordinate(0, 0)) { SRID = CoordinateSystems.Etrs89UtmZone33N };
 
     /// <summary>
     /// Formatet bestemmelsesdatoen bevares med i <c>MaskedProperties</c>.
@@ -116,7 +119,7 @@ public class ImportSensitiveSpeciesStep : IImportStep
 
         if (!dom.KreverRedigering) return ImportRecordResult.Ok();
 
-        Maskér(record, observation, context, EffektivRutestørrelse(dom, regel));
+        Maskér(observation, context, EffektivRutestørrelse(dom, regel));
 
         return ImportRecordResult.Sensitive(dom.NotificationCode, dom.Reason);
     }
@@ -153,8 +156,7 @@ public class ImportSensitiveSpeciesStep : IImportStep
     }
 
     private void Maskér(
-        CacheRecord record, ImportedObservation observation, ImportContext context,
-        int rutestørrelse)
+        ImportedObservation observation, ImportContext context, int rutestørrelse)
     {
         FlyttOriginalenTilSensitiveData(observation);
 
@@ -163,13 +165,18 @@ public class ImportSensitiveSpeciesStep : IImportStep
         if (manglerKoordinat)
         {
             NullstillPosisjon(observation);
+
+            // OGSÅ UTEN KOORDINAT FÅR FUNNET EN SENSITIV LOKALITET, som i Artskart 2.
+            // Ellers blir det stående på nodens vanlige lokalitet for funn uten
+            // koordinat, og den bærer lokalitetsteksten til funnet som opprettet den.
+            ByttLokalitet(observation, context, Origo, rutestørrelse, medOmråder: false);
         }
         else
         {
             var rute = _rutenett.GetCell(observation.East, observation.North, rutestørrelse);
 
             GrovnePosisjon(observation, rute, rutestørrelse);
-            ByttLokalitet(record, observation, context, rute, rutestørrelse);
+            ByttLokalitet(observation, context, rute.Polygon, rutestørrelse, medOmråder: true);
         }
 
         TømFelterSomBærerPosisjonEllerDato(observation, context);
@@ -264,16 +271,20 @@ public class ImportSensitiveSpeciesStep : IImportStep
     /// rutestørrelsen, så alle funn i samme rute på samme node deler én rad.
     /// </summary>
     private void ByttLokalitet(
-        CacheRecord record, ImportedObservation observation, ImportContext context,
-        MaskingCell rute, int rutestørrelse)
+        ImportedObservation observation, ImportContext context,
+        Geometry geometri, int rutestørrelse, bool medOmråder)
     {
         // RUTESTØRRELSEN STÅR I PRESISJONSLEDDET, ikke presisjonen. Artskart 2s egen
         // begrunnelse: «Use CellSize instead of precision to have same lookupId for the
         // different grids with given cell size» — presisjonen er hevet til postens egen
         // der den er dårligere, og da ville to funn i samme rute fått to lokaliteter.
+        //
+        // KILDENS LocationID ER IKKE MED, heller ikke på node 1010. Artskart 2 sender en
+        // tom proxy inn i GenerateIdForSensitiveObservation, så nøkkelen er alltid
+        // punktet og ruten.
         var nøkkel = ImportedLocation.LagNøkkel(
             observation.NodeId, observation.East, observation.North,
-            rutestørrelse, record.LocationID) + "_sensitiv";
+            rutestørrelse, locationId: null) + "_sensitiv";
 
         var lokalitet = new ImportedLocation
         {
@@ -292,16 +303,19 @@ public class ImportSensitiveSpeciesStep : IImportStep
             Locality = SkjultLokalitet,
 
             // Geometrien er HELE RUTEN, ikke senterpunktet. Det er maskeringens
-            // utstrekning, og det er den Artskart 2 lagrer.
-            Geometry = rute.Polygon
+            // utstrekning, og det er den Artskart 2 lagrer. Uten koordinat: origo.
+            Geometry = geometri
         };
 
         // OMRÅDENE REGNES OM FRA DET MASKERTE PUNKTET. Dette er leddet som hindrer at
         // den eksakte posisjonen lekker gjennom områdefilteret.
-        foreach (var område in _geografi.GetAreasForCoordinate(observation.East, observation.North))
+        if (medOmråder)
         {
-            lokalitet.Areas.Add(new LocationArea(
-                område.Id, område.AreaTypeId, område.Fid, område.Name));
+            foreach (var område in _geografi.GetAreasForCoordinate(observation.East, observation.North))
+            {
+                lokalitet.Areas.Add(new LocationArea(
+                    område.Id, område.AreaTypeId, område.Fid, område.Name));
+            }
         }
 
         observation.Location = lokalitet;

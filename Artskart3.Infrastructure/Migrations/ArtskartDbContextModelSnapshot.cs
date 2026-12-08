@@ -1042,6 +1042,9 @@ namespace Artskart3.Infrastructure.Migrations
                     b.Property<int>("LastCacheRowId")
                         .HasColumnType("int");
 
+                    b.Property<DateTime?>("LastTrackInfoDateImported")
+                        .HasColumnType("datetime2");
+
                     b.Property<int>("Observations")
                         .HasColumnType("int");
 
@@ -1903,6 +1906,11 @@ namespace Artskart3.Infrastructure.Migrations
                     b.HasIndex(new[] { "LocationId", "HasErrors", "HasAnnotations" }, "IX_Observation_LocationId_HasErrors_HasAnnotations");
 
                     b.HasIndex(new[] { "MonthCollected" }, "IX_Observation_MonthCollected");
+
+                    b.HasIndex(new[] { "NodeId", "OccurrenceId" }, "IX_Observation_NodeId_OccurrenceId");
+
+                    SqlServerIndexBuilderExtensions.UseDataCompression(b.HasIndex(new[] { "NodeId", "OccurrenceId" }, "IX_Observation_NodeId_OccurrenceId"), DataCompressionType.Page);
+                    SqlServerIndexBuilderExtensions.IncludeProperties(b.HasIndex(new[] { "NodeId", "OccurrenceId" }, "IX_Observation_NodeId_OccurrenceId"), new[] { "ProxyId", "HashCode", "ProcessEngineId" });
 
                     b.HasIndex(new[] { "ProxyId" }, "IX_Observation_ProxyId");
 
@@ -2852,6 +2860,28 @@ namespace Artskart3.Infrastructure.Migrations
                     b.HasIndex(new[] { "RecordId" }, "NonClusteredIndex-20171028-195228");
 
                     b.ToTable("RejectedRecord", (string)null);
+                });
+
+            modelBuilder.Entity("Artskart3.Core.Domain.Entities.ReprocessQueueItem", b =>
+                {
+                    b.Property<int>("NodeId")
+                        .HasColumnType("int");
+
+                    b.Property<string>("ProxyId")
+                        .HasMaxLength(255)
+                        .HasColumnType("nvarchar(255)");
+
+                    b.Property<DateTime>("QueuedAt")
+                        .HasColumnType("datetime2");
+
+                    b.Property<string>("Reason")
+                        .HasMaxLength(100)
+                        .HasColumnType("nvarchar(100)");
+
+                    b.HasKey("NodeId", "ProxyId")
+                        .HasName("PK_dbo.ReprocessQueue");
+
+                    b.ToTable("ReprocessQueue", (string)null);
                 });
 
             modelBuilder.Entity("Artskart3.Core.Domain.Entities.SavedFilter", b =>

@@ -14,14 +14,14 @@ namespace Artskart3.Workers.Taxonomy;
 /// <c>TaxonomyState</c>. Vasken gjør to jobber samtidig — den oppdaterer taksonomien OG
 /// re-matcher eksisterende observasjoner. Her gjøres bare den første: 180 000 taksoner
 /// er billig å lese om, så vannmerket, hendelsesstrømmen og batchene på 128 er ikke
-/// portert. Re-matching av observasjoner er en reprosesseringssak og hører sammen med
-/// annotasjonene.
+/// portert. Observasjonene rettes etterpå av <c>TaxonomyObservationUpdater</c>, med
+/// settet av endrede taksoner herfra.
 ///
 /// UPSERT, ALDRI HARDSLETTING. Det finnes fremmednøkler <c>Observation → Taxon</c> og
 /// <c>Observation → TaxonName</c>, så rader kan ikke slettes og settes inn på nytt.
 /// Artskart 2 sier det samme om sine egne data: «Taxon is kept for history - in case
-/// records still points towards it». <c>IsDeleted</c> følger derfor kildens flagg, og
-/// rader som er borte fra kilden blir stående.
+/// records still points towards it». Et takson kilden har slettet, merkes med
+/// <c>IsDeleted</c>, og rader som er borte fra kilden blir stående.
 ///
 /// RANGENE KOMMER IKKE FRA RAVENDB. Artskart 2 fyller <c>TaxonRank</c> fra sin egen
 /// <c>Category</c>-enum, og <see cref="TaxonomicCategory"/> er den samme listen.
@@ -29,17 +29,13 @@ namespace Artskart3.Workers.Taxonomy;
 public sealed class TaxonomyRefreshService
 {
     /// <summary>
-    /// Taksonene denne kjøringen rørte — lagt til eller endret, og de som mistet et navn.
+    /// Taksonene denne kjøringen rørte: lagt til eller endret, de som mistet et navn, og de
+    /// som fikk andre egenskaper (kategorien kan da endre seg).
     ///
     /// HVA DE BRUKES TIL. En taksonomiendring rører verken cachens hash eller
-    /// prosessmotor-id-en, så hopp-over-uendret ville hoppet over nøyaktig de postene som
-    /// nå har foreldet taksonkobling. Settet gjør det mulig å markere de berørte nodene
-    /// med <c>RetryTaxons</c>, som leser noden helt og tolker alt om.
-    ///
-    /// GROVERE ENN ARTSKART 2, som retter de enkelte postene i
-    /// <c>TaxonomyMaintenanceService.UpdateObservations</c> — TaxonId, hierarkiet,
-    /// artsgruppen og rødlistekategoriene, i bunter på 250. Her tolkes hele noden om i
-    /// stedet. Riktig resultat, dyrere vei.
+    /// prosessmotor-id-en, så importen ville ikke sett de postene som nå har foreldet
+    /// taksonkobling. <c>TaxonomyObservationUpdater</c> retter postene på disse taksonene,
+    /// slik Artskart 2s <c>TaxonomyMaintenanceService.UpdateObservations</c> gjør.
     /// </summary>
     private readonly HashSet<int> _endrede = [];
 
@@ -172,7 +168,7 @@ public sealed class TaxonomyRefreshService
         var bunt = new List<TaxonInfoDocument>(_innstillinger.BatchSize);
         int taksoner = 0, navn = 0, populærnavn = 0, egenskaper = 0;
 
-        var hoppetOver = 0;
+        var slettede = new List<int>();
 
         await foreach (var dokument in _kilde.ReadTaxaAsync(cancellationToken))
         {
@@ -189,10 +185,10 @@ public sealed class TaxonomyRefreshService
             // ALLE 4 608 Accepted-avvikene og ALLE 15 486 taksonavvikene mot Artskart 2
             // lå på nettopp dem.
             //
-            // Rader som alt står i basen blir stående — speilingen sletter aldri.
+            // Rader som alt står i basen blir stående, men merkes slettet under.
             if (dokument.IsDeleted && _innstillinger.SkipDeletedTaxa)
             {
-                hoppetOver++;
+                slettede.Add(dokument.Id);
                 continue;
             }
 
@@ -220,14 +216,39 @@ public sealed class TaxonomyRefreshService
             egenskaper += tall.Egenskaper;
         }
 
-        if (hoppetOver > 0)
+        if (slettede.Count > 0)
         {
+            var merket = await MerkSlettede(slettede, cancellationToken);
+
             _logger.LogInformation(
-                "Hoppet over {Antall} slettede taksoner, slik Artskart 2s indeks ikke har dem",
-                hoppetOver);
+                "Hoppet over {Antall} slettede taksoner, slik Artskart 2s indeks ikke har dem. "
+                + "{Merket} som stod i basen, er merket slettet.",
+                slettede.Count, merket);
         }
 
         return (taksoner, navn, populærnavn, egenskaper);
+    }
+
+    /// <summary>
+    /// Merker taksoner kilden har slettet. Bare taksonraden: navnene, populærnavnene og
+    /// egenskapene til et slettet dokument skrives ikke, se <see cref="OppdaterTaksoner"/>.
+    /// </summary>
+    private async Task<int> MerkSlettede(List<int> slettede, CancellationToken cancellationToken)
+    {
+        var nå = _klokke.GetUtcNow().UtcDateTime;
+        var merket = 0;
+
+        foreach (var bunt in slettede.Chunk(_innstillinger.BatchSize))
+        {
+            merket += await _db.Taxons
+                .Where(x => bunt.Contains(x.Id) && !x.IsDeleted)
+                .ExecuteUpdateAsync(x => x
+                    .SetProperty(t => t.IsDeleted, true)
+                    .SetProperty(t => t.DeletedAt, nå)
+                    .SetProperty(t => t.UpdatedAt, nå), cancellationToken);
+        }
+
+        return merket;
     }
 
     private async Task<(int Taksoner, int Navn, int Populærnavn, int Egenskaper)> SkrivBunt(
@@ -251,7 +272,7 @@ public sealed class TaxonomyRefreshService
                 // `Apply` setter alle feltene uansett; bare EF vet om noen av dem
                 // faktisk fikk en ny verdi. Et eget feltoppgjør her ville måttet
                 // vedlikeholdes i takt med `Apply` og stille gått ut av synk.
-                if (_db.Entry(rad).State == EntityState.Modified) _endrede.Add(dokument.Id);
+                if (ErEndret(rad)) _endrede.Add(dokument.Id);
             }
             else
             {
@@ -310,7 +331,7 @@ public sealed class TaxonomyRefreshService
 
                 TaxonomyMapping.Apply(rad, navn, takson, nå);
 
-                if (_db.Entry(rad).State == EntityState.Modified)
+                if (ErEndret(rad))
                 {
                     _endrede.Add(takson);
 
@@ -359,9 +380,31 @@ public sealed class TaxonomyRefreshService
         return nye.Count;
     }
 
+    /// <summary>
+    /// Egenskapene erstattes som populærnavnene. Endres prefiks, kontekst eller tagg, kan
+    /// kategorien på postene endre seg, så taksonet regnes som endret.
+    /// </summary>
     private async Task<int> SkrivEgenskaper(
         List<TaxonInfoDocument> bunt, int[] ider, DateTime nå, CancellationToken cancellationToken)
     {
+        var før = (await _db.TaxonProperties
+                .AsNoTracking()
+                .Where(x => x.TaxonId != null && ider.Contains(x.TaxonId.Value))
+                .Select(x => new { TaxonId = x.TaxonId!.Value, x.Prefix, x.Context, x.Tag })
+                .ToListAsync(cancellationToken))
+            .ToLookup(x => x.TaxonId, x => Kategorinøkkel(x.Prefix, x.Context, x.Tag));
+
+        foreach (var takson in bunt)
+        {
+            var etter = takson.TaxonTags.Select(x => Kategorinøkkel(x.Prefix, x.Context, x.Tag));
+
+            if (!før[takson.Id].Order(StringComparer.Ordinal)
+                    .SequenceEqual(etter.Order(StringComparer.Ordinal)))
+            {
+                _endrede.Add(takson.Id);
+            }
+        }
+
         await _db.TaxonProperties
             .Where(x => x.TaxonId != null && ider.Contains(x.TaxonId.Value))
             .ExecuteDeleteAsync(cancellationToken);
@@ -374,6 +417,26 @@ public sealed class TaxonomyRefreshService
 
         return nye.Count;
     }
+
+    /// <summary>
+    /// Om raden fikk en ny verdi. <c>Apply</c> setter <c>UpdatedAt</c> hver gang, så er
+    /// det den eneste endringen, settes raden tilbake til uendret. Ellers ville hvert takson
+    /// regnes som endret på hver kjøring.
+    /// </summary>
+    private bool ErEndret(object rad)
+    {
+        var oppføring = _db.Entry(rad);
+        if (oppføring.State != EntityState.Modified) return false;
+
+        if (oppføring.Properties.Any(x => x.IsModified && x.Metadata.Name != nameof(Taxon.UpdatedAt))) return true;
+
+        oppføring.State = EntityState.Unchanged;
+        return false;
+    }
+
+    // Tom og null er det samme, fordi mappingen lagrer null som tom streng.
+    private static string Kategorinøkkel(string? prefiks, string? kontekst, string? tagg) =>
+        string.Join('\u001f', prefiks ?? string.Empty, kontekst ?? string.Empty, tagg ?? string.Empty);
 }
 
 /// <param name="Source">Hvor dataene kom fra, til bokføring.</param>
