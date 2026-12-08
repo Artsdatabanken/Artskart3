@@ -1,4 +1,4 @@
-import { Component, CUSTOM_ELEMENTS_SCHEMA, inject, input, model, output, signal } from '@angular/core';
+import { Component, CUSTOM_ELEMENTS_SCHEMA, effect, inject, input, model, output, signal } from '@angular/core';
 import { TranslateModule } from '@ngx-translate/core';
 import { MapLayerService } from '@shared/services/map/map-layer.service';
 import { ClusteringLock, MapToolbarMenu, MapToolbarMenuItemChange } from './map-toolbar.constants';
@@ -6,6 +6,7 @@ import { MapTypeSelectorComponent } from './map-type-selector/map-type-selector.
 import { MapLayersComponent } from './map-layers/map-layers.component';
 import { MapSettingsComponent } from './map-settings/map-settings.component';
 import { MapLegendComponent } from './map-legend/map-legend.component';
+import { MapPanelStateService } from '@shared/services/map/map-panel-state.service';
 
 @Component({
   selector: 'app-map-toolbar',
@@ -23,7 +24,16 @@ export class MapToolbarComponent {
   readonly legendHidden = input(false);
 
   protected readonly openMenu = signal<MapToolbarMenu | null>(null);
+  protected readonly legendOpen = signal(false);
   protected readonly activeLayers = inject(MapLayerService).activeLayers;
+
+  private readonly panelState = inject(MapPanelStateService);
+  private readonly closeMenus = effect(() => {
+    if (this.panelState.closeMapMenus()) {
+      this.openMenu.set(null);
+      this.legendOpen.set(false);
+    }
+  });
 
   onButtonClick(iconName: string): void {
     this.iconClick.emit(iconName);
