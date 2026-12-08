@@ -1,4 +1,5 @@
 using Artskart3.Core.Application.Persistence;
+using Artskart3.Core.Application.Services;
 using Artskart3.Core.Domain.Entities;
 using Artskart3.Infrastructure.Data.EntityConfigurations;
 using Microsoft.EntityFrameworkCore;
@@ -33,6 +34,8 @@ public partial class ArtskartDbContext : DbContext, IArtsKartDbContext
     public virtual DbSet<DeletedItem> DeletedItems { get; set; }
 
     public virtual DbSet<CsvExportJob> CsvExportJobs { get; set; }
+
+    public virtual DbSet<AnonymousExportSession> AnonymousExportSessions { get; set; }
 
     public virtual DbSet<SavedFilter> SavedFilters { get; set; }
 
@@ -92,6 +95,8 @@ public partial class ArtskartDbContext : DbContext, IArtsKartDbContext
     public virtual DbSet<SensitiveObservationDatum> SensitiveObservationData { get; set; }
 
     public virtual DbSet<SlowQueryLog> SlowQueryLogs { get; set; }
+
+    public virtual DbSet<FilterUsage> FilterUsages { get; set; }
 
     public virtual DbSet<SpatialRefSy> SpatialRefSys { get; set; }
 
@@ -289,6 +294,15 @@ public partial class ArtskartDbContext : DbContext, IArtsKartDbContext
             entity.Property(e => e.ExcelBlobPath).HasMaxLength(500);
             entity.Property(e => e.ErrorMessage).HasMaxLength(2000);
             entity.Property(e => e.Attempts).HasDefaultValue(0);
+        });
+
+        modelBuilder.Entity<AnonymousExportSession>(entity =>
+        {
+            entity.ToTable("AnonymousExportSession");
+
+            entity.HasIndex(e => e.TokenHash, "IX_AnonymousExportSession_TokenHash").IsUnique();
+
+            entity.Property(e => e.TokenHash).HasMaxLength(32).IsFixedLength();
         });
 
         modelBuilder.Entity<SavedFilter>(entity =>
@@ -721,6 +735,18 @@ public partial class ArtskartDbContext : DbContext, IArtsKartDbContext
                 .IsDescending(false, true, true)
                 .HasFilter("[Introduced] = 1")
                 .IncludeProperties(e => new { e.HasMediaFiles, e.BehaviorId, e.CoordinatePrecisionInMeters });
+
+            // EKSPORTKOLONNER — DEFAULT, MEN INGEN INDEKS
+            //
+            // Validated og QualityIssue er denormalisert fra taggene 3 og 8 på samme måte
+            // som flaggene over, men de har ingen filterdimensjon og skal derfor ikke
+            // ha indeks. Defaultene må likevel stå i modellen: integrasjonstestene
+            // bygger skjemaet med EnsureCreated(), og uten default feiler enhver INSERT
+            // som ikke nevner kolonnen — slik seed_data.sql ikke gjør.
+            //
+            // GbifId er nullable og trenger ingen default.
+            entity.Property(e => e.Validated).HasDefaultValue(false);
+            entity.Property(e => e.QualityIssue).HasDefaultValue(false);
 
             // FILTRERT INDEKS PÅ FUNN MED MEDIEFILER
             //
@@ -1228,10 +1254,18 @@ public partial class ArtskartDbContext : DbContext, IArtsKartDbContext
             entity.Property(e => e.Endpoint).IsRequired().HasMaxLength(256);
             entity.Property(e => e.RequestPath).HasMaxLength(2048);
             entity.Property(e => e.RequestBody).HasMaxLength(4000);
+            entity.Property(e => e.FilterTypes).HasMaxLength(ObservationFilterTypes.MaxLength).IsUnicode(false);
             entity.Property(e => e.OccurredAt).HasDefaultValueSql("GETUTCDATE()");
 
             entity.HasIndex(e => e.Endpoint).HasDatabaseName("IX_SlowQueryLog_Endpoint");
             entity.HasIndex(e => e.OccurredAt).HasDatabaseName("IX_SlowQueryLog_OccurredAt");
+        });
+
+        modelBuilder.Entity<FilterUsage>(entity =>
+        {
+            entity.ToTable("FilterUsage");
+            entity.HasKey(e => new { e.Day, e.FilterTypes });
+            entity.Property(e => e.FilterTypes).HasMaxLength(ObservationFilterTypes.MaxLength).IsUnicode(false);
         });
 
         modelBuilder.Entity<ObservationEntityIndex>(entity =>
@@ -1398,6 +1432,12 @@ public partial class ArtskartDbContext : DbContext, IArtsKartDbContext
         {
             entity.HasKey(e => new { e.DimensionPairId, e.BucketA, e.BucketB, e.Mask });
             entity.ToTable("FacetCountCacheLevel2");
+        });
+
+        modelBuilder.Entity<FacetCountCacheSpecies>(entity =>
+        {
+            entity.HasKey(e => new { e.DimensionId, e.BucketId, e.SpeciesTaxonId, e.CategoryId, e.Mask });
+            entity.ToTable("FacetCountCacheSpecies");
         });
 
         modelBuilder.Entity<FacetCountCacheState>(entity =>

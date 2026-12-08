@@ -40,6 +40,7 @@
     <EmbeddedResource Include="..\Scripts\BuildFacetCountCache.sql" Link="Scripts\BuildFacetCountCache.sql" />
     <EmbeddedResource Include="..\Scripts\FillOrderTaxonIdWithHigherTaxa.sql" Link="Scripts\FillOrderTaxonIdWithHigherTaxa.sql" />
     <EmbeddedResource Include="..\Scripts\BuildHistoricalAreaLocations.sql" Link="Scripts\BuildHistoricalAreaLocations.sql" />
+    <EmbeddedResource Include="..\Scripts\BackfillObservationExportColumns.sql" Link="Scripts\BackfillObservationExportColumns.sql" />
   </ItemGroup>
 
   <ItemGroup>

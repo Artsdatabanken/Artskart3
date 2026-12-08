@@ -31,6 +31,9 @@ namespace Artskart3.Workers.Import;
 /// rangnivå-kolonnene. Importen eier å holde dem i takt, og den retningen som er
 /// lett å glemme er den fra en verdi til NULL.
 ///
+/// Det samme gjelder flaggene rapporteksporten leser direkte fra Observation:
+/// Validated, QualityIssue og GbifId (fylt av 20261111130702).
+///
 /// Nulles en observasjons lokalitet, må idx.LocationId nulles med den. Blir den
 /// stående, teller lokasjonssøket observasjonen på en lokalitet den ikke hører til
 /// lenger. Samme for MonthCollected: raden blir stående i sin gamle periodebøtte.
@@ -60,8 +63,8 @@ namespace Artskart3.Workers.Import;
 /// heller enn å oppdatere kolonne for kolonne.
 ///
 /// TELLEBUFFERNE MÅ UGYLDIGGJØRES FØR FØRSTE RAD SKRIVES, IKKE BARE BYGGES ETTERPÅ
-/// Område- og lokasjonsbufferen er førstegangsbygget av migrasjonen RebuildCountCaches,
-/// og fasett-bufferen av BuildFacetCountCacheAfterListViewIndex. Herfra er det importen som eier dem, og rekkefølgen er det som avgjør om de er
+/// Område- og lokasjonsbufferen bygges av migrasjonen FillOrderTaxonIdWithHigherTaxa,
+/// og fasett-bufferen av BuildFacetCountCacheWithSpecies. Herfra er det importen som eier dem, og rekkefølgen er det som avgjør om de er
 /// trege eller FEIL:
 ///
 ///   1. Sett Status bort fra 'Ready' i AreaCountCacheState, LocationCountCacheState og

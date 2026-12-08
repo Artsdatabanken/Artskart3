@@ -1692,44 +1692,106 @@ public class SearchRepository : ISearchRepository
         return await query.Take(take).ToListAsync(cancellationToken);
     }
 
-    public async Task<IEnumerable<ObservationListInfoDto>> GetObservationListInfo(ObservationListInfoRequestDto request, CancellationToken cancellationToken = default)
+    public async Task<List<ObservationSummaryRowDto>> GetObservationSummaryAsync(ObservationSummaryRequestDto request, CancellationToken cancellationToken = default)
     {
-        var filter = await SplitCustomAreaAsync(request.Filter ?? new ObservationSearchFilterDto(), cancellationToken);
+        var observations = await FilteredObservationsAtLocationsAsync(request.LocationIds, request.Filter, cancellationToken);
+        var groups = observations
+            .GroupBy(o => new { LocationId = o.LocationId!.Value, o.TaxonId, o.TaxonGroupId, o.CategoryId, o.RegistrationStatusId })
+            .Select(g => new
+            {
+                g.Key.LocationId,
+                g.Key.TaxonId,
+                g.Key.TaxonGroupId,
+                g.Key.CategoryId,
+                g.Key.RegistrationStatusId,
+                Count = g.Count(),
+                MinId = g.Min(o => o.Id),
+            });
+        var rows = await (
+            from g in groups
+            join location in _context.Set<Location>() on g.LocationId equals location.Id
+            join taxon in _context.Set<Taxon>() on g.TaxonId equals taxon.Id
+            join taxonGroup in _context.Set<TaxonGroup>() on g.TaxonGroupId equals taxonGroup.Id into taxonGroups
+            from taxonGroup in taxonGroups.DefaultIfEmpty()
+            join category in _context.Set<Core.Domain.Entities.Category>() on g.CategoryId equals (int?)category.Id into categories
+            from category in categories.DefaultIfEmpty()
+            select new ObservationSummaryRowDto
+            {
+                LocationId = g.LocationId,
+                Locality = location.Locality,
+                CoordinatePrecision = location.CoordinatePrecision,
+                TaxonId = g.TaxonId,
+                PreferredPopularName = taxon.PreferredPopularName,
+                ScientificName = taxon.ValidScientificName,
+                TaxonGroupId = g.TaxonGroupId,
+                TaxonGroupName = taxonGroup != null ? taxonGroup.Name : null,
+                CategoryId = g.CategoryId,
+                CategoryCode = category != null ? category.Code : null,
+                CategoryTypeId = category != null ? (int?)category.CategoryTypeId : null,
+                RegistrationStatusId = g.RegistrationStatusId,
+                Count = g.Count,
+                ObservationId = g.Count == 1 ? (int?)g.MinId : null,
+            }).ToListAsync(cancellationToken);
+
+        var namesByLocation = await AreaNamesByLocationAsync(rows.Select(r => r.LocationId).Distinct().ToArray(), cancellationToken);
+        foreach (var row in rows)
+        {
+            row.ScientificName = row.ScientificName?.Replace("<i>", "").Replace("</i>", "");
+            if (!namesByLocation.TryGetValue(row.LocationId, out var names)) continue;
+            row.MunicipalityName = names.Municipality;
+            row.CountyName = names.County;
+        }
+        return rows;
+    }
+
+    public async Task<List<ObservationSummaryItemDto>> GetObservationSummaryPageAsync(ObservationSummaryPageRequestDto request, CancellationToken cancellationToken = default)
+    {
+        var registrationStatusId = (byte)request.RegistrationStatusId;
+        var query = (await FilteredObservationsAtLocationsAsync(request.LocationIds, request.Filter, cancellationToken))
+            .Where(o => o.TaxonId == request.TaxonId && o.RegistrationStatusId == registrationStatusId);
+        if (request.TaxonGroupId is { } taxonGroupId)
+        {
+            query = query.Where(o => o.TaxonGroupId == taxonGroupId);
+        }
+        if (request.CategoryIds != null)
+        {
+            var categoryIds = request.CategoryIds.OfType<int>().ToArray();
+            query = request.CategoryIds.Contains(null)
+                ? query.Where(o => !o.CategoryId.HasValue || categoryIds.Contains(o.CategoryId.Value))
+                : query.Where(o => o.CategoryId.HasValue && categoryIds.Contains(o.CategoryId.Value));
+        }
+
+        return await query
+            .OrderByDescending(o => o.DateTimeCollected)
+            .ThenByDescending(o => o.Id)
+            .Skip(request.Skip)
+            .Take(request.Take)
+            .Select(o => new ObservationSummaryItemDto
+            {
+                Id = o.Id,
+                DateTimeCollected = o.DateTimeCollected,
+                Collector = o.ObservationDetail != null ? o.ObservationDetail.Collector : null,
+                LocationId = o.LocationId!.Value,
+            })
+            .ToListAsync(cancellationToken);
+    }
+
+    private async Task<IQueryable<Observation>> FilteredObservationsAtLocationsAsync(
+        IEnumerable<int> locationIds, ObservationSearchFilterDto? requestFilter, CancellationToken cancellationToken)
+    {
+        var filter = await SplitCustomAreaAsync(requestFilter ?? new ObservationSearchFilterDto(), cancellationToken);
         var locationSelection = await ResolveLocationsAsync(filter, cancellationToken);
         var customAreaLocationIds = await ResolveCustomAreaLocationIdsAsync(filter, cancellationToken);
-        var query = _context.Set<Observation>().AsNoTracking();
-        query = ApplyCommonFilters(query, filter, locationSelection, customAreaLocationIds);
-        query = query.Where(o => o.LocationId.HasValue && request.Ids.Contains(o.LocationId.Value))
-            .OrderByDescending(o => o.DateTimeCollected)
-            .ThenByDescending(o => o.Id);
+        var ids = locationIds.ToArray();
+        return ApplyCommonFilters(_context.Set<Observation>().AsNoTracking(), filter, locationSelection, customAreaLocationIds)
+            .Where(o => o.LocationId.HasValue && ids.Contains(o.LocationId.Value));
+    }
 
-        var observationListInfoDtos = await query.Select(o => new ObservationListInfoDto
-        {
-            Id = o.Id,
-            TaxonId = o.TaxonId,
-            DateTimeCollected = o.DateTimeCollected,
-            PreferredPopularName = o.Taxon.PreferredPopularName,
-            ScientificName = o.Taxon.ValidScientificName,
-            DisplayName = (o.Taxon.PreferredPopularName ?? o.MatchedScientificName.ScientificName)
-                .Replace("<i>", "").Replace("</i>", ""),
-            Author = o.Taxon.ValidScientificNameAuthorship,
-            TaxonGroupId = o.TaxonGroupId,
-            TaxonGroupName = o.Taxon.TaxonGroup.Name,
-            LocationId = o.LocationId,
-            Locality = o.Location != null ? o.Location.Locality : null,
-            CoordinatePrecision = o.Location != null ? o.Location.CoordinatePrecision : null,
-            CategoryId = o.CategoryId,
-            CategoryName = o.Category != null ? o.Category.Name : string.Empty,
-            CategoryCode = o.Category != null ? o.Category.Code : null,
-            CategoryTypeId = o.Category != null ? o.Category.CategoryTypeId : null,
-            RegistrationType = o.Tags.Select(t => t.Name),
-            Collector = o.ObservationDetail != null ? o.ObservationDetail.Collector : string.Empty,
-        }).ToListAsync(cancellationToken);
-
-        if (observationListInfoDtos.Count == 0) return observationListInfoDtos;
-
-        // Resolve area names once per location, not once per observation in an unlimited result.
-        var locationIds = observationListInfoDtos.Select(o => o.LocationId!.Value).Distinct().ToArray();
+    /// <summary>Kommune- og fylkesnavn per lokasjon, null der lokasjonen ligger i flere.</summary>
+    private async Task<Dictionary<int, (string? Municipality, string? County)>> AreaNamesByLocationAsync(
+        int[] locationIds, CancellationToken cancellationToken)
+    {
+        if (locationIds.Length == 0) return [];
         var areas = await _context.Set<Location>().AsNoTracking()
             .Where(l => locationIds.Contains(l.Id))
             .SelectMany(l => l.Areas
@@ -1737,20 +1799,14 @@ public class SearchRepository : ISearchRepository
                     (a.AreaTypeId == (int)AreaType.Municipality || a.AreaTypeId == (int)AreaType.County))
                 .Select(a => new { LocationId = l.Id, a.Id, a.Name, a.AreaTypeId }))
             .ToListAsync(cancellationToken);
-        var namesByLocation = areas.GroupBy(a => a.LocationId).ToDictionary(g => g.Key, g => new
+        return areas.GroupBy(a => a.LocationId).ToDictionary(g => g.Key, g =>
         {
-            Municipality = g.Where(a => a.AreaTypeId == (int)AreaType.Municipality)
-                .DistinctBy(a => a.Id).ToArray(),
-            County = g.Where(a => a.AreaTypeId == (int)AreaType.County)
-                .DistinctBy(a => a.Id).ToArray()
+            var municipalities = g.Where(a => a.AreaTypeId == (int)AreaType.Municipality).DistinctBy(a => a.Id).ToList();
+            var counties = g.Where(a => a.AreaTypeId == (int)AreaType.County).DistinctBy(a => a.Id).ToList();
+            return (
+                Municipality: municipalities.Count == 1 ? municipalities[0].Name : null,
+                County: counties.Count == 1 ? counties[0].Name : null);
         });
-        foreach (var observation in observationListInfoDtos)
-        {
-            if (!namesByLocation.TryGetValue(observation.LocationId!.Value, out var names)) continue;
-            observation.MunicipalityName = names.Municipality.Length == 1 ? names.Municipality[0].Name : null;
-            observation.CountyName = names.County.Length == 1 ? names.County[0].Name : null;
-        }
-        return observationListInfoDtos;
     }
 
 
@@ -2958,6 +3014,66 @@ public class SearchRepository : ISearchRepository
             .Select(idx => idx.ObservationId)
             .Distinct()
             .CountAsync(cancellationToken);
+    }
+
+    /// <inheritdoc />
+    public async Task<Dictionary<int, int>> AggregateYearCountsAsync(
+        ResolvedFacetFilter filter, CancellationToken cancellationToken = default)
+    {
+        var rows = await StatisticsBaseQuery(filter)
+            .Where(idx => idx.DateTimeCollected != null)
+            .GroupBy(idx => idx.DateTimeCollected!.Value.Year)
+            .Select(g => new FacetBucketCount(g.Key, g.Select(x => x.ObservationId).Distinct().Count()))
+            .ToListAsync(cancellationToken);
+
+        return rows.ToDictionary(r => r.BucketId, r => r.Count);
+    }
+
+    /// <inheritdoc />
+    public async Task<Dictionary<int, int>> AggregateSpeciesPerInstitutionAsync(
+        ResolvedFacetFilter filter, CancellationToken cancellationToken = default)
+    {
+        var rows = await StatisticsBaseQuery(filter)
+            .Where(idx => idx.InstitutionOrgId != null && idx.SpeciesTaxonId != null)
+            .GroupBy(idx => idx.InstitutionOrgId!.Value)
+            .Select(g => new FacetBucketCount(g.Key, g.Select(x => x.SpeciesTaxonId).Distinct().Count()))
+            .ToListAsync(cancellationToken);
+
+        return rows.ToDictionary(r => r.BucketId, r => r.Count);
+    }
+
+    /// <inheritdoc />
+    public async Task<IReadOnlyList<SpeciesCategoryCount>> AggregateSpeciesCountsAsync(
+        ResolvedFacetFilter filter, CancellationToken cancellationToken = default)
+    {
+        var rows = await StatisticsBaseQuery(filter)
+            .Where(idx => idx.SpeciesTaxonId != null)
+            .GroupBy(idx => new { TaxonId = idx.SpeciesTaxonId!.Value, idx.CategoryId })
+            .Select(g => new { g.Key.TaxonId, g.Key.CategoryId, Count = g.Select(x => x.ObservationId).Distinct().Count() })
+            .ToListAsync(cancellationToken);
+
+        return rows.Select(r => new SpeciesCategoryCount(r.TaxonId, r.CategoryId, r.Count)).ToList();
+    }
+
+    /// <summary>Radene statistikken teller: hele filteret, uten at noen dimensjon utelates.</summary>
+    private IQueryable<ObservationEntityIndex> StatisticsBaseQuery(ResolvedFacetFilter filter) =>
+        FacetBaseQuery(filter, excludeDimensionId: null, FilterMask.Select(filter.Filter));
+
+    /// <inheritdoc />
+    public async Task<Dictionary<int, SpeciesNames>> GetSpeciesNamesAsync(
+        IReadOnlyCollection<int> taxonIds, CancellationToken cancellationToken = default)
+    {
+        if (taxonIds.Count == 0) return [];
+
+        var ids = taxonIds.ToArray();
+        var rows = await _context.Set<Taxon>().AsNoTracking()
+            .Where(t => ids.Contains(t.Id))
+            .Select(t => new { t.Id, t.ValidScientificName, t.ValidScientificNameAuthorship, t.PreferredPopularName })
+            .ToListAsync(cancellationToken);
+
+        return rows.ToDictionary(
+            r => r.Id,
+            r => new SpeciesNames(r.ValidScientificName, r.ValidScientificNameAuthorship, r.PreferredPopularName));
     }
 
     /// <inheritdoc />

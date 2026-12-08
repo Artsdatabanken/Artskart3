@@ -45,4 +45,20 @@ public interface IFacetCountCacheService
         bool value,
         IObservationFilter filter,
         CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Antall registreringer per art og kategori for hele filteret, eller <c>null</c> når
+    /// filteret har mer enn én aktiv dimensjon eller ellers ikke kan besvares herfra.
+    /// </summary>
+    Task<IReadOnlyList<SpeciesCategoryCount>?> TryGetSpeciesCountsAsync(
+        IObservationFilter filter,
+        CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Antall ulike arter per dataleverandør for hele filteret, eller <c>null</c> når
+    /// filteret har en annen aktiv dimensjon enn dataleverandør.
+    /// </summary>
+    Task<Dictionary<int, int>?> TryGetSpeciesPerInstitutionAsync(
+        IObservationFilter filter,
+        CancellationToken cancellationToken = default);
 }

@@ -43,8 +43,9 @@ public static class ServiceCollectionExtensions
         services.AddScoped<ILookupService, LookupService>();
         services.AddScoped<IMapLayerService, MapLayerService>();
         services.AddScoped<IExportService, ExportService>();
-        services.AddSingleton<IAnonymousUserTokenService, AnonymousUserTokenService>();
+        services.AddScoped<IAnonymousUserTokenService, AnonymousUserTokenService>();
         services.AddScoped<ISavedFilterService, SavedFilterService>();
+        services.AddScoped<IFilterUsageService, FilterUsageService>();
         services.AddSingleton<ExportColumnRegistry>();
         services.AddScoped<IBlobStorageService, BlobStorageService>();
         services.AddScoped<IAreaCountCacheService, AreaCountCacheService>();
@@ -54,6 +55,7 @@ public static class ServiceCollectionExtensions
         services.AddScoped<IFacetCountCacheService, FacetCountCacheService>();
         services.AddScoped<IFacetCountService, FacetCountService>();
         services.AddScoped<IFacetAggregationRunner, FacetAggregationRunner>();
+        services.AddScoped<IStatisticsService, StatisticsService>();
         // Singleton: taket skal deles av alle forespørslene.
         services.AddSingleton<FacetQueryLimiter>();
 

@@ -1,5 +1,7 @@
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { CUSTOM_ELEMENTS_SCHEMA } from '@angular/core';
+import { provideHttpClient } from '@angular/common/http';
+import { provideHttpClientTesting } from '@angular/common/http/testing';
 import { provideTranslateService } from '@ngx-translate/core';
 
 import { MapToolbarComponent } from './map-toolbar.component';
@@ -12,7 +14,7 @@ describe('MapToolbarComponent', () => {
     await TestBed.configureTestingModule({
       imports: [MapToolbarComponent],
       schemas: [CUSTOM_ELEMENTS_SCHEMA],
-      providers: [provideTranslateService()],
+      providers: [provideTranslateService(), provideHttpClient(), provideHttpClientTesting()],
     }).compileComponents();
   });
 

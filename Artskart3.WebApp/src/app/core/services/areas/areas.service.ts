@@ -359,7 +359,7 @@ export class AreasService {
 
     return this.apiClientService.postJson<AreaMarkerDto[]>(`${this.areasBaseEndpoint}?zoomLevel=${apiZoomLevel}`, body).pipe(
       map((areas) => {
-        this.loggerService.info(
+        this.loggerService.debug(
           `Retrieved ${Array.isArray(areas) ? areas.length : 0} areas for zoom level ${apiZoomLevel}`,
           AreasService.SERVICE_NAME,
         );
@@ -386,7 +386,7 @@ export class AreasService {
       map((responseText: string) => {
         const parsed = this.apiClientService.parseJsonResponse<{ locations: unknown[] }>(responseText, AreasService.SERVICE_NAME);
         const points = this.parseCompactLocations(parsed);
-        this.loggerService.info(`Retrieved ${points.length} locations`, AreasService.SERVICE_NAME);
+        this.loggerService.debug(`Retrieved ${points.length} locations`, AreasService.SERVICE_NAME);
         return points;
       }),
     );
@@ -412,7 +412,7 @@ export class AreasService {
 
         const features = polygons.map((p) => this.createPolygonFeature(p)).filter((f): f is AreaMarkerFeature => f !== null);
 
-        this.loggerService.info(`Retrieved ${features.length} location polygon features`, AreasService.SERVICE_NAME);
+        this.loggerService.debug(`Retrieved ${features.length} location polygon features`, AreasService.SERVICE_NAME);
         return { geojson: JSON.stringify({ type: 'FeatureCollection', features }), count: polygons.length };
       }),
     );
@@ -626,7 +626,7 @@ export class AreasService {
       });
     }
 
-    this.loggerService.info(`Built ${features.length} GeoJSON features from ${areas.length} areas`, AreasService.SERVICE_NAME);
+    this.loggerService.debug(`Built ${features.length} GeoJSON features from ${areas.length} areas`, AreasService.SERVICE_NAME);
     return JSON.stringify({ type: 'FeatureCollection', features });
   }
 

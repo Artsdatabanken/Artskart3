@@ -17,6 +17,8 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using NetTopologySuite.IO;
 using SkiaSharp;
+using Tag = Artskart3.Core.Domain.Entities.Tag;
+using TagEnum = Artskart3.Core.Domain.Enums.Tag;
 
 namespace Artskart3.Tests.Integration.Tests;
 
@@ -95,6 +97,92 @@ public sealed class ObservationDetailsEndpointTests(DatabaseFixture db) : IAsync
             context.ObservationDetails.Remove(detailRow);
             await context.SaveChangesAsync();
         }
+    }
+
+    [Fact]
+    public async Task Get_ReadsObservationDetailFreeTextAndProtectedAreas()
+    {
+        using var scope = factory.Services.CreateScope();
+        var context = scope.ServiceProvider.GetRequiredService<ArtskartDbContext>();
+        var observation = await context.Observations.Include(o => o.Location!).ThenInclude(l => l.Areas)
+            .SingleAsync(o => o.Id == ObservationId);
+        var detailRow = new ObservationDetail
+        {
+            Id = ObservationId,
+            AssociatedReferences = "",
+            IdentifiedBy = "Leif Galten Validator: Frode Falkenberg",
+            IndividualCount = "3",
+            Notes = "Omtrent midt på sletta Activity: Display/Song. Validationstatus: Approved Documented",
+            Habitat = "Bjørke oreskog Substratbeskrivelse:Bjørkelåg",
+            DynamicProperties = """
+                {"EventDate":"2010-09-02/2010-09-05","Activity":"Call","habitatRemark":"Bjørke oreskog",
+                 "substrateRemark":"Bjørkelåg","OrganismQuantity":"3","OrganismQuantityType":"Plants"}
+                """,
+        };
+        var protectedArea = new Area
+        {
+            DocumentId = "Areas/test-745", Fid = "Naturbase VV-TEST-745", Name = "Testmarka naturreservat", AreaTypeId = 3,
+            ParentFid = "", Bbox = "", IsCurrent = true, SyncDateTime = DateTime.UtcNow, TimeStamp = DateTime.UtcNow,
+        };
+        context.ObservationDetails.Add(detailRow);
+        observation.Location!.Areas.Add(protectedArea);
+        await context.SaveChangesAsync();
+        var createdSensitiveTag = !await context.Set<Tag>().AnyAsync(t => t.Id == (int)TagEnum.Sensitive);
+        try
+        {
+            (await GetDetailAsync()).Should().BeEquivalentTo(new
+            {
+                IdentifiedBy = "Leif Galten",
+                IdentifiedYear = observation.DatetimeIdentified?.Year,
+                IdentificationRemarks = "Validator: Frode Falkenberg",
+                CollectedPeriod = new ObservationPeriodDto("2010-09-02", "2010-09-05"),
+                Activity = "Call",
+                Count = "3",
+                CountUnit = "Plants",
+                Habitat = "Bjørke oreskog",
+                Substrate = "Bjørkelåg",
+                Notes = "Omtrent midt på sletta",
+                ProtectedAreas = new[] { "Testmarka naturreservat" },
+                // Lokaliteten har også de historiske områdene «Vestfold og Telemark» og et eldre «Skien».
+                Counties = new[] { "Telemark" },
+                Municipalities = new[] { "Skien" },
+                observation.OccurrenceId,
+            });
+
+            await TagSensitiveAsync(context, createdSensitiveTag);
+            var masked = await GetDetailAsync();
+            masked.CollectedPeriod.Should().BeNull();
+            masked.Habitat.Should().BeNull();
+            masked.Substrate.Should().BeNull();
+            masked.ProtectedAreas.Should().BeEmpty();
+            masked.Notes.Should().Be("Omtrent midt på sletta");
+        }
+        finally
+        {
+            observation.Location.Areas.Remove(protectedArea);
+            context.Remove(protectedArea);
+            context.ObservationDetails.Remove(detailRow);
+            await context.SaveChangesAsync();
+            await UntagSensitiveAsync(context, createdSensitiveTag);
+        }
+    }
+
+    private static DbSet<Dictionary<string, object>> ObservationTags(ArtskartDbContext context) =>
+        context.Set<Dictionary<string, object>>("ObservationTag");
+
+    private static async Task TagSensitiveAsync(ArtskartDbContext context, bool createTag)
+    {
+        if (createTag) context.Set<Tag>().Add(new Tag { Id = (int)TagEnum.Sensitive, Name = nameof(TagEnum.Sensitive) });
+        ObservationTags(context).Add(new Dictionary<string, object> { ["ObservationId"] = ObservationId, ["TagId"] = (int)TagEnum.Sensitive });
+        await context.SaveChangesAsync();
+    }
+
+    private static async Task UntagSensitiveAsync(ArtskartDbContext context, bool removeTag)
+    {
+        ObservationTags(context).RemoveRange(ObservationTags(context)
+            .Where(ot => (int)ot["ObservationId"] == ObservationId && (int)ot["TagId"] == (int)TagEnum.Sensitive));
+        if (removeTag) context.Set<Tag>().RemoveRange(context.Set<Tag>().Where(t => t.Id == (int)TagEnum.Sensitive));
+        await context.SaveChangesAsync();
     }
 
     [Fact]
