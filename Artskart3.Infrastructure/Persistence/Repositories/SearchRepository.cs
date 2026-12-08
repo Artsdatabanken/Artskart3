@@ -53,7 +53,7 @@ public class SearchRepository : ISearchRepository
     /// SRID-en <c>Location.Geometry</c> faktisk er lagret med, memoisert.
     ///
     /// DEN LESES OG ANTAS IKKE. <c>SearchConstants.DefaultEpsgCode</c> er 25833, men en
-    /// base som ikke har kjørt <c>RelabelGeometrySridTo25833</c> står på 32633 — og
+    /// base kan ha geometriene merket 32633 — og
     /// <c>STIntersects</c> mellom to ulike SRID-er svarer ikke «nei», den svarer NULL.
     /// Hardkodet verdi ville derfor gitt null treff for ALLE flatelokaliteter, stille.
     /// </summary>
@@ -776,9 +776,9 @@ public class SearchRepository : ISearchRepository
             //
             // Distinct på paret ville hvilt på at datoen er den samme på alle
             // områderadene til en observasjon. Den er denormalisert per rad, og
-            // ingenting håndhever det: BackfillOceanAndSvalbardAreas.sql skriver
-            // DateTimeCollected bare for type 4 og 6, så to rader for samme
-            // observasjon KAN drifte fra hverandre — det er nettopp hva
+            // ingenting håndhever det: et skript som skriver områderader for bare
+            // noen områdetyper, kan få to rader for samme observasjon til å
+            // drifte fra hverandre — det er nettopp hva
             // CheckAreaIndexDrift.sql finnes for. Da ville paret overlevd
             // dedupliseringen, observasjonen dukket opp to ganger i samme side, og
             // siden inneholdt færre distinkte observasjoner enn den skulle. Grenformen
@@ -1223,8 +1223,8 @@ public class SearchRepository : ISearchRepository
 
     private static bool IsCustomAreaEdge(IObservationFilter filter) => CustomAreaFilters.IsEdge(filter);
 
-    // 308: indeksen finnes ikke. 315: den er deaktivert. BackfillAll.sql gjør begge deler mens det
-    // kjører, og da ville et tvunget indekshint gitt 500 i stedet for en tregere telling.
+    // 308: indeksen finnes ikke. 315: den er deaktivert, f.eks. under vedlikehold. Da ville et
+    // tvunget indekshint gitt 500 i stedet for en tregere telling.
     private static readonly int[] MissingIndexErrors = [308, 315];
 
     /// <summary>
@@ -2024,10 +2024,10 @@ public class SearchRepository : ISearchRepository
                         ObservationCount = a.ObservationCount,
                         // STATUS FRA DEN DENORMALISERTE KOLONNEN, IKKE FRA TAGGENE
                         //
-                        // RegistrationStatusId på indekstabellen er backfillet med
+                        // RegistrationStatusId på indekstabellen er satt med
                         // nøyaktig samme regel som en join mot ObservationTags ville
                         // gitt: 3 når funnet har NotRecovered-taggen, ellers 2 ved
-                        // Absent, ellers 1. Se seksjon C i BackfillAll.sql.
+                        // Absent, ellers 1. Se DerivedTableSql.
                         //
                         // MIN og MAX i stedet for å telle: en observasjon har én rad
                         // per område den ligger i, så enhver telling her måtte
@@ -2257,7 +2257,7 @@ public class SearchRepository : ISearchRepository
         }
 
         // Atferd — denormalisert kolonne i stedet for semi-join mot Behaviors.
-        // Verifisert 1:1 mot ObservationBehaviors i BackfillAll seksjon E4.
+        // Fylles med laveste BehaviorId fra ObservationBehaviors, se DerivedTableSql.
         //
         // Verdiene filtreres til tinyint-området FØR castet, som i
         // ComputeFilteredAreaCounts. C# caster unchecked, så (byte)257 blir 1:
@@ -2287,7 +2287,7 @@ public class SearchRepository : ISearchRepository
         // Registreringsstatus — denormalisert kolonne, ikke lenger utledet av
         // tagger per rad. Verdiene er de samme: 1 = funnet, 2 = ikke påvist
         // (TagId 5), 3 = ikke gjenfunnet (TagId 6), og kolonnen fylles av samme
-        // CASE som seksjon C i BackfillAll bruker på ObservationEntityIndex.
+        // CASE som importen bruker, se DerivedTableSql.
         //
         // Målt på verdi 2 (193 510 observasjoner, 0,32 %): 1548 ms med taggene,
         // 89 ms med kolonnen. Kostnaden lå i oppslagene semi-joinen tvang fram,
@@ -3664,7 +3664,7 @@ public class SearchRepository : ISearchRepository
             // MERK: De denormaliserte kolonnene i ObservationEntityIndex inneholder kun
             // eksakte rangnivåer (22 art, 19 slekt, 15 familie, 11 orden — eller
             // nærmeste høyere takson når ordenen mangler) — se
-            // Scripts/BackfillAll.sql seksjon D. Mellomnivåer (f.eks. underart 23,
+            // DerivedTableSql. Mellomnivåer (f.eks. underart 23,
             // underslekt 20, underfamilie 16, underorden 12) ville gitt null treff via
             // kolonnen og må derfor slås opp i ObservationTaxonHierarchy, som har egen
             // kolonne for alle 26 rangnivåer.

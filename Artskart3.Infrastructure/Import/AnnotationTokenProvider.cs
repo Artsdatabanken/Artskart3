@@ -19,8 +19,7 @@ public interface IAnnotationTokenProvider
 /// OAuth2 client credentials mot <c>id.artsdatabanken.no</c>, som i Artskart 2.
 ///
 /// ENDEPUNKTET OPPDAGES, IKKE HARDKODES. Artskart 2 bruker IdentityModel, som slår opp
-/// <c>/.well-known/openid-configuration</c>, og <c>10-FrysAnnotasjoner.ps1</c> gjør det
-/// samme. Målt 25. november 2026: utstederen svarer
+/// <c>/.well-known/openid-configuration</c>, og det gjør denne også. Målt 25. november 2026: utstederen svarer
 /// <c>token_endpoint = https://id.artsdatabanken.no/connect/token</c> og oppgir
 /// <c>client_credentials</c> blant <c>grant_types_supported</c>.
 ///

@@ -11,8 +11,8 @@ namespace Artskart3.Infrastructure.Import;
 ///
 /// ETT ENDEPUNKT, TO NIVÅER. Begge kall går til <c>annotations/forDataSet</c>, slik
 /// Artskart 2 gjør det: tom <c>gbifDataSetId</c> gir det globale, filterbaserte settet,
-/// og en GUID gir datasettets. <c>10-FrysAnnotasjoner.ps1</c> henter de samme to URL-ene,
-/// så snapshotkilden og denne leser identisk JSON.
+/// og en GUID gir datasettets. Snapshotet <see cref="FileAnnotationSource"/> leser har
+/// samme JSON som disse to URL-ene.
 ///
 /// RUTEN KREVER TOKEN. Målt mot både <c>artskart</c> og <c>artskart2</c>:
 /// <c>api/annotations/forDataSet</c> svarer 401 uten bearer, mens API-ets

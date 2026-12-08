@@ -9,18 +9,9 @@ namespace Artskart3.Infrastructure.Import.Writing;
 /// grafen direkte. I Artskart 3 er de forutsetningen for at filtrene svarer riktig, og
 /// de er importens ansvar (plan 4.5, punkt 1–4 og 8–10).
 ///
-/// FASITEN ER <c>Scripts/BackfillAll.sql</c>, som fyller de samme tabellene for de
-/// ~61 M radene som alt ligger der. Reglene her er hentet derfra — men ikke
-/// fremgangsmåten:
-///
-/// BACKFILLEN GÅR I FEM PASS, DENNE I ETT. Backfillen må reparere en tabell på 131 M
-/// rader der et tidligere forsøk stoppet halvveis, så den setter inn rader først og
-/// fyller kolonner etterpå, hver seksjon idempotent og med eget vannmerke. En
-/// importrunde har ingen halvferdige rader å reparere: den sletter radene for sine egne
-/// observasjoner og setter inn nye med alle kolonnene utfylt. Resultatet er det samme,
-/// og det er én setning i stedet for fem pass over de samme radene.
-///
-/// SLETT OG SETT INN, IKKE OPPDATER. <c>ObservationEntityIndex</c> har en
+/// SLETT OG SETT INN, IKKE OPPDATER. En importrunde sletter radene for sine egne
+/// observasjoner og setter inn nye med alle kolonnene utfylt, én setning per tabell.
+/// <c>ObservationEntityIndex</c> har en
 /// columnstore-indeks, og en <c>UPDATE</c> der markerer den gamle raden i
 /// delete-bitmappen og legger en ny versjon i delta store — den gamle plassen blir
 /// liggende til neste rebuild (plan 3.5).
@@ -28,12 +19,6 @@ namespace Artskart3.Infrastructure.Import.Writing;
 /// REKKEFØLGEN ER LASTBÆRENDE: <c>ObservationTaxonHierarchy</c> må være skrevet før
 /// <c>ObservationEntityIndex</c>, fordi indeksens fire taksonrangkolonner leses derfra
 /// (plan 4.5, «4 → 3»).
-///
-/// BACKFILLEN ER ELDRE ENN SKJEMAET PÅ ETT PUNKT: den skriver
-/// <c>CollectionOrgId</c> og <c>ObservationDataset</c>, som ble omdøpt til
-/// <c>DatasetOrgId</c> og <c>ObservationProject</c> 1. september 2026. Kolonnen
-/// <c>MonthCollected</c> på indeksen kom også etterpå og står ikke i planens tabell.
-/// Navnene her følger skjemaet slik det er nå.
 /// </summary>
 public static class DerivedTableSql
 {
@@ -82,8 +67,7 @@ public static class DerivedTableSql
     /// derfor ikke kan settes før barna er skrevet (plan 4.5 punkt 10).
     ///
     /// <c>RegistrationStatusId</c>: 1 = funn, 2 = ikke funnet (<c>Absent</c>, tagg 5),
-    /// 3 = ikke gjenfunnet (<c>NotRecovered</c>, tagg 6). Rekkefølgen er backfillens:
-    /// tagg 6 slår tagg 5.
+    /// 3 = ikke gjenfunnet (<c>NotRecovered</c>, tagg 6). Tagg 6 slår tagg 5.
     ///
     /// <c>HasMediaFiles</c> og <c>BehaviorId</c> settes også av staging-raden —
     /// <see cref="ImportStagingSchema"/> har dem — men de er regnet ut fra den samme
@@ -91,9 +75,8 @@ public static class DerivedTableSql
     /// kilden de avledede tabellene må stemme med.
     ///
     /// <c>Validated</c> (tagg 3), <c>QualityIssue</c> (tagg 8) og <c>GbifId</c> (fra
-    /// lenken i <c>ObservationDetails.Notes</c>) er eksportens kolonner, med samme
-    /// regler som <c>Scripts/BackfillObservationExportColumns.sql</c>. Til forskjell fra
-    /// backfillen settes de alltid, så de går tilbake til 0 og NULL når kilden forsvinner.
+    /// lenken i <c>ObservationDetails.Notes</c>) er eksportens kolonner. De settes alltid,
+    /// så de går tilbake til 0 og NULL når kilden forsvinner.
     ///
     /// Filterflaggene kommer også fra taggene: <c>Introduced</c> (1), <c>UncertainIdentification</c>
     /// (2), <c>HiddenByAnnotation</c> (7), <c>ChangedByAnnotation</c> (9) og <c>Sensitive</c> (10).
@@ -173,10 +156,9 @@ public static class DerivedTableSql
     /// to særtilfeller: verneområder (type 3) har prefikset «Naturbase VV», og
     /// historiske fylkes-Fid-er har understrek («15_2017»).
     ///
-    /// INSTITUSJONSRADENE (<c>EntityTypeId = 101</c>) SETTES BEVISST IKKE INN. De
-    /// finnes i eksisterende miljøer fra en gammel migrasjon, men er erstattet av
-    /// kolonnen <c>InstitutionOrgId</c>, og backfillen sletter alle 61 052 216 rett
-    /// etterpå. Ingen spørring leser dem lenger.
+    /// INSTITUSJONSRADENE (<c>EntityTypeId = 101</c>) SETTES BEVISST IKKE INN.
+    /// Institusjonen står i kolonnen <c>InstitutionOrgId</c>, og ingen spørring leser
+    /// slike rader.
     ///
     /// EN OBSERVASJON UTEN LOKALITET FÅR INGEN RADER. Den er heller ikke søkbar på
     /// område, og det er riktig: den vet ikke hvor den er.

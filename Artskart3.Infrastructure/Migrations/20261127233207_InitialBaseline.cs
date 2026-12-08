@@ -27,6 +27,24 @@ public partial class InitialBaseline : Migration
             });
 
         migrationBuilder.CreateTable(
+            name: "AnonymousExportSession",
+            columns: table => new
+            {
+                Id = table.Column<int>(type: "int", nullable: false)
+                    .Annotation("SqlServer:Identity", "1, 1"),
+                UserId = table.Column<Guid>(type: "uniqueidentifier", nullable: false),
+                TokenHash = table.Column<byte[]>(type: "binary(32)", fixedLength: true, maxLength: 32, nullable: false),
+                CreatedAt = table.Column<DateTime>(type: "datetime2", nullable: false),
+                UpdatedAt = table.Column<DateTime>(type: "datetime2", nullable: false),
+                IsDeleted = table.Column<bool>(type: "bit", nullable: false),
+                DeletedAt = table.Column<DateTime>(type: "datetime2", nullable: true)
+            },
+            constraints: table =>
+            {
+                table.PrimaryKey("PK_AnonymousExportSession", x => x.Id);
+            });
+
+        migrationBuilder.CreateTable(
             name: "AreaCountCacheBucketMember",
             columns: table => new
             {
@@ -286,6 +304,79 @@ public partial class InitialBaseline : Migration
             });
 
         migrationBuilder.CreateTable(
+            name: "FacetCountCacheLevel0",
+            columns: table => new
+            {
+                Mask = table.Column<byte>(type: "tinyint", nullable: false),
+                ObservationCount = table.Column<int>(type: "int", nullable: false)
+            },
+            constraints: table =>
+            {
+                table.PrimaryKey("PK_FacetCountCacheLevel0", x => x.Mask);
+            });
+
+        migrationBuilder.CreateTable(
+            name: "FacetCountCacheLevel1",
+            columns: table => new
+            {
+                DimensionId = table.Column<byte>(type: "tinyint", nullable: false),
+                BucketId = table.Column<int>(type: "int", nullable: false),
+                Mask = table.Column<byte>(type: "tinyint", nullable: false),
+                ObservationCount = table.Column<int>(type: "int", nullable: false)
+            },
+            constraints: table =>
+            {
+                table.PrimaryKey("PK_FacetCountCacheLevel1", x => new { x.DimensionId, x.BucketId, x.Mask });
+            });
+
+        migrationBuilder.CreateTable(
+            name: "FacetCountCacheLevel2",
+            columns: table => new
+            {
+                DimensionPairId = table.Column<byte>(type: "tinyint", nullable: false),
+                BucketA = table.Column<int>(type: "int", nullable: false),
+                BucketB = table.Column<int>(type: "int", nullable: false),
+                Mask = table.Column<byte>(type: "tinyint", nullable: false),
+                ObservationCount = table.Column<int>(type: "int", nullable: false)
+            },
+            constraints: table =>
+            {
+                table.PrimaryKey("PK_FacetCountCacheLevel2", x => new { x.DimensionPairId, x.BucketA, x.BucketB, x.Mask });
+            });
+
+        migrationBuilder.CreateTable(
+            name: "FacetCountCacheSpecies",
+            columns: table => new
+            {
+                DimensionId = table.Column<byte>(type: "tinyint", nullable: false),
+                BucketId = table.Column<int>(type: "int", nullable: false),
+                SpeciesTaxonId = table.Column<int>(type: "int", nullable: false),
+                CategoryId = table.Column<int>(type: "int", nullable: false),
+                Mask = table.Column<byte>(type: "tinyint", nullable: false),
+                ObservationCount = table.Column<int>(type: "int", nullable: false)
+            },
+            constraints: table =>
+            {
+                table.PrimaryKey("PK_FacetCountCacheSpecies", x => new { x.DimensionId, x.BucketId, x.SpeciesTaxonId, x.CategoryId, x.Mask });
+            });
+
+        migrationBuilder.CreateTable(
+            name: "FacetCountCacheState",
+            columns: table => new
+            {
+                Id = table.Column<byte>(type: "tinyint", nullable: false),
+                SchemaVersion = table.Column<int>(type: "int", nullable: false),
+                Status = table.Column<string>(type: "nvarchar(16)", maxLength: 16, nullable: false),
+                BuiltAt = table.Column<DateTime>(type: "datetime2", nullable: true),
+                SourceRows = table.Column<long>(type: "bigint", nullable: true),
+                DurationSeconds = table.Column<int>(type: "int", nullable: true)
+            },
+            constraints: table =>
+            {
+                table.PrimaryKey("PK_FacetCountCacheState", x => x.Id);
+            });
+
+        migrationBuilder.CreateTable(
             name: "Filter",
             columns: table => new
             {
@@ -301,6 +392,20 @@ public partial class InitialBaseline : Migration
             constraints: table =>
             {
                 table.PrimaryKey("PK_dbo.Filter", x => x.Id);
+            });
+
+        migrationBuilder.CreateTable(
+            name: "FilterUsage",
+            columns: table => new
+            {
+                Day = table.Column<DateOnly>(type: "date", nullable: false),
+                FilterTypes = table.Column<string>(type: "varchar(400)", unicode: false, maxLength: 400, nullable: false),
+                AppliedCount = table.Column<int>(type: "int", nullable: false),
+                UsedCount = table.Column<int>(type: "int", nullable: false)
+            },
+            constraints: table =>
+            {
+                table.PrimaryKey("PK_FilterUsage", x => new { x.Day, x.FilterTypes });
             });
 
         migrationBuilder.CreateTable(
@@ -395,6 +500,7 @@ public partial class InitialBaseline : Migration
             {
                 NodeId = table.Column<int>(type: "int", nullable: false),
                 LastCacheRowId = table.Column<int>(type: "int", nullable: false),
+                LastTrackInfoDateImported = table.Column<DateTime>(type: "datetime2", nullable: true),
                 Round = table.Column<int>(type: "int", nullable: false),
                 Observations = table.Column<int>(type: "int", nullable: false),
                 UpdatedAt = table.Column<DateTime>(type: "datetime2", nullable: false)
@@ -845,6 +951,20 @@ public partial class InitialBaseline : Migration
             });
 
         migrationBuilder.CreateTable(
+            name: "ReprocessQueue",
+            columns: table => new
+            {
+                NodeId = table.Column<int>(type: "int", nullable: false),
+                ProxyId = table.Column<string>(type: "nvarchar(255)", maxLength: 255, nullable: false),
+                Reason = table.Column<string>(type: "nvarchar(100)", maxLength: 100, nullable: true),
+                QueuedAt = table.Column<DateTime>(type: "datetime2", nullable: false)
+            },
+            constraints: table =>
+            {
+                table.PrimaryKey("PK_dbo.ReprocessQueue", x => new { x.NodeId, x.ProxyId });
+            });
+
+        migrationBuilder.CreateTable(
             name: "SavedFilter",
             columns: table => new
             {
@@ -880,6 +1000,8 @@ public partial class InitialBaseline : Migration
                 ThresholdMs = table.Column<long>(type: "bigint", nullable: false),
                 RequestPath = table.Column<string>(type: "nvarchar(2048)", maxLength: 2048, nullable: true),
                 RequestBody = table.Column<string>(type: "nvarchar(4000)", maxLength: 4000, nullable: true),
+                FilterTypes = table.Column<string>(type: "varchar(400)", unicode: false, maxLength: 400, nullable: true),
+                Cancelled = table.Column<bool>(type: "bit", nullable: false),
                 OccurredAt = table.Column<DateTime>(type: "datetime2", nullable: false, defaultValueSql: "GETUTCDATE()")
             },
             constraints: table =>
@@ -1314,6 +1436,9 @@ public partial class InitialBaseline : Migration
                 Sensitive = table.Column<bool>(type: "bit", nullable: false, defaultValue: false),
                 UncertainIdentification = table.Column<bool>(type: "bit", nullable: false, defaultValue: false),
                 Introduced = table.Column<bool>(type: "bit", nullable: false, defaultValue: false),
+                Validated = table.Column<bool>(type: "bit", nullable: false, defaultValue: false),
+                QualityIssue = table.Column<bool>(type: "bit", nullable: false, defaultValue: false),
+                GbifId = table.Column<long>(type: "bigint", nullable: true),
                 ObservationQualityTypeId = table.Column<int>(type: "int", nullable: true),
                 CreatedAt = table.Column<DateTime>(type: "datetime2", nullable: false),
                 UpdatedAt = table.Column<DateTime>(type: "datetime2", nullable: false),
@@ -1620,6 +1745,12 @@ public partial class InitialBaseline : Migration
             });
 
         migrationBuilder.CreateIndex(
+            name: "IX_AnonymousExportSession_TokenHash",
+            table: "AnonymousExportSession",
+            column: "TokenHash",
+            unique: true);
+
+        migrationBuilder.CreateIndex(
             name: "IX_Area_AreaTypeId_Fid_IsCurrent",
             table: "Area",
             columns: new[] { "AreaTypeId", "Fid", "IsCurrent" });
@@ -1851,6 +1982,13 @@ public partial class InitialBaseline : Migration
             column: "MonthCollected");
 
         migrationBuilder.CreateIndex(
+            name: "IX_Observation_NodeId_OccurrenceId",
+            table: "Observation",
+            columns: new[] { "NodeId", "OccurrenceId" })
+            .Annotation("SqlServer:DataCompression", DataCompressionType.Page)
+            .Annotation("SqlServer:Include", new[] { "ProxyId", "HashCode", "ProcessEngineId" });
+
+        migrationBuilder.CreateIndex(
             name: "IX_Observation_ObservationQualityTypeId",
             table: "Observation",
             column: "ObservationQualityTypeId");
@@ -1941,7 +2079,7 @@ public partial class InitialBaseline : Migration
             columns: new[] { "EntityTypeId", "EntityId", "DateTimeCollected", "ObservationId" },
             descending: new[] { false, false, true, true })
             .Annotation("SqlServer:DataCompression", DataCompressionType.Page)
-            .Annotation("SqlServer:Include", new[] { "TaxonGroupId", "CategoryId", "HiddenByAnnotation" });
+            .Annotation("SqlServer:Include", new[] { "TaxonGroupId", "CategoryId", "HiddenByAnnotation", "OrderTaxonId", "InstitutionOrgId", "BasisOfRecordId", "CoordinatePrecisionInMeters" });
 
         migrationBuilder.CreateIndex(
             name: "IX_OEI_MediaListView",
@@ -2800,6 +2938,9 @@ public partial class InitialBaseline : Migration
             name: "__MigrationHistory");
 
         migrationBuilder.DropTable(
+            name: "AnonymousExportSession");
+
+        migrationBuilder.DropTable(
             name: "AreaCountCacheBucketMember");
 
         migrationBuilder.DropTable(
@@ -2827,7 +2968,25 @@ public partial class InitialBaseline : Migration
             name: "FAB4Exclude");
 
         migrationBuilder.DropTable(
+            name: "FacetCountCacheLevel0");
+
+        migrationBuilder.DropTable(
+            name: "FacetCountCacheLevel1");
+
+        migrationBuilder.DropTable(
+            name: "FacetCountCacheLevel2");
+
+        migrationBuilder.DropTable(
+            name: "FacetCountCacheSpecies");
+
+        migrationBuilder.DropTable(
+            name: "FacetCountCacheState");
+
+        migrationBuilder.DropTable(
             name: "Filter");
+
+        migrationBuilder.DropTable(
+            name: "FilterUsage");
 
         migrationBuilder.DropTable(
             name: "geometry_columns");
@@ -2924,6 +3083,9 @@ public partial class InitialBaseline : Migration
 
         migrationBuilder.DropTable(
             name: "RecordValidationType");
+
+        migrationBuilder.DropTable(
+            name: "ReprocessQueue");
 
         migrationBuilder.DropTable(
             name: "SavedFilter");

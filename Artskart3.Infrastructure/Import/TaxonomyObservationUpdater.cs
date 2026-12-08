@@ -32,10 +32,10 @@ namespace Artskart3.Infrastructure.Import;
 /// <c>ObservationEntityIndex</c> bygges om for de samme postene, med de samme setningene
 /// importen bruker.
 ///
-/// TODO: sensitivitetsregelen slås opp på taksonet. Flyttes en post til et takson med en
-/// annen regel, bør maskeringen endres, og det kan ikke gjøres med en UPDATE. Artskart 2
-/// lar den stå, og det gjør denne også. Riktig vei er å legge akkurat de postene i
-/// <c>ReprocessQueue</c>, så importen tolker dem om fra cachen.
+/// I TILLEGG TIL ARTSKART 2: poster som flyttes til et annet takson eller får et annet
+/// hierarki, legges i <c>ReprocessQueue</c>. Sensitivitetsreglene treffer på navnene i
+/// hierarkiet, og maskeringen kan ikke endres med en UPDATE. Køen tolkes om fra cachen
+/// samme natt. Endret kategori eller artsgruppe alene påvirker ikke sensitiviteten.
 /// </summary>
 public sealed class TaxonomyObservationUpdater
 {
@@ -362,6 +362,21 @@ public sealed class TaxonomyObservationUpdater
     /// </summary>
     private static string RettPostene =>
         $"""
+         INSERT INTO dbo.ReprocessQueue (NodeId, ProxyId, Reason, QueuedAt)
+         SELECT o.NodeId, o.ProxyId, N'Taksonomi', SYSUTCDATETIME()
+         FROM dbo.Observation o
+         INNER JOIN #Bunt b ON b.ObservationId = o.Id
+         INNER JOIN dbo.TaxonName n ON n.Id = o.MatchedScientificNameId AND n.IsDeleted = 0
+         INNER JOIN #Endret e ON e.TaxonId = n.TaxonId
+         WHERE (o.TaxonId <> n.TaxonId
+                OR EXISTS (SELECT ot.TaxonId FROM dbo.ObservationTaxons ot WHERE ot.ObservationId = o.Id
+                           EXCEPT SELECT f.Forfader FROM #Forfedre f WHERE f.TaxonId = n.TaxonId)
+                OR EXISTS (SELECT f.Forfader FROM #Forfedre f WHERE f.TaxonId = n.TaxonId
+                           EXCEPT SELECT ot.TaxonId FROM dbo.ObservationTaxons ot WHERE ot.ObservationId = o.Id))
+           AND LEN(o.ProxyId) BETWEEN 1 AND 255
+           AND NOT EXISTS (SELECT 1 FROM dbo.ReprocessQueue q
+                           WHERE q.NodeId = o.NodeId AND q.ProxyId = o.ProxyId);
+
          UPDATE o
          SET o.TaxonId = n.TaxonId
          FROM dbo.Observation o

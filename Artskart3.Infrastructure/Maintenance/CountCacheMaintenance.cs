@@ -35,7 +35,13 @@ public class CountCacheMaintenance : ICountCacheMaintenance
     private const string FasettTilstand = "dbo.FacetCountCacheState";
 
     /// <summary>
-    /// Leser hvilke buffere som er klare og setter alle til 'Building' i samme batch.
+    /// Importens egen markør. Byggeskriptene setter 'Building' når de starter, så står
+    /// markøren fortsatt når importen er ferdig, har ingen andre rørt bufferen i mellomtiden.
+    /// </summary>
+    private const string Importerer = "Importing";
+
+    /// <summary>
+    /// Leser hvilke buffere som er klare og setter alle til markøren i samme batch.
     /// Lokasjonsbufferen bygges med områdebufferens skjemaversjon, som i helsesjekken.
     /// </summary>
     private const string LesOgUgyldiggjør = $"""
@@ -44,9 +50,9 @@ public class CountCacheMaintenance : ICountCacheMaintenance
             CAST(CASE WHEN EXISTS (SELECT 1 FROM {LokasjonTilstand} WHERE Id = 1 AND Status = 'Ready' AND SchemaVersion = @omrade) THEN 1 ELSE 0 END AS bit),
             CAST(CASE WHEN EXISTS (SELECT 1 FROM {FasettTilstand} WHERE Id = 1 AND Status = 'Ready' AND SchemaVersion = @fasett) THEN 1 ELSE 0 END AS bit);
 
-        UPDATE {OmrådeTilstand} SET Status = 'Building';
-        UPDATE {LokasjonTilstand} SET Status = 'Building';
-        UPDATE {FasettTilstand} SET Status = 'Building';
+        UPDATE {OmrådeTilstand} SET Status = '{Importerer}';
+        UPDATE {LokasjonTilstand} SET Status = '{Importerer}';
+        UPDATE {FasettTilstand} SET Status = '{Importerer}';
         """;
 
     private readonly MaintenanceOptions _innstillinger;
@@ -82,7 +88,7 @@ public class CountCacheMaintenance : ICountCacheMaintenance
         }
 
         _logger.LogInformation(
-            "Tellebufferne er satt til Building. Kallene aggregerer live til de er klare igjen: "
+            "Tellebufferne er satt til Importing. Kallene aggregerer live til de er klare igjen: "
             + "riktige svar, men tregere. Klare for: omrade {Omrade}, lokasjon {Lokasjon}, fasett {Fasett}",
             klare.Area, klare.Location, klare.Facet);
 
@@ -93,21 +99,25 @@ public class CountCacheMaintenance : ICountCacheMaintenance
     {
         ArgumentNullException.ThrowIfNull(før);
 
-        if (!før.Area)
+        // Ready settes bare der markøren står urørt. Har et annet bygg startet i
+        // mellomtiden, kan bufferen være tømt, og da regnes den som ikke klar.
+        var område = før.Area && await SettReadyAsync(OmrådeTilstand, cancellationToken);
+
+        if (!område)
         {
             _logger.LogInformation("Omradebufferen var ikke klar. Alle tre bygges.");
             await ByggOmAsync(cancellationToken);
             return;
         }
 
-        // Områdebufferen må stå som Ready før de andre bygges: skriptene deres krever det.
-        await SettReadyAsync(OmrådeTilstand, cancellationToken);
+        // Alle klare settes til Ready før noe bygges, så et bygg som feiler ikke etterlater
+        // en klar buffer som ikke-klar. Områdebufferen er Ready før de andre bygges, som
+        // skriptene deres krever.
+        var lokasjon = før.Location && await SettReadyAsync(LokasjonTilstand, cancellationToken);
+        var fasett = før.Facet && await SettReadyAsync(FasettTilstand, cancellationToken);
 
-        if (før.Location) await SettReadyAsync(LokasjonTilstand, cancellationToken);
-        else await KjørSkriptAsync("lokasjonsbufferen", LokasjonSkript, cancellationToken);
-
-        if (før.Facet) await SettReadyAsync(FasettTilstand, cancellationToken);
-        else await KjørSkriptAsync("fasettbufferen", FasettSkript, cancellationToken);
+        if (!lokasjon) await KjørSkriptAsync("lokasjonsbufferen", LokasjonSkript, cancellationToken);
+        if (!fasett) await KjørSkriptAsync("fasettbufferen", FasettSkript, cancellationToken);
 
         _logger.LogInformation(
             "Tellebufferne er klare. Importen skrev ingen rader, saa bare de som ikke var klare ble bygget.");
@@ -126,15 +136,17 @@ public class CountCacheMaintenance : ICountCacheMaintenance
     public Task ByggHistoriskeOmrådekoblingerAsync(CancellationToken cancellationToken) =>
         KjørSkriptAsync("historiske omradekoblinger", HistoriskSkript, cancellationToken);
 
-    private async Task SettReadyAsync(string tilstandstabell, CancellationToken cancellationToken)
+    /// <returns>Om markøren sto urørt og bufferen ble satt til Ready.</returns>
+    private async Task<bool> SettReadyAsync(string tilstandstabell, CancellationToken cancellationToken)
     {
         await using var tilkobling = new SqlConnection(_innstillinger.ConnectionString);
         await tilkobling.OpenAsync(cancellationToken);
 
         await using var kommando = new SqlCommand(
-            $"UPDATE {tilstandstabell} SET Status = 'Ready';", tilkobling) { CommandTimeout = 60 };
+            $"UPDATE {tilstandstabell} SET Status = 'Ready' WHERE Id = 1 AND Status = '{Importerer}';",
+            tilkobling) { CommandTimeout = 60 };
 
-        await kommando.ExecuteNonQueryAsync(cancellationToken);
+        return await kommando.ExecuteNonQueryAsync(cancellationToken) > 0;
     }
 
     private async Task KjørSkriptAsync(string navn, string ressurs, CancellationToken cancellationToken)

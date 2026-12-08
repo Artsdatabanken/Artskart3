@@ -16,8 +16,8 @@ namespace Artskart3.Infrastructure.Import;
 /// EPSG-kode fra et register, flytter gamle poster seg.
 ///
 /// ETRS89 har <c>TOWGS84[0,0,0,0,0,0,0]</c>. ETRS89 og WGS 84 behandles altså som
-/// samme datum — det er grunnen til at ommerkingen i <c>RelabelGeometrySridTo25833</c>
-/// kan la koordinatene stå. Mellom 32633 og 25833 skiller bare ellipsoiden seg
+/// samme datum — det er grunnen til at en geometri merket 32633 kan merkes om til
+/// 25833 uten å endre koordinatene. Mellom 32633 og 25833 skiller bare ellipsoiden seg
 /// (WGS 84 mot GRS 1980), og forskjellen i flattrykning gir millimetre i projiserte
 /// meter.
 ///

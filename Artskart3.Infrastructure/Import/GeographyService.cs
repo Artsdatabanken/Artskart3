@@ -47,7 +47,7 @@ namespace Artskart3.Infrastructure.Import;
 /// Tjenesten er tenkt som singleton per prosess, og lastingen er tråd-trygg.
 ///
 /// ALT ER 25833. Artskart 2 bygger punktene sine som 32633 fordi det er det lagringen
-/// var merket med; etter <c>RelabelGeometrySridTo25833</c> er alt 25833, og
+/// var merket med; i Artskart 3 er alt merket 25833, og
 /// koordinatene er de samme tallene.
 /// </summary>
 public class GeographyService : IGeographyService

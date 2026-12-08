@@ -451,7 +451,8 @@ public static class PublishSql
         FROM #stg_Slettet s
         WHERE NOT EXISTS (SELECT 1 FROM dbo.Observation o WHERE o.ProxyId = s.ProxyId);
 
-        IF NOT EXISTS (SELECT 1 FROM #stg_Slettet) RETURN;
+        IF EXISTS (SELECT 1 FROM #stg_Slettet)
+        BEGIN
 
         DELETE l
         FROM dbo.ObservationLink l
@@ -487,6 +488,8 @@ public static class PublishSql
         DELETE o
         FROM dbo.Observation o
         INNER JOIN #stg_Slettet s ON s.ProxyId = o.ProxyId;
+
+        END;
         """;
 
     /// <summary>

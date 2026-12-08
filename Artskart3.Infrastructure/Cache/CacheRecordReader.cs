@@ -267,7 +267,7 @@ public class CacheRecordReader : ICacheRecordReader
             record.HashCode = rad.Hash;
             record.CacheRowId = rad.Id;
 
-            return CacheReadItem.Ok(rad.Id, rad.ProxyId, record);
+            return CacheReadItem.Ok(rad.Id, rad.ProxyId, record, rad.TrackInfoDateImported);
         }
         catch (Exception ex) when (ex is JsonException or InvalidDataException or NotSupportedException or ArgumentException)
         {

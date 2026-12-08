@@ -20,7 +20,7 @@ namespace Artskart3.Infrastructure.Import.Writing;
 /// GEOMETRI STAGES SOM WKB, ikke som en <c>geometry</c>-kolonne. Da trengs ingen
 /// <c>Microsoft.SqlServer.Types</c>-avhengighet i bulk-kopieringen, og publiseringen
 /// bygger geometrien med <c>geometry::STGeomFromWKB(@wkb, 25833)</c>. SRID-en settes
-/// der, på ett sted — se migrasjonen <c>RelabelGeometrySridTo25833</c>.
+/// der, på ett sted, og alle geometrier i databasen er merket 25833.
 ///
 /// BEREGNEDE KOLONNER ER IKKE MED: <c>Observation.YearCollected</c>,
 /// <c>Observation.MonthCollected</c> og <c>Location.GeometryTypeId</c> beregnes av

@@ -5,8 +5,9 @@ using Microsoft.Extensions.Logging;
 namespace Artskart3.Infrastructure.Import;
 
 /// <summary>
-/// Leser annotasjonene fra et frosset snapshot på disk — filene
-/// <c>10-FrysAnnotasjoner.ps1</c> skriver. Fase 10, plan 4.11.
+/// Leser annotasjonene fra et frosset snapshot på disk: <c>globale.json</c> og én
+/// <c>node-&lt;nodeId&gt;.json</c> per node, med samme JSON som tjenesten svarer.
+/// Snapshotet hentes separat. Fase 10, plan 4.11.
 ///
 /// HVORFOR DISK OG IKKE TJENESTEN. Annotasjonstjenesten er levende. Artskart 2 henter
 /// den under kjøringen, og Artskart 3 kunne gjort det samme — men gullsettsidene kjører
@@ -49,7 +50,7 @@ public sealed class FileAnnotationSource : IAnnotationSource
         {
             throw new DirectoryNotFoundException(
                 $"Annotasjonsfiksturen finnes ikke: {katalog}. "
-                + "Hent den med Scripts/ImportCompare/10-FrysAnnotasjoner.ps1.");
+                + "Fjern Import:AnnotationFixtureDirectory for å bruke den levende annotasjonstjenesten.");
         }
 
         LoggManifest();
@@ -64,7 +65,7 @@ public sealed class FileAnnotationSource : IAnnotationSource
 
     /// <summary>
     /// <paramref name="gbifDataSetId"/> brukes ikke: snapshotet er navngitt etter noden,
-    /// og filnavnet er kontrakten med <c>10-FrysAnnotasjoner.ps1</c>.
+    /// og filnavnet er kontrakten med den som henter snapshotet.
     /// </summary>
     public Task<IReadOnlyList<AnnotationDto>> LoadForNodeAsync(
         int nodeId, Guid gbifDataSetId, CancellationToken cancellationToken = default) =>
