@@ -40,7 +40,7 @@ import OlMap from 'ol/Map';
 import MapBrowserEvent from 'ol/MapBrowserEvent';
 import { Style } from 'ol/style';
 import { ObservationService } from '@shared/services/observation/observation.service';
-import { AreaMarkerDto, MapLayerDto, ObservationListInfoDto, ObservationSummaryRowDto } from '@shared/types/api.types';
+import { AreaMarkerDto, MapLayerDto, ObservationSummaryRowDto } from '@shared/types/api.types';
 import { SharedMapService } from '@shared/services/shared-map.service';
 import { MapFeatureStyles, popOuts } from './map-feature-styles';
 import { ArtskartZoomControl } from './controls/zoom.control';
