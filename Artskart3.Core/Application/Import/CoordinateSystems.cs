@@ -25,7 +25,7 @@ public static class CoordinateSystems
 
     /// <summary>
     /// ETRS89 / UTM 33N. Lagringssystemet i Artskart 3 — alt importen oppretter
-    /// merkes med denne, jf. migrasjonen <c>RelabelGeometrySridTo25833</c>.
+    /// merkes med denne, og alle geometrier i databasen er merket 25833.
     /// </summary>
     public const int Etrs89UtmZone33N = 25833;
 

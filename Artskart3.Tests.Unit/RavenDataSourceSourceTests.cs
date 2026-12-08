@@ -14,11 +14,10 @@ namespace Artskart3.Tests.Unit;
 /// Lesingen av datakilderegisteret fra Artskart 2s RavenDB.
 ///
 /// HVORFOR ID-OPPSLAG ER FORMEN. Id-oppslag er det eneste Raven-endepunktet vi har
-/// BEVIS for virker — <c>10-FrysAnnotasjoner.ps1</c> henter GbifDataSetId den veien fra
-/// samme server. Taksonomiens <c>streams/docs?startsWith=</c> er dokumentert som
+/// BEVIS for virker: GbifDataSetId er hentet den veien fra samme server. Taksonomiens <c>streams/docs?startsWith=</c> er dokumentert som
 /// uverifisert.
 ///
-/// MEN STIEN ER <c>/queries</c>, IKKE <c>/docs</c>. Skriptet henter én id, og da svarer
+/// MEN STIEN ER <c>/queries</c>, IKKE <c>/docs</c>. Med én id svarer
 /// <c>docs?id=</c> med dokumentet direkte. Multi-get på flere id-er er <c>/queries</c>,
 /// som er den som svarer <c>Results</c>. Ruteren under svarer likt uansett adresse, så
 /// den kan ikke fange en feil sti — derfor står påstanden om adressen i

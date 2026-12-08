@@ -21,7 +21,7 @@ namespace Artskart3.Core.Application.Maintenance;
 public interface ICountCacheMaintenance
 {
     /// <summary>
-    /// Setter <c>Status</c> til <c>'Building'</c> i tilstandstabellene. Oppslaget
+    /// Setter <c>Status</c> til <c>'Importing'</c> i tilstandstabellene. Oppslaget
     /// leser bare <c>'Ready'</c>, så kallene faller tilbake til live aggregering —
     /// riktige svar, bare tregere.
     /// </summary>

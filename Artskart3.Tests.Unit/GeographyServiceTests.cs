@@ -30,8 +30,7 @@ public class GeographyServiceTests
     }
 
     /// <summary>
-    /// Rektangel merket 25833, som områdene i basen er etter
-    /// <c>RelabelGeometrySridTo25833</c>. Merkingen er ikke pynt: omrissoppslaget
+    /// Rektangel merket 25833, som områdene i basen. Merkingen er ikke pynt: omrissoppslaget
     /// kontrollerer at omrisset og områdene er i samme koordinatsystem.
     /// </summary>
     private static Geometry Rute(double minX, double minY, double maxX, double maxY)

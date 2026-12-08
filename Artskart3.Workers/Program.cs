@@ -332,8 +332,7 @@ void RegisterRecurringJobs(IRecurringJobManager recurringJobManager, IConfigurat
     // Planen (4.6) sier at harvest, import og vedlikehold skal kjøres som en kjede,
     // og at referansedata — taksonomi og områder — hører før harvest i den kjeden.
     // Når kjeden finnes, skal denne jobben inn som første ledd i stedet for å stå
-    // som en egen cron. Inntil da ligger den på 00:30, mellom vedlikeholdet (00:00)
-    // og harvest (01:00).
+    // som en egen cron. Inntil da ligger den på 23:30 UTC, en halvtime før importen.
     var verneområderCron = schedules["ProtectedAreaRefresh"] ?? ProtectedAreaSchedule.DefaultCron;
     recurringJobManager.AddOrUpdate<ProtectedAreaRefreshJob>(
         ProtectedAreaSchedule.RecurringJobId,
@@ -345,13 +344,13 @@ void RegisterRecurringJobs(IRecurringJobManager recurringJobManager, IConfigurat
     // ImportState.TrackDateOfLastRecordProcessed. Ett kall gjør altså både
     // førstegangsimporten og de nattlige påfyllingene — det er ikke to jobber.
     //
-    // 02:00, etter verneområdene (00:30) og harvest (01:00 når den kommer), i den
-    // rekkefølgen plan 4.6 beskriver.
+    // 00:00 UTC, altså 01:00 norsk vintertid og 02:00 sommertid. Etter verneområdene
+    // (23:30 UTC), i den rekkefølgen plan 4.6 beskriver.
     //
     // MERK `Import:Nodes`. Er den satt, kjøres BARE de nodene — den finnes for
     // paritetsriggen og for feilsøking. I produksjon skal den være tom, ellers står
     // resten av datakildene stille uten at noe sier fra.
-    var importCron = schedules["Import"] ?? "0 2 * * *";
+    var importCron = schedules["Import"] ?? "0 0 * * *";
     recurringJobManager.AddOrUpdate<ImportJob>(
         "import-nightly",
         job => job.ExecuteAsync(CancellationToken.None),

@@ -914,7 +914,7 @@ public class ObservationQueryBuilderTests
 
             // RegistrationStatusId er en denormalisert kolonne, og filtrene leser
             // den i stedet for å utlede den av taggene. Hjelperen setter den her
-            // etter samme CASE som BackfillAll seksjon C og oppdateringsløpet:
+            // etter samme CASE som importen (DerivedTableSql):
             // NotRecovered vinner over Absent, ellers 1.
             //
             // Testene beskriver fortsatt tilstanden med tagger, som er kilden.

@@ -348,7 +348,8 @@ public class ImportService
                 HoppOverSlettede: changedAfter is null && _innstillinger.SkipDeletedRecords,
                 Begrunnelse: changedAfter is null
                     ? "manuell kjoring: full lesing"
-                    : $"manuell kjoring: endret etter {changedAfter:O}"),
+                    : $"manuell kjoring: endret etter {changedAfter:O}",
+                Gjenopptakbar: false),
             cancellationToken);
 
     /// <summary>
@@ -407,7 +408,15 @@ public class ImportService
         // ganger på et nettverksbrudd i andre runde.
         var inkrementelt = changedAfter is not null;
 
-        var gjenopptak = await HentVannmerkeAsync(nodeId, inkrementelt, cancellationToken);
+        var gjenopptak = valg.Gjenopptakbar
+            ? await HentVannmerkeAsync(nodeId, inkrementelt, cancellationToken)
+            : null;
+
+        if (!valg.Gjenopptakbar)
+        {
+            _logger.LogInformation(
+                "Node {Node}: manuell kjoring, gjenopptaksmerket brukes og skrives ikke.", nodeId);
+        }
 
         // HOPP OVER UENDREDE POSTER, men ikke i alle modi.
         //
@@ -436,7 +445,9 @@ public class ImportService
             () => Byggkjede(annotasjoner),
             _prosessorlogger,
             utfall: utfallssamler,
-            framdrift: new DatabaseImportProgressSink(_context, nodeId, _klokke, _logger, inkrementelt),
+            framdrift: valg.Gjenopptakbar
+                ? new DatabaseImportProgressSink(_context, nodeId, _klokke, _logger, inkrementelt)
+                : null,
             _lokalitetsbuffer,
             // Stoppen er trygg fordi merket står: uten det ville en stopp bare kastet bort
             // arbeidet som var gjort.
@@ -480,7 +491,7 @@ public class ImportService
         //
         // Kastet kjøringen, eller ble prosessen drept, kommer vi aldri hit. Raden blir
         // stående, som er det vi vil.
-        if (!resultat.Stopped)
+        if (!resultat.Stopped && valg.Gjenopptakbar)
         {
             await SlettVannmerkeAsync(nodeId, cancellationToken);
         }

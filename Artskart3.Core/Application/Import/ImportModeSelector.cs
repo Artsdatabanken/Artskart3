@@ -30,12 +30,22 @@ namespace Artskart3.Core.Application.Import;
 /// hashen er uendret når det bare er tolkningen som er ny. Ble den trodd der, ville en
 /// reindeks hoppet over alt og sett ut som en kjøring som gikk fint på to minutter.
 /// </param>
+/// <param name="Gjenopptakbar">
+/// Om kjøringen leser, skriver og sletter gjenopptaksmerket i <c>ImportProgress</c>.
+///
+/// USANN FOR MANUELLE KJØRINGER. Merket lagrer ikke <c>ChangedAfter</c> eller
+/// slettemodus, så det er bare gyldig for kjøringer som velger dem likt hver gang, slik
+/// nattjobben gjør fra <c>ImportState</c>. En manuell kjøring med egen
+/// <c>ChangedAfter</c> som stoppes og gjenopptas av nattjobben, ville hoppet over radene
+/// mellom de to vannmerkene.
+/// </param>
 public sealed record ImportModeDecision(
     bool Kjør,
     DateTime? ChangedAfter,
     bool HoppOverSlettede,
     string Begrunnelse,
-    bool StolPåHash = true);
+    bool StolPåHash = true,
+    bool Gjenopptakbar = true);
 
 /// <summary>
 /// Velger lesemodus for en node. Plan 4.7.2.

@@ -61,8 +61,8 @@ public class ImportedLocation
     public string? Locality { get; set; }
 
     /// <summary>
-    /// Geometrien fra <c>footprintWKT</c>, eller punktet. Merkes 25833 — se
-    /// migrasjonen <c>RelabelGeometrySridTo25833</c>.
+    /// Geometrien fra <c>footprintWKT</c>, eller punktet. Merkes 25833, som alle
+    /// geometrier i databasen.
     /// </summary>
     public Geometry? Geometry { get; set; }
 

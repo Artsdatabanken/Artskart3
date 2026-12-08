@@ -21,13 +21,20 @@ public class CacheReadItem
     /// <summary>Posten, eller <c>null</c> hvis raden ikke kunne leses.</summary>
     public CacheRecord? Record { get; init; }
 
+    /// <summary>
+    /// Kolonneverdien leseren sorterer på. Gjenopptaket må bruke den, ikke blobbens: de
+    /// kan avvike i presisjon og tidssone.
+    /// </summary>
+    public DateTime? TrackInfoDateImported { get; init; }
+
     /// <summary>Hvorfor raden ikke kunne leses. <c>null</c> når <see cref="Record"/> er satt.</summary>
     public string? Error { get; init; }
 
     public bool IsMalformed => Record is null;
 
-    public static CacheReadItem Ok(int cacheRowId, string proxyId, CacheRecord record) =>
-        new() { CacheRowId = cacheRowId, ProxyId = proxyId, Record = record };
+    public static CacheReadItem Ok(
+        int cacheRowId, string proxyId, CacheRecord record, DateTime? trackInfoDateImported = null) =>
+        new() { CacheRowId = cacheRowId, ProxyId = proxyId, Record = record, TrackInfoDateImported = trackInfoDateImported };
 
     public static CacheReadItem Malformed(int cacheRowId, string proxyId, string error) =>
         new() { CacheRowId = cacheRowId, ProxyId = proxyId, Error = error };

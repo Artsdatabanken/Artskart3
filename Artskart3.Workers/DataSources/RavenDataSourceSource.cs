@@ -45,7 +45,7 @@ public sealed class DataSourceDocument
     /// <summary>
     /// Feltet som MÅ bli riktig. Har en node overstyringer i Artskart 2 og vi ikke
     /// kopierer dem, tolker de to motorene feltene ulikt — og avviket ser ut som en
-    /// portfeil. <c>09-LeggTilNodeIGullsett.sql</c> har en egen advarsel om det.
+    /// portfeil.
     /// </summary>
     public string? ImportPropertyOverrides { get; set; }
 
@@ -77,11 +77,10 @@ public interface IDataSourceDocumentSource
 /// HVORFOR ID-OPPSLAG OG IKKE EN SAMLINGSSPØRRING. Taksonomispeilingen bruker
 /// <c>streams/docs?startsWith=</c>, men den formen er dokumentert som uverifisert — den
 /// ble skrevet uten en server å prøve mot. For datakildene finnes det derimot bevis:
-/// <c>Scripts/ImportCompare/10-FrysAnnotasjoner.ps1</c> henter
-/// <c>docs?id=SourceDataBases/&lt;node&gt;</c> fra denne serveren og får svar. Derfor
+/// <c>docs?id=SourceDataBases/&lt;node&gt;</c> mot denne serveren gir svar. Derfor
 /// slås id-ene opp direkte, i bunter.
 ///
-/// MEN BEVISET DEKKER ÉN ID, IKKE FLERE. Skriptet henter én node per kall. Multi-get på
+/// MEN BEVISET DEKKER ÉN ID, IKKE FLERE. Multi-get på
 /// flere id-er er et annet endepunkt i Raven 3.5 — <c>/queries</c>, ikke <c>/docs</c> —
 /// og det var denne forskjellen som gjorde at speilingen feilet mot en kjørende server.
 /// Enhetstestene fanget det ikke: attrappen svarer <c>Results</c> uansett adresse.

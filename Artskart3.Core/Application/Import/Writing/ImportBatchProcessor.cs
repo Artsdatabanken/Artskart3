@@ -374,11 +374,10 @@ public class ImportBatchProcessor
             telling.Importerte -= fjernet;
             telling.Avviste += fjernet;
 
-            // Her er Count riktig: kollisjonsryddingen fjerner OBSERVASJONER, og er
-            // det ingen igjen, er det ingenting aa skrive paa nytt. Eventuelle
-            // slettinger ble publisert av forsoket som feilet, eller rulles tilbake
-            // med det.
-            if (bunt.Count == 0)
+            // TotalCount, ikke Count: sjekken over ligger før transaksjonen, så
+            // slettingene i bunten er ikke skrevet og må publiseres selv om ingen
+            // observasjoner står igjen.
+            if (bunt.TotalCount == 0)
             {
                 bunt.Clear();
 
@@ -404,7 +403,7 @@ public class ImportBatchProcessor
                     resultat.Locations,
                     resultat.Elapsed,
                     telling.SisteCacheRowId,
-                    telling.SisteTrackInfoDateImported,
+                    telling.SisteRadTidsstempel,
                     telling.SisteKatalognummer,
                     telling.SisteDateLastModified),
                 cancellationToken);
@@ -445,14 +444,20 @@ public class ImportBatchProcessor
         public DateTime? SisteDateLastModified { get; private set; }
 
         /// <summary>
-        /// Flytter vannmerket. BARE IMPORTERTE POSTER TELLER: står vannmerket forbi en
-        /// post som ble avvist, og avvisningen skyldtes noe forbigående, ville posten
-        /// aldri blitt forsøkt igjen.
+        /// Kolonneverdien til siste merkede rad, som gjenopptaket bruker. Leseren sorterer
+        /// på kolonnen, så et merke fra blobben kunne hoppet over rader.
+        /// </summary>
+        public DateTime? SisteRadTidsstempel { get; private set; }
+
+        /// <summary>
+        /// Flytter vannmerket til en ferdigbehandlet post: importert, uendret, avvist eller
+        /// slettet, som i Artskart 2.
         /// </summary>
         public void Merk(CacheReadItem post, CacheRecord record)
         {
             SisteCacheRowId = post.CacheRowId;
             SisteTrackInfoDateImported = record.TrackInfoDateImported;
+            SisteRadTidsstempel = post.TrackInfoDateImported ?? record.TrackInfoDateImported;
             SisteKatalognummer = record.CatalogNumber;
             SisteDateLastModified = record.DateLastModified;
         }

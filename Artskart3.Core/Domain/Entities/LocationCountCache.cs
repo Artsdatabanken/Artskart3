@@ -64,7 +64,7 @@ public class LocationCountCacheLevel1 : IHarFilterMaske
     /// bøtter får derfor riktig status gratis.
     ///
     /// To ekstra byte per rad. Samme utledning som i GetLocationsAsync, og
-    /// seksjon C i BackfillAll eier verdiene de bygges av.
+    /// verdiene de bygges av settes av importen (<c>DerivedTableSql</c>).
     /// </summary>
     public byte MinRegistrationStatusId { get; set; }
 

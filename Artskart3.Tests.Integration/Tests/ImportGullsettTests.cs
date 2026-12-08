@@ -57,7 +57,7 @@ namespace Artskart3.Tests.Integration.Tests;
 /// nå (fase 8 er portert), så maskeringsmålene i riggen skal gi 0 — se områdene
 /// <c>Maskering</c>, <c>Maskering felt</c>, <c>Maskering detaljer</c>,
 /// <c>Maskering medier</c> og <c>SensitiveObservationData</c> i
-/// <c>04-SammenlignGullsett.sql</c>. Cache-kopien er dessuten skrubbet, så det er falske
+/// sammenligningen. Cache-kopien er dessuten skrubbet, så det er falske
 /// koordinater som maskeres — riktig mekanisme, feil sted, som er hele poenget med
 /// riggen.
 ///
@@ -352,7 +352,7 @@ public class ImportGullsettTests
         services.AddScoped<ImportJob>();
 
         // ANNOTASJONENE KOMMER FRA EN FROSSEN FIKSTUR, ikke fra tjenesten.
-        // ARTSKART_ANNOTASJONER peker paa katalogen 10-FrysAnnotasjoner.ps1 skrev. Er den
+        // ARTSKART_ANNOTASJONER peker paa snapshot-katalogen FileAnnotationSource leser. Er den
         // ikke satt, kjorer settet uten annotasjoner — og da staar fase 10-avvikene i
         // rapporten, slik de har gjort fram til naa.
         // ARTSKART_GULLSETT_HOPPOVERSLETTEDE=1 hopper over slettemerkede cacheposter.

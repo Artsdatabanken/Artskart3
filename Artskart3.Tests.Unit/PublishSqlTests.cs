@@ -152,11 +152,12 @@ public class PublishSqlTests
 
         var utvalg = sql.IndexOf("WHERE NOT EXISTS (SELECT 1 FROM dbo.Observation o WHERE o.ProxyId = s.ProxyId)",
             StringComparison.Ordinal);
-        var retur = sql.IndexOf("IF NOT EXISTS (SELECT 1 FROM #stg_Slettet) RETURN;", StringComparison.Ordinal);
+        var retur = sql.IndexOf("IF EXISTS (SELECT 1 FROM #stg_Slettet)", StringComparison.Ordinal);
 
         utvalg.Should().BeGreaterThan(-1);
         retur.Should().BeGreaterThan(utvalg);
         sql.IndexOf("DELETE l", StringComparison.Ordinal).Should().BeGreaterThan(retur);
+        sql.Should().NotContain("RETURN", "steget skal kunne kjøres i FullScript uten å avbryte stegene etter");
     }
 
     [Fact]

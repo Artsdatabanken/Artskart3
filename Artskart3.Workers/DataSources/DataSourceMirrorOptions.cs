@@ -63,8 +63,8 @@ public sealed class DataSourceMirrorOptions
     ///
     /// AV SOM STANDARD, FOR RIGGENS SKYLD — samme begrunnelse som
     /// <c>Taxonomy:RefreshBeforeImport</c>. Gullbasene har sine egne 442
-    /// <c>DataSource</c>-rader, satt opp node for node av
-    /// <c>09-LeggTilNodeIGullsett.sql</c>. Speilte vi over dem midt i en paritetsmåling,
+    /// <c>DataSource</c>-rader, satt opp node for node. Speilte vi over dem midt i en
+    /// paritetsmåling,
     /// ville grunnlaget flyttet seg under føttene.
     ///
     /// I DRIFT MÅ DEN PÅ. Uten rader i <c>DataSource</c> logger importen «Ingen noder å

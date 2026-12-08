@@ -487,6 +487,25 @@ public class ImportBatchProcessorTests
             .Be(new DateTime(2026, 10, 1, 0, 1, 0, DateTimeKind.Utc));
     }
 
+    /// <summary>
+    /// Leseren sorterer på kolonnen, så gjenopptaksmerket skal være kolonneverdien. Blobben
+    /// og nodens vannmerke beholder sin.
+    /// </summary>
+    [Fact]
+    public async Task Gjenopptaksmerket_bruker_kolonnens_tidsstempel_og_ikke_blobbens()
+    {
+        var blob = Post(1, "a");
+        var kolonne = new DateTime(2026, 10, 1, 0, 1, 0, 123, DateTimeKind.Unspecified).AddTicks(4567);
+        var leser = new FakeLeser(CacheReadItem.Ok(blob.CacheRowId, blob.ProxyId, blob.Record!, kolonne));
+
+        var resultat = await Prosessor(leser).RunAsync(
+            new ImportNodeRequest { Settings = Innstillinger }, CancellationToken.None);
+
+        _framdrift.Runder.Should().ContainSingle()
+            .Which.LastTrackInfoDateImported.Should().Be(kolonne);
+        resultat.LastTrackInfoDateImported.Should().Be(blob.Record!.TrackInfoDateImported);
+    }
+
     // --- Lokalitetsbufferet ------------------------------------------------
 
     /// <summary>

@@ -14,8 +14,8 @@ public class ImportOptions
     /// SNAPSHOT OG IKKE TJENESTEN, i det minste så lenge gullsettene måles.
     /// Annotasjonstjenesten er levende, og de to sidene av en medium-kjøring ligger åtte
     /// timer fra hverandre — en annotasjon lagt til i mellomtiden gir et avvik som ikke
-    /// har noe med porten å gjøre. Hentes med
-    /// <c>Scripts/ImportCompare/10-FrysAnnotasjoner.ps1</c>.
+    /// har noe med porten å gjøre. Snapshotet hentes separat: <c>globale.json</c> og én
+    /// <c>node-&lt;nodeId&gt;.json</c> per node, med samme JSON som tjenesten svarer.
     ///
     /// <c>null</c> ER EN GYLDIG KJØRING, ikke en feilkonfigurasjon: importen kjører da
     /// uten annotasjoner, slik den har gjort fram til nå. En katalog som er oppgitt men
@@ -143,7 +143,7 @@ public class ImportOptions
 /// </summary>
 public class AnnotationServiceOptions
 {
-    /// <summary>Tjenesten. Samme vert som <c>10-FrysAnnotasjoner.ps1</c> bruker.</summary>
+    /// <summary>Verten for annotasjonstjenesten.</summary>
     public string BaseUrl { get; set; } = "https://artskart.artsdatabanken.no";
 
     /// <summary>Stien til API-et under <see cref="BaseUrl"/>.</summary>

@@ -118,7 +118,7 @@ public sealed class ProtectedAreaRefreshService
     /// merkelappen for alltid, siden tallene er de samme. Og blandede SRID-er i samme
     /// tabell er nettopp det som gjør geometriene ubrukelige: SQL Server reprojiserer
     /// aldri for geometry-typen, så en romlig operasjon mellom 25833 og 32633 gir NULL
-    /// — ikke en feilmelding. Se Scripts/RelabelGeometrySrid.sql.
+    /// — ikke en feilmelding.
     /// </summary>
     private static bool Oppdater(Area rad, ProtectedArea kilde, DateTime tidspunkt)
     {

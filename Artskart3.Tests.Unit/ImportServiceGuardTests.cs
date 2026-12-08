@@ -165,7 +165,7 @@ public class ImportServiceGuardTests
         var leser = new TomLeser();
 
         await Tjeneste(new ImportOptions(), context, leser)
-            .ImportNodeAsync(43, new DateTime(2026, 11, 25), CancellationToken.None);
+            .ImportNodeWithModeAsync(43, Nattlig(new DateTime(2026, 11, 25)), CancellationToken.None);
 
         leser.Valg.Should().ContainSingle().Which.Should().Match<CacheReadOptions>(x =>
             x.StartAfterCacheRowId == 777 && x.StartAfterTrackInfoDateImported == tidsstempel);
@@ -192,11 +192,43 @@ public class ImportServiceGuardTests
         var leser = new TomLeser();
 
         await Tjeneste(new ImportOptions(), context, leser)
-            .ImportNodeAsync(43, new DateTime(2026, 11, 25), CancellationToken.None);
+            .ImportNodeWithModeAsync(43, Nattlig(new DateTime(2026, 11, 25)), CancellationToken.None);
 
         leser.Valg.Should().ContainSingle().Which.Should().Match<CacheReadOptions>(x =>
             x.StartAfterCacheRowId == 0 && x.StartAfterTrackInfoDateImported == null);
     }
+
+    /// <summary>
+    /// En manuell kjøring velger sin egen ChangedAfter, og merket lagrer den ikke. Den skal
+    /// verken gjenoppta fra nattjobbens merke eller slette det.
+    /// </summary>
+    [Fact]
+    public async Task Manuell_kjoring_bruker_og_sletter_ikke_gjenopptaksmerket()
+    {
+        _register.Setup(x => x.ByNodeIdAsync(43, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(Konfig());
+
+        var tidsstempel = new DateTime(2026, 11, 30, 3, 0, 0, DateTimeKind.Utc);
+        var context = (Artskart3.Infrastructure.Data.ArtskartDbContext)Kontekst();
+        context.Set<ImportProgress>().Add(new ImportProgress
+        {
+            NodeId = 43, LastCacheRowId = 777, LastTrackInfoDateImported = tidsstempel,
+            Round = 2, Observations = 100_000, UpdatedAt = tidsstempel
+        });
+        context.SaveChanges();
+
+        var leser = new TomLeser();
+
+        await Tjeneste(new ImportOptions(), context, leser)
+            .ImportNodeAsync(43, new DateTime(2026, 11, 25), CancellationToken.None);
+
+        leser.Valg.Should().ContainSingle().Which.Should().Match<CacheReadOptions>(x =>
+            x.StartAfterCacheRowId == 0 && x.StartAfterTrackInfoDateImported == null);
+        context.Set<ImportProgress>().AsNoTracking().Should().ContainSingle(x => x.NodeId == 43);
+    }
+
+    private static ImportModeDecision Nattlig(DateTime changedAfter) =>
+        new(Kjør: true, ChangedAfter: changedAfter, HoppOverSlettede: false, Begrunnelse: "test");
 
     [Fact]
     public async Task Kjorer_uten_noe_maskeringsflagg()

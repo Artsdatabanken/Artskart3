@@ -8,7 +8,7 @@ namespace Artskart3.Core.Application.Import.Annotations;
 /// mot et API vi ikke eier, og en omdøping her er en stille feil der.
 ///
 /// MÅLT MOT EN FROSSEN FIKSTUR, ikke lest ut av Artskart 2s klasse alene: 6 353 unike
-/// annotasjoner hentet 4. november 2026 med <c>10-FrysAnnotasjoner.ps1</c>. Bare de
+/// annotasjoner fra tjenesten, hentet 4. november 2026. Bare de
 /// feltene fiksturen faktisk bruker er med — resten av tjenestens svar er utelatt med
 /// vilje, for et felt vi ikke leser er et felt vi ikke kan ta feil av.
 /// </summary>

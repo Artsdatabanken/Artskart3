@@ -8,8 +8,8 @@ namespace Artskart3.Tests.Unit;
 /// Annotasjonsmatcheren og settertabellen. Fase 10, plan 4.11.
 ///
 /// FELTNAVNLISTEN ER FAST, IKKE LEST FRA FIKSTUREN. Plan 4.11.4 lag 1 ber om en test mot
-/// en fast liste, og det er riktig her: fiksturen er 34 MB og hentes lokalt med
-/// <c>10-FrysAnnotasjoner.ps1</c>, så den kan ikke ligge i repoet. Listen under er de sju
+/// en fast liste, og det er riktig her: fiksturen er 34 MB og hentes separat, så den
+/// kan ikke ligge i repoet. Listen under er de sju
 /// navnene som faktisk forekom i 6 353 unike annotasjoner hentet 4. november 2026. Kommer
 /// et nytt navn i produksjon, er testen rød — og det er hele poenget: i Artskart 2 er det
 /// en logglinje ingen ser.

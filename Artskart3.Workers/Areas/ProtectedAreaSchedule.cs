@@ -16,11 +16,10 @@ public static class ProtectedAreaSchedule
     public const string RecurringJobId = "protected-area-refresh";
 
     /// <summary>
-    /// 00:30. Referansedata skal oppdateres før harvest (01:00) og etter
-    /// columnstore-vedlikeholdet (00:00) — se plan 4.6. Hentingen tar 83 sekunder, så
-    /// margin er det nok av.
+    /// 23:30 UTC, en halvtime før importen (00:00 UTC). Referansedata skal oppdateres
+    /// før importen — se plan 4.6. Hentingen tar 83 sekunder, så margin er det nok av.
     /// </summary>
-    public const string DefaultCron = "30 0 * * *";
+    public const string DefaultCron = "30 23 * * *";
 
     /// <summary>
     /// Om jobben skal kjøres med en gang i stedet for å vente på neste nattlige

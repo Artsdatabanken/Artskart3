@@ -22,7 +22,7 @@ namespace Artskart3.Core.Application.Import.Models;
 /// lenger fortsatt kan plasseres.
 /// </param>
 /// <param name="ParentFid">Fylkets <c>Fid</c> for en kommune. Brukes til kommunesentroidene.</param>
-/// <param name="Geometry">Omrisset, merket 25833 etter <c>RelabelGeometrySridTo25833</c>.</param>
+/// <param name="Geometry">Omrisset, merket 25833.</param>
 public sealed record AreaGeometry(
     int Id,
     string Fid,
