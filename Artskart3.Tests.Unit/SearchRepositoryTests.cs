@@ -774,9 +774,9 @@ public class SearchRepositoryTests
     /// aggregeringen da kan gå i batch mode mot columnstore. Uten en indeksrad
     /// per observasjon ville testene her sett en tom database.
     ///
-    /// Kolonnene kopieres fra observasjonen, slik seksjon C, D og E i BackfillAll
-    /// gjør i produksjon. Det gjør seederen til en levende beskrivelse av den
-    /// invarianten: leser repositoriet en kolonne som backfillen ikke fyller,
+    /// Kolonnene kopieres fra observasjonen, slik importen gjør (DerivedTableSql).
+    /// Det gjør seederen til en levende beskrivelse av den
+    /// invarianten: leser repositoriet en kolonne som importen ikke fyller,
     /// feiler testene her.
     ///
     /// Én rad per observasjon, av typen Municipality. Ekte data har én rad per
@@ -810,7 +810,7 @@ public class SearchRepositoryTests
     }
 
     /// <summary>
-    /// Registreringsstatus utledes fra taggene, slik seksjon C i BackfillAll gjør:
+    /// Registreringsstatus utledes fra taggene, slik importen gjør (DerivedTableSql):
     /// ikke gjenfunnet slår ikke funnet, og uten noen av dem står det brukeren
     /// satte på observasjonen (databasens DEFAULT er 1, funnet).
     ///

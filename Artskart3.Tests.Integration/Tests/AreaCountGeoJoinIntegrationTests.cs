@@ -111,7 +111,7 @@ public class AreaCountGeoJoinIntegrationTests : IAsyncLifetime
     /// <summary>
     /// Zoomnivå 2 med fylkesfilter: utdata er kommunene i fylket, og det er
     /// fylkesraden som tilfredsstiller predikatet. Her hviler svaret på
-    /// invarianten som BackfillAll.sql håndhever.
+    /// invarianten som Scripts/CheckAreaHierarchyInvariant.sql kontrollerer.
     /// </summary>
     [Fact]
     public async Task Z2_fylkesfilter_fordeler_paa_kommunene()

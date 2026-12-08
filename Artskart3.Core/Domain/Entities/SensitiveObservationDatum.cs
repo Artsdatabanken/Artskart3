@@ -24,5 +24,15 @@ public partial class SensitiveObservationDatum
 
     public Geometry? Geometry { get; set; }
 
+    /// <summary>
+    /// Feltene maskeringen tømmer, som JSON sortert på nøkkel — den ordrette
+    /// datostrengen, bestemmelsesdatoen og de dynamiske egenskapene som bærer posisjon.
+    ///
+    /// UTEN DENNE ER MASKERINGEN IRREVERSIBEL. De andre ti kolonnene bærer koordinat,
+    /// presisjon, lokalitet, merknad, innsamlingsdato og geometri, men ikke disse. Samme
+    /// kolonne og type som Artskart 2 (<c>nvarchar(max)</c>, nullbar).
+    /// </summary>
+    public string? MaskedProperties { get; set; }
+
     public virtual Observation Observation { get; set; } = null!;
 }

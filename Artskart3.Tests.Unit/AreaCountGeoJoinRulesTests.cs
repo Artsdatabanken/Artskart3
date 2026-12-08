@@ -86,7 +86,7 @@ public class AreaCountGeoJoinRulesTests
     /// <summary>
     /// Zoomnivå 2 med fylkesfilter. Her er ankerraden en KOMMUNErad, og det er
     /// fylkesraden som tilfredsstiller predikatet. At den alltid finnes
-    /// håndheves av invariantsjekken i BackfillAll.sql.
+    /// kontrolleres av Scripts/CheckAreaHierarchyInvariant.sql.
     /// </summary>
     [Fact]
     public void Kommuner_i_valgt_fylke_kan_hoppe_over()

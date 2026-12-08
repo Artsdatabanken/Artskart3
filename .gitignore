@@ -46,6 +46,10 @@ npm-debug.log*
 yarn-debug.log*
 yarn-error.log*
 
+# Kjøreloggene fra nulldagsimportene. De er kjøringsspor, ikke kildekode, og en
+# enkelt logg er flere megabyte UTF-16.
+/nulldag*.log
+
 # Visual Studio
 .vs
 

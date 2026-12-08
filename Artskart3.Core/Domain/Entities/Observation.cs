@@ -30,8 +30,7 @@ public partial class Observation : BaseEntity
     // og dermed bryter selve fremmednøkkelen.
     //
     // Gevinsten er marginal; kostnaden er en migrasjon som ikke kan fullføre.
-    // Datakvaliteten sikres i stedet av verifiseringen i BackfillAll. Skal det
-    // strammes til senere, hører det hjemme i en egen migrasjon i et
+    // Skal det strammes til senere, hører det hjemme i en egen migrasjon i et
     // vedlikeholdsvindu, med FK-ene droppet og lagt tilbake rundt endringen.
     public int? InstitutionOrgId { get; set; }
 
@@ -166,9 +165,8 @@ public partial class Observation : BaseEntity
     /// DEKNINGEN ER DELVIS, OG DET KAN IKKE RETTES HER
     /// Nøkkelen finnes ikke som eget felt noe sted i datagrunnlaget. Gamle
     /// Artskart skriver den inn i Notes ved høsting (DarwinCoreProxyMap), og
-    /// backfillen plukker den derfra: 4 726 044 av 61 052 216 rader (7,7 %). For
-    /// resten finnes ingen gbifId, og den må hentes fra GBIF-API-et eller mappes
-    /// inn av en importsti som ennå ikke er skrevet.
+    /// importen henter den derfra (DerivedTableSql): 4 726 044 av 61 052 216 rader
+    /// (7,7 %). For resten finnes ingen gbifId, og den må hentes fra GBIF-API-et.
     ///
     /// <see cref="ProxyId"/> er IKKE et alternativ — den er bare
     /// <see cref="OccurrenceId"/> i små bokstaver, ikke en GBIF-nøkkel.

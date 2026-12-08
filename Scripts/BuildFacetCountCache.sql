@@ -196,6 +196,12 @@ TRUNCATE TABLE dbo.FacetCountCacheLevel1;
 TRUNCATE TABLE dbo.FacetCountCacheLevel2;
 TRUNCATE TABLE dbo.FacetCountCacheSpecies;
 
+-- EF kan ikke sette komprimering på en primærnøkkel. Tabellen er tom her, så det er gratis.
+IF EXISTS (SELECT 1 FROM sys.partitions
+           WHERE object_id = OBJECT_ID('dbo.FacetCountCacheSpecies') AND index_id IN (0, 1)
+             AND data_compression_desc <> 'PAGE')
+    ALTER TABLE dbo.FacetCountCacheSpecies REBUILD WITH (DATA_COMPRESSION = PAGE);
+
 -- ---------------------------------------------------------------------------
 -- Flerverdi-bøttene, lest tilbake fra områdebufferens medlemstabell
 --
@@ -210,29 +216,20 @@ TRUNCATE TABLE dbo.FacetCountCacheSpecies;
 RAISERROR('Leser geografi-boetter fra medlemstabellen...', 0, 1) WITH NOWAIT;
 SET @T = SYSUTCDATETIME();
 
+-- Signaturen er en SHA-256 av lista, samme uttrykk som i BuildAreaCountCache.sql.
 SELECT ObservationId,
-       CAST(STRING_AGG(CAST(EntityTypeId * 1000000 + EntityId AS VARCHAR(12)), ',')
-            WITHIN GROUP (ORDER BY EntityTypeId, EntityId) AS NVARCHAR(4000)) AS Signatur
+       HASHBYTES('SHA2_256', STRING_AGG(CAST(EntityTypeId * 1000000 + EntityId AS VARCHAR(MAX)), ',')
+            WITHIN GROUP (ORDER BY EntityTypeId, EntityId)) AS Signatur
 INTO #vernsig
 FROM dbo.ObservationEntityIndex WHERE EntityTypeId IN (1, 2, 3, 4, 6)
 GROUP BY ObservationId;
 
--- CAST til en kort strengtype avkorter I STILLHET, og to ulike områdemengder som
--- avkortes til samme tekst får SAMME bøtte-id. Gale tall, ingen feilmelding.
-IF EXISTS (SELECT 1 FROM #vernsig WHERE LEN(Signatur) >= 3990)
-BEGIN
-    RAISERROR('Geografi-signaturen naermer seg 4000 tegn og kan vaere avkortet. Bufferen bygges IKKE.', 0, 1) WITH NOWAIT;
-    RETURN;
-END
-
 CREATE TABLE #vernbucket (
-    -- COLLATE DATABASE_DEFAULT: en CREATE TABLE-kolonne i tempdb arver tempdbs
-    -- sortering, mens SELECT INTO arver databasens. Uten dette kolliderer de i joinen.
-    Signatur NVARCHAR(4000) COLLATE DATABASE_DEFAULT,
+    Signatur VARBINARY(32),
     BucketId INT);
 
 INSERT #vernbucket (Signatur, BucketId)
-SELECT CAST(STRING_AGG(CAST(MemberId AS VARCHAR(12)), ',') WITHIN GROUP (ORDER BY MemberId) AS NVARCHAR(4000)), BucketId
+SELECT HASHBYTES('SHA2_256', STRING_AGG(CAST(MemberId AS VARCHAR(MAX)), ',') WITHIN GROUP (ORDER BY MemberId)), BucketId
 FROM dbo.AreaCountCacheBucketMember WHERE DimensionId = 12 GROUP BY BucketId;
 
 -- EN OBSERVASJON UTEN BØTTE ER EN MEDLEMSTABELL SOM IKKE PASSER DATAENE
@@ -267,22 +264,16 @@ RAISERROR('Leser prosjekt-boetter fra medlemstabellen...', 0, 1) WITH NOWAIT;
 SET @T = SYSUTCDATETIME();
 
 SELECT ObservationId,
-       CAST(STRING_AGG(CAST(ProjectOrgId AS VARCHAR(12)), ',') WITHIN GROUP (ORDER BY ProjectOrgId) AS NVARCHAR(4000)) AS Signatur
+       HASHBYTES('SHA2_256', STRING_AGG(CAST(ProjectOrgId AS VARCHAR(MAX)), ',') WITHIN GROUP (ORDER BY ProjectOrgId)) AS Signatur
 INTO #projsig
 FROM dbo.ObservationProject GROUP BY ObservationId;
 
-IF EXISTS (SELECT 1 FROM #projsig WHERE LEN(Signatur) >= 3990)
-BEGIN
-    RAISERROR('Prosjekt-signaturen naermer seg 4000 tegn og kan vaere avkortet. Bufferen bygges IKKE.', 0, 1) WITH NOWAIT;
-    RETURN;
-END
-
 CREATE TABLE #projbucket (
-    Signatur NVARCHAR(4000) COLLATE DATABASE_DEFAULT,
+    Signatur VARBINARY(32),
     BucketId INT);
 
 INSERT #projbucket (Signatur, BucketId)
-SELECT CAST(STRING_AGG(CAST(MemberId AS VARCHAR(12)), ',') WITHIN GROUP (ORDER BY MemberId) AS NVARCHAR(4000)), BucketId
+SELECT HASHBYTES('SHA2_256', STRING_AGG(CAST(MemberId AS VARCHAR(MAX)), ',') WITHIN GROUP (ORDER BY MemberId)), BucketId
 FROM dbo.AreaCountCacheBucketMember WHERE DimensionId = 13 GROUP BY BucketId;
 
 -- Samme vakt som for geografi. En observasjon UTEN prosjekt er normalt og får

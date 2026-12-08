@@ -451,8 +451,8 @@ try
                 //
                 // CommandTimeout(1800) fra DbContext-registreringen er riktig for
                 // spørringer som betjener forespørsler, men altfor kort for
-                // datafyllende migrasjoner. BackfillAll kjører hele datasettet som
-                // én kommando, og hele løkken teller mot ett budsjett.
+                // migrasjoner, som kan ta lang tid mot en stor base. Hele
+                // migrasjonsløkken teller mot ett budsjett.
                 //
                 // SetCommandTimeout gjelder bare denne ene instansen, hentet fra et
                 // eget scope. Kontekstene som betjener HTTP-forespørsler beholder
