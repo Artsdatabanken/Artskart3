@@ -109,3 +109,12 @@ public interface IHarFilterMaske
 {
     byte Mask { get; }
 }
+
+/// <summary>
+/// Bufferrader med én bøtte i én dimensjon. Finnes for at bøtteutvalget kan skrives én
+/// gang for tabellene som har den formen.
+/// </summary>
+public interface IHarBucket
+{
+    int BucketId { get; }
+}

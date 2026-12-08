@@ -113,7 +113,11 @@ export interface paths {
                     headers: {
                         [name: string]: unknown;
                     };
-                    content?: never;
+                    content: {
+                        "text/plain": components["schemas"]["StartExportResponseDto"];
+                        "application/json": components["schemas"]["StartExportResponseDto"];
+                        "text/json": components["schemas"]["StartExportResponseDto"];
+                    };
                 };
             };
         };
@@ -298,39 +302,6 @@ export interface paths {
         };
         put?: never;
         post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/export/csv/anonymous-session": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        post: {
-            parameters: {
-                query?: never;
-                header?: never;
-                path?: never;
-                cookie?: never;
-            };
-            requestBody?: never;
-            responses: {
-                /** @description OK */
-                200: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content?: never;
-                };
-            };
-        };
         delete?: never;
         options?: never;
         head?: never;
@@ -1782,7 +1753,7 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/Search/ObservationList": {
+    "/api/Search/ObservationSummary": {
         parameters: {
             query?: never;
             header?: never;
@@ -1800,9 +1771,9 @@ export interface paths {
             };
             requestBody?: {
                 content: {
-                    "application/json": components["schemas"]["ObservationListInfoRequestDto"];
-                    "text/json": components["schemas"]["ObservationListInfoRequestDto"];
-                    "application/*+json": components["schemas"]["ObservationListInfoRequestDto"];
+                    "application/json": components["schemas"]["ObservationSummaryRequestDto"];
+                    "text/json": components["schemas"]["ObservationSummaryRequestDto"];
+                    "application/*+json": components["schemas"]["ObservationSummaryRequestDto"];
                 };
             };
             responses: {
@@ -1812,7 +1783,48 @@ export interface paths {
                         [name: string]: unknown;
                     };
                     content: {
-                        "application/json": components["schemas"]["ObservationListInfoDto"][];
+                        "application/json": components["schemas"]["ObservationSummaryRowDto"][];
+                    };
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/Search/ObservationSummary/Observations": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: {
+                content: {
+                    "application/json": components["schemas"]["ObservationSummaryPageRequestDto"];
+                    "text/json": components["schemas"]["ObservationSummaryPageRequestDto"];
+                    "application/*+json": components["schemas"]["ObservationSummaryPageRequestDto"];
+                };
+            };
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ObservationSummaryItemDto"][];
                     };
                 };
             };
@@ -2053,6 +2065,123 @@ export interface paths {
                     content: {
                         "application/json": components["schemas"]["ProblemDetails"];
                     };
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/Statistics/Overview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: {
+                content: {
+                    "application/json": components["schemas"]["ObservationSearchFilterDto"];
+                    "text/json": components["schemas"]["ObservationSearchFilterDto"];
+                    "application/*+json": components["schemas"]["ObservationSearchFilterDto"];
+                };
+            };
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["StatisticsOverviewDto"];
+                    };
+                };
+                /** @description Bad Request */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ProblemDetails"];
+                    };
+                };
+                /** @description Service Unavailable */
+                503: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/Statistics/Species": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: {
+            parameters: {
+                query?: {
+                    skip?: number;
+                    take?: number;
+                };
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: {
+                content: {
+                    "application/json": components["schemas"]["ObservationSearchFilterDto"];
+                    "text/json": components["schemas"]["ObservationSearchFilterDto"];
+                    "application/*+json": components["schemas"]["ObservationSearchFilterDto"];
+                };
+            };
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["StatisticsSpeciesPageDto"];
+                    };
+                };
+                /** @description Bad Request */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ProblemDetails"];
+                    };
+                };
+                /** @description Service Unavailable */
+                503: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
                 };
             };
         };
@@ -2598,16 +2727,28 @@ export interface components {
             assessmentUrl?: null | string;
             /** Format: date-time */
             collected?: null | string;
+            collectedPeriod?: components["schemas"]["ObservationPeriodDto"];
             collector?: null | string;
+            identifiedBy?: null | string;
+            /** Format: int32 */
+            identifiedYear?: null | number;
+            identificationRemarks?: null | string;
             basisOfRecord?: null | string;
             behaviors?: string[];
+            activity?: null | string;
+            count?: null | string;
+            countUnit?: null | string;
             /** Format: int32 */
             quality?: null | number;
             tags?: string[];
             hasErrors?: boolean;
+            habitat?: null | string;
+            substrate?: null | string;
+            notes?: null | string;
             /** Format: int32 */
             locationId?: null | number;
             locality?: null | string;
+            protectedAreas?: string[];
             counties?: string[];
             municipalities?: string[];
             point?: components["schemas"]["ObservationPointDto"];
@@ -2617,6 +2758,7 @@ export interface components {
             dataset?: null | string;
             projects?: string[];
             catalogNumber?: null | string;
+            occurrenceId?: null | string;
             originalUrl?: null | string;
             images?: components["schemas"]["ObservationMediaDto"][];
         };
@@ -2658,42 +2800,6 @@ export interface components {
             coordinatePrecision?: null | number;
             image?: components["schemas"]["ObservationMediaDto"];
         };
-        ObservationListInfoDto: {
-            /** Format: int32 */
-            id?: number;
-            /** Format: int32 */
-            taxonId?: number;
-            /** Format: date-time */
-            dateTimeCollected?: null | string;
-            preferredPopularName?: null | string;
-            scientificName?: null | string;
-            displayName?: string;
-            author?: null | string;
-            /** Format: int32 */
-            taxonGroupId?: null | number;
-            taxonGroupName?: null | string;
-            /** Format: int32 */
-            categoryId?: null | number;
-            categoryName?: null | string;
-            categoryCode?: null | string;
-            /** Format: int32 */
-            categoryTypeId?: null | number;
-            institutionId?: null | string;
-            institutionName?: null | string;
-            /** Format: int32 */
-            locationId?: null | number;
-            locality?: null | string;
-            /** Format: int32 */
-            coordinatePrecision?: null | number;
-            municipalityName?: null | string;
-            countyName?: null | string;
-            registrationType?: null | string[];
-            collector?: null | string;
-        };
-        ObservationListInfoRequestDto: {
-            ids?: number[];
-            filter?: components["schemas"]["ObservationSearchFilterDto"];
-        };
         ObservationMediaDto: {
             /** Format: int32 */
             id?: number;
@@ -2703,6 +2809,10 @@ export interface components {
             description?: null | string;
             rightsHolder?: null | string;
             license?: null | string;
+        };
+        ObservationPeriodDto: {
+            start?: string;
+            end?: string;
         };
         ObservationPointDto: {
             /** Format: double */
@@ -2747,6 +2857,61 @@ export interface components {
             sensitive?: null | boolean;
             uncertainIdentification?: null | boolean;
             introduced?: null | boolean;
+        };
+        ObservationSummaryItemDto: {
+            /** Format: int32 */
+            id?: number;
+            /** Format: date-time */
+            dateTimeCollected?: null | string;
+            collector?: null | string;
+            /** Format: int32 */
+            locationId?: number;
+        };
+        ObservationSummaryPageRequestDto: {
+            locationIds?: number[];
+            filter?: components["schemas"]["ObservationSearchFilterDto"];
+            /** Format: int32 */
+            taxonId?: number;
+            /** Format: int32 */
+            registrationStatusId?: number;
+            /** Format: int32 */
+            taxonGroupId?: null | number;
+            categoryIds?: null | (null | number)[];
+            /** Format: int32 */
+            skip?: number;
+            /** Format: int32 */
+            take?: number;
+        };
+        ObservationSummaryRequestDto: {
+            locationIds?: number[];
+            filter?: components["schemas"]["ObservationSearchFilterDto"];
+        };
+        ObservationSummaryRowDto: {
+            /** Format: int32 */
+            locationId?: number;
+            locality?: null | string;
+            /** Format: int32 */
+            coordinatePrecision?: null | number;
+            municipalityName?: null | string;
+            countyName?: null | string;
+            /** Format: int32 */
+            taxonId?: number;
+            preferredPopularName?: null | string;
+            scientificName?: null | string;
+            /** Format: int32 */
+            taxonGroupId?: number;
+            taxonGroupName?: null | string;
+            /** Format: int32 */
+            categoryId?: null | number;
+            categoryCode?: null | string;
+            /** Format: int32 */
+            categoryTypeId?: null | number;
+            /** Format: int32 */
+            registrationStatusId?: number;
+            /** Format: int32 */
+            count?: number;
+            /** Format: int32 */
+            observationId?: null | number;
         };
         OrganizationDto: {
             /** Format: int32 */
@@ -2838,6 +3003,47 @@ export interface components {
             name?: null | string;
             filter?: components["schemas"]["ObservationSearchFilterDto"];
             selectedColumns?: string[];
+            startAnonymously?: boolean;
+        };
+        StartExportResponseDto: {
+            /** Format: int32 */
+            jobId: number;
+            anonymousToken?: null | string;
+        };
+        StatisticsInstitutionDto: {
+            /** Format: int32 */
+            id?: number;
+            /** Format: int32 */
+            count?: number;
+            /** Format: int32 */
+            speciesCount?: number;
+        };
+        StatisticsOverviewDto: {
+            years: components["schemas"]["StatisticsYearDto"][];
+            institutions: components["schemas"]["StatisticsInstitutionDto"][];
+            taxonGroups: components["schemas"]["FacetBucketDto"][];
+        };
+        StatisticsSpeciesDto: {
+            /** Format: int32 */
+            taxonId?: number;
+            scientificName?: null | string;
+            author?: null | string;
+            popularName?: null | string;
+            /** Format: int32 */
+            categoryId?: null | number;
+            /** Format: int32 */
+            count?: number;
+        };
+        StatisticsSpeciesPageDto: {
+            /** Format: int32 */
+            total?: number;
+            species: components["schemas"]["StatisticsSpeciesDto"][];
+        };
+        StatisticsYearDto: {
+            /** Format: int32 */
+            year?: number;
+            /** Format: int32 */
+            count?: number;
         };
         TaxonAncestryDto: {
             /** Format: int32 */

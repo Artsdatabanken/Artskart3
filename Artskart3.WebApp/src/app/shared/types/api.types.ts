@@ -25,11 +25,14 @@ export type BasisOfRecordDto = components['schemas']['BasisOfRecordDto'];
 export type TaxonGroupDto = components['schemas']['TaxonGroupDto'];
 export type CsvExportJobDto = components['schemas']['CsvExportJobDto'];
 export type StartExportRequestDto = components['schemas']['StartExportRequestDto'];
+export type StartExportResponseDto = components['schemas']['StartExportResponseDto'];
 export type ExportSummaryDto = components['schemas']['ExportSummaryDto'];
 export type ObservationSearchFilter = components['schemas']['ObservationSearchFilterDto'];
 export type HiddenObservationFilter = components['schemas']['HiddenObservationFilter'];
 export type NotificationModel = components['schemas']['NotificationDto'];
-export type ObservationListInfoDto = components['schemas']['ObservationListInfoDto'];
+export type ObservationSummaryRowDto = components['schemas']['ObservationSummaryRowDto'];
+export type ObservationSummaryItemDto = components['schemas']['ObservationSummaryItemDto'];
+export type ObservationSummaryPageRequestDto = components['schemas']['ObservationSummaryPageRequestDto'];
 export type LocationCountResult = components['schemas']['LocationCountDto'];
 export type SavedFilterDto = components['schemas']['SavedFilterDto'];
 export type SharedSavedFilterDto = components['schemas']['SharedSavedFilterDto'];
@@ -69,3 +72,7 @@ export interface TaxonTreeNodeDto {
 
 /** Foreldrekjeden for et taxon, fra rotnivå til nærmeste forelder. */
 export type TaxonAncestryDto = components['schemas']['TaxonAncestryDto'];
+export type FacetBucketDto = components['schemas']['FacetBucketDto'];
+export type StatisticsOverviewDto = components['schemas']['StatisticsOverviewDto'];
+export type StatisticsSpeciesDto = components['schemas']['StatisticsSpeciesDto'];
+export type StatisticsSpeciesPageDto = components['schemas']['StatisticsSpeciesPageDto'];

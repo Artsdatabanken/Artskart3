@@ -23,6 +23,43 @@ namespace Artskart3.Infrastructure.Migrations
 
             SqlServerModelBuilderExtensions.UseIdentityColumns(modelBuilder);
 
+            modelBuilder.Entity("Artskart3.Core.Domain.Entities.AnonymousExportSession", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("int");
+
+                    SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<int>("Id"));
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("datetime2");
+
+                    b.Property<DateTime?>("DeletedAt")
+                        .HasColumnType("datetime2");
+
+                    b.Property<bool>("IsDeleted")
+                        .HasColumnType("bit");
+
+                    b.Property<byte[]>("TokenHash")
+                        .IsRequired()
+                        .HasMaxLength(32)
+                        .HasColumnType("binary(32)")
+                        .IsFixedLength();
+
+                    b.Property<DateTime>("UpdatedAt")
+                        .HasColumnType("datetime2");
+
+                    b.Property<Guid>("UserId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex(new[] { "TokenHash" }, "IX_AnonymousExportSession_TokenHash")
+                        .IsUnique();
+
+                    b.ToTable("AnonymousExportSession", (string)null);
+                });
+
             modelBuilder.Entity("Artskart3.Core.Domain.Entities.Area", b =>
                 {
                     b.Property<int>("Id")
@@ -745,6 +782,31 @@ namespace Artskart3.Infrastructure.Migrations
                     b.HasKey("DimensionPairId", "BucketA", "BucketB", "Mask");
 
                     b.ToTable("FacetCountCacheLevel2", (string)null);
+                });
+
+            modelBuilder.Entity("Artskart3.Core.Domain.Entities.FacetCountCacheSpecies", b =>
+                {
+                    b.Property<byte>("DimensionId")
+                        .HasColumnType("tinyint");
+
+                    b.Property<int>("BucketId")
+                        .HasColumnType("int");
+
+                    b.Property<int>("SpeciesTaxonId")
+                        .HasColumnType("int");
+
+                    b.Property<int>("CategoryId")
+                        .HasColumnType("int");
+
+                    b.Property<byte>("Mask")
+                        .HasColumnType("tinyint");
+
+                    b.Property<int>("ObservationCount")
+                        .HasColumnType("int");
+
+                    b.HasKey("DimensionId", "BucketId", "SpeciesTaxonId", "CategoryId", "Mask");
+
+                    b.ToTable("FacetCountCacheSpecies", (string)null);
                 });
 
             modelBuilder.Entity("Artskart3.Core.Domain.Entities.FacetCountCacheState", b =>

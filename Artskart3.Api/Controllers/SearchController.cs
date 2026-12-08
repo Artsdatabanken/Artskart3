@@ -3,8 +3,10 @@ using Artskart3.Core.Application.Configuration;
 using Artskart3.Core.Application.Converters;
 using Artskart3.Core.Application.DTOs;
 using Artskart3.Core.Application.Validation;
+using Artskart3.Core.Application.Services;
 using Artskart3.Core.Application.Services.Interfaces;
 using Artskart3.Core.Constants;
+using Artskart3.Core.Domain.Enums;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.RateLimiting;
@@ -245,41 +247,96 @@ public class SearchController : ControllerBase
         }
     }
 
-    [HttpPost("ObservationList")]
+    /// <summary>
+    /// Antall funn på de valgte lokasjonene, gruppert på lokasjon, takson, taksongruppe, kategori og registreringsstatus.
+    /// </summary>
+    [HttpPost("ObservationSummary")]
     [ServiceFilter(typeof(SlowQueryLoggingFilter))]
     [Produces("application/json")]
-    [ProducesResponseType(StatusCodes.Status200OK, Type = typeof(IEnumerable<ObservationListInfoDto>))]
-    public async Task<ActionResult<IEnumerable<ObservationListInfoDto>>> GetObservationListInfo([FromBody] ObservationListInfoRequestDto request,
+    [ProducesResponseType(StatusCodes.Status200OK, Type = typeof(List<ObservationSummaryRowDto>))]
+    public async Task<ActionResult<List<ObservationSummaryRowDto>>> GetObservationSummary([FromBody] ObservationSummaryRequestDto request,
         CancellationToken cancellationToken = default)
     {
-        var filter = request.Filter ?? new ObservationSearchFilterDto();
-        if (!ValidateObservationSearchFilter(filter, out var validationError))
+        if (await ObservationSummaryRequestErrorAsync(request.LocationIds, request.Filter, cancellationToken) is { } error)
         {
-            // validationError skal aldri være null når en validering feiler
-            return validationError!;
+            return error;
         }
 
-        if (await CustomAreaSizeErrorAsync(filter, cancellationToken) is { } customAreaError)
-        {
-            return customAreaError;
-        }
-
-        var maxIds = SearchConstants.MaxLocationIdsObservationList;
-        if (request.Ids.Skip(maxIds).Any())
-        {
-            return BadRequest(new { error = $"{nameof(request.Ids)} can contain at most {maxIds} items" });
-        }
         try
         {
-            IEnumerable<ObservationListInfoDto> observations =
-                await _searchService.GetObservationListInfo(request, cancellationToken);
-            return Ok(observations);
+            return Ok(await _searchService.GetObservationSummaryAsync(request, cancellationToken));
         }
         catch (Exception ex) when (!cancellationToken.IsCancellationRequested)
         {
-            _logger.LogError(ex, "Feil ved henting av observasjoner på lokasjon(er): {Ids} med filter: {Filter}", request.Ids, filter);
+            _logger.LogError(ex, "Feil ved henting av oppsummering for {LocationCount} lokasjon(er) med filtertypene {FilterTypes}",
+                request.LocationIds.Count(), ObservationFilterTypes.Of(request.Filter));
             throw;
         }
+    }
+
+    /// <summary>
+    /// Én side med funn av ett takson med én registreringsstatus på de valgte lokasjonene, nyeste først.
+    /// </summary>
+    [HttpPost("ObservationSummary/Observations")]
+    [ServiceFilter(typeof(SlowQueryLoggingFilter))]
+    [Produces("application/json")]
+    [ProducesResponseType(StatusCodes.Status200OK, Type = typeof(List<ObservationSummaryItemDto>))]
+    public async Task<ActionResult<List<ObservationSummaryItemDto>>> GetObservationSummaryPage([FromBody] ObservationSummaryPageRequestDto request,
+        CancellationToken cancellationToken = default)
+    {
+        if (!Enum.IsDefined((RegistrationStatus)request.RegistrationStatusId))
+        {
+            return BadRequest(new { error = $"{nameof(request.RegistrationStatusId)} must be 1, 2 or 3." });
+        }
+
+        if (request.Skip < 0)
+        {
+            return BadRequest(new { error = $"{nameof(request.Skip)} must be greater than or equal to 0." });
+        }
+
+        if (request.Take is < 1 or > SearchConstants.MaxObservationSummaryPageSize)
+        {
+            return BadRequest(new { error = $"{nameof(request.Take)} must be between 1 and {SearchConstants.MaxObservationSummaryPageSize}." });
+        }
+
+        if (request.CategoryIds?.Skip(SearchConstants.MaxFilterArraySize).Any() == true)
+        {
+            return BadRequest(new { error = $"{nameof(request.CategoryIds)} can contain at most {SearchConstants.MaxFilterArraySize} items" });
+        }
+
+        if (await ObservationSummaryRequestErrorAsync(request.LocationIds, request.Filter, cancellationToken) is { } error)
+        {
+            return error;
+        }
+
+        try
+        {
+            return Ok(await _searchService.GetObservationSummaryPageAsync(request, cancellationToken));
+        }
+        catch (Exception ex) when (!cancellationToken.IsCancellationRequested)
+        {
+            _logger.LogError(ex, "Feil ved henting av funn for takson {TaxonId} på {LocationCount} lokasjon(er) med filtertypene {FilterTypes}",
+                request.TaxonId, request.LocationIds.Count(), ObservationFilterTypes.Of(request.Filter));
+            throw;
+        }
+    }
+
+    private async Task<BadRequestObjectResult?> ObservationSummaryRequestErrorAsync(
+        IEnumerable<int> locationIds, ObservationSearchFilterDto? filter, CancellationToken cancellationToken)
+    {
+        filter ??= new ObservationSearchFilterDto();
+        if (!ValidateObservationSearchFilter(filter, out var validationError))
+        {
+            return validationError;
+        }
+
+        var maxIds = SearchConstants.MaxLocationIdsObservationSummary;
+        if (locationIds.Skip(maxIds).Any())
+        {
+            return BadRequest(new { error = $"LocationIds can contain at most {maxIds} items" });
+        }
+
+        return await CustomAreaSizeErrorAsync(filter, cancellationToken);
     }
 
     /// <summary>

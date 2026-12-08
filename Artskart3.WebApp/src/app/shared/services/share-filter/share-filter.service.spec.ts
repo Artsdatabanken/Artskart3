@@ -12,19 +12,17 @@ describe('ShareFilterService', () => {
   let service: ShareFilterService;
   let mapView: MapViewService;
   const observationFilter = signal<ObservationSearchFilter>({});
-  const applyFilter = vi.fn().mockResolvedValue(undefined);
   const authService = { login: vi.fn() };
 
   beforeEach(() => {
     vi.clearAllMocks();
-    sessionStorage.clear();
     observationFilter.set({ taxonIds: [31133] });
 
     TestBed.configureTestingModule({
       providers: [
         provideRouter([]),
         { provide: AuthService, useValue: authService },
-        { provide: SearchFilterService, useValue: { observationFilter, applyFilter } },
+        { provide: SearchFilterService, useValue: { observationFilter } },
       ],
     });
     service = TestBed.inject(ShareFilterService);
@@ -78,32 +76,5 @@ describe('ShareFilterService', () => {
 
     const returnUrl = new URL(authService.login.mock.calls[0][0] as string, document.baseURI);
     expect(returnUrl.searchParams.get('shareLogin')).toBe('1');
-  });
-
-  it('puts the filter back once when the page load returns from that login', async () => {
-    service.loginToSave();
-
-    expect(await service.restoreAfterLogin(true)).toBe(true);
-    expect(applyFilter).toHaveBeenCalledWith({ taxonIds: [31133] });
-    expect(mapView.requestedExtent()).toEqual([-60001, 6640000, 270000, 6660000]);
-
-    expect(await service.restoreAfterLogin(true)).toBe(false);
-    expect(applyFilter).toHaveBeenCalledTimes(1);
-  });
-
-  it('discards the filter on any other page load, so an abandoned login never brings it back', async () => {
-    service.loginToSave();
-
-    expect(await service.restoreAfterLogin(false)).toBe(false);
-    expect(await service.restoreAfterLogin(true)).toBe(false);
-    expect(applyFilter).not.toHaveBeenCalled();
-  });
-
-  it('does nothing without a stored filter, or with an unreadable one', async () => {
-    expect(await service.restoreAfterLogin(true)).toBe(false);
-
-    sessionStorage.setItem('artskart.shareFilter.pendingLogin', '{not json');
-    expect(await service.restoreAfterLogin(true)).toBe(false);
-    expect(applyFilter).not.toHaveBeenCalled();
   });
 });

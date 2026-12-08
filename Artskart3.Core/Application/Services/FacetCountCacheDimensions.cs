@@ -79,6 +79,7 @@ public static class FacetDimensionIds
     public const byte Category = 5;
     public const byte Institution = 6;
     public const byte TaxonGroup = 7;
+    public const byte Period = 10;
 }
 
 /// <summary>
@@ -173,6 +174,15 @@ public static class FacetCountCacheDimensions
         new("uncertainIdentification", FilterMask.UncertainIdentification),
         new("introduced", FilterMask.Introduced),
     ];
+
+    /// <summary>
+    /// Periode med én bøtte per år og måned. Statistikkens år leses herfra. Den vises ikke
+    /// i filterpanelet og står derfor verken i <see cref="All"/> eller i
+    /// <see cref="SchemaVersion"/>: bufferen har bøttene fra før, som begrensning for de
+    /// andre fasettene.
+    /// </summary>
+    public static readonly FacetDimension Period =
+        new("period", AreaCountCacheDimensions.All.Single(d => d.Id == FacetDimensionIds.Period));
 
     private static FacetDimension Facet(string key, byte dimensionId)
     {
@@ -302,6 +312,24 @@ public static class FacetCountCacheDimensions
     }
 
     /// <summary>
+    /// Formen på artsoppslaget i FacetCountCacheSpecies: radene uten annet filter, eller
+    /// radene for den ene aktive dimensjonen, summert over dens bøtter. Arten er ikke en
+    /// filterdimensjon, så ingenting av filteret utelates.
+    /// </summary>
+    public static FacetLookup ResolveSpecies(CacheDimensionContext context)
+    {
+        if (!TryCollectOthers(context, excludeDimensionId: null, maxOthers: 1, out var others))
+            return FacetLookup.NotCovered;
+
+        return new FacetLookup
+        {
+            Level = others.Count == 0 ? FacetLookupLevel.Level1 : FacetLookupLevel.Level2,
+            Constraints = others,
+            Mask = FilterMask.Select(context.Filter),
+        };
+    }
+
+    /// <summary>
     /// Leser de aktive dimensjonene ut av filteret, sortert på id, og sier fra hvis
     /// oppslaget ikke kan besvares fra bufferen i det hele tatt.
     /// </summary>
@@ -360,7 +388,7 @@ public static class FacetCountCacheDimensions
     /// Radformen i fasett-tabellene, uavhengig av dimensjonsregisteret. Se
     /// <c>AreaCountCacheDimensions.RowLayoutVersion</c> for hvorfor den er med.
     /// </summary>
-    private const uint RowLayoutVersion = 1;
+    private const uint RowLayoutVersion = 2;
 
     /// <summary>
     /// Beskriver formen på fasett-bufferen. Oppslaget nekter å bruke en buffer med annen

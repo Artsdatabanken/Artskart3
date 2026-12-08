@@ -49,8 +49,13 @@ public static class SearchConstants
     // hører til eksportendepunktet.
     public const int MaxObservationSkip = 100000;
 
-    // ObservationListInfo search constants
-    public const int MaxLocationIdsObservationList = 500;
+    // Artstabellen i statistikkfanen.
+    public const int DefaultStatisticsSpeciesPageSize = 50;
+    public const int MaxStatisticsSpeciesPageSize = 500;
+
+    // Oppsummeringsboksen
+    public const int MaxLocationIdsObservationSummary = 500;
+    public const int MaxObservationSummaryPageSize = 100;
 
     // ObservationIds har sin egen, høyere grense. Verdiene kommer fra
     // katalognummer-oppslaget, ikke fra en avkrysningsliste: ett katalognummer kan

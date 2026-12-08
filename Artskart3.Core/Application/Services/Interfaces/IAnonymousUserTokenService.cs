@@ -1,20 +1,20 @@
 namespace Artskart3.Core.Application.Services.Interfaces;
 
 /// <summary>
-/// Utsteder og validerer signerte anonyme bruker-ID-er for eksport.
+/// Utsteder og slår opp anonyme eksportidentiteter.
 ///
-/// Signaturen er det som skiller en anonym ID fra en vilkårlig GUID: uten den
-/// kunne hvem som helst sendt en annen brukers sub i X-Anonymous-User-Id-headeren
-/// og lest, lastet ned eller overtatt eksportene deres.
+/// Tokenet er bare en nøkkel til en ID serveren selv har laget. Uten det kunne
+/// hvem som helst sendt en annen brukers sub i X-Anonymous-User-Id-headeren og
+/// lest, lastet ned eller overtatt eksportene deres.
 /// </summary>
 public interface IAnonymousUserTokenService
 {
-    /// <summary>Lager et nytt signert token med en fersk GUID.</summary>
-    string CreateToken();
+    /// <summary>Registrerer en ny sesjon for lagring sammen med den første eksportjobben.</summary>
+    (Guid UserId, string Token) AddSession();
 
-    /// <summary>
-    /// Verifiserer signaturen og trekker ut GUID-en. Returnerer false for
-    /// manglende, tukla eller utløpte token, og for Guid.Empty.
-    /// </summary>
-    bool TryGetUserId(string? token, out Guid userId);
+    /// <summary>Returnerer ID-en tokenet er utstedt for, eller null for ukjente token.</summary>
+    Task<Guid?> GetUserIdAsync(string? token, CancellationToken cancellationToken = default);
+
+    Task<bool> TryRevokeSessionAsync(string token, Guid userId, CancellationToken cancellationToken = default);
 }
+

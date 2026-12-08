@@ -1,4 +1,5 @@
 using Artskart3.Core.Application.DTOs;
+using Artskart3.Core.Domain.RepositoryInterfaces;
 
 namespace Artskart3.Core.Application.Services.Interfaces;
 
@@ -32,6 +33,14 @@ public interface IFacetAggregationRunner
         IReadOnlyList<FacetDimension> facets,
         IReadOnlyList<FilterMask.Selection> totals,
         FilterMask.Selection mask,
+        CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Kjører én telling på sin egen context, innenfor prosessens tak. For tellinger som skal
+    /// gå samtidig med noe som bruker forespørselens context.
+    /// </summary>
+    Task<T> RunOnOwnContextAsync<T>(
+        Func<ISearchRepository, CancellationToken, Task<T>> query,
         CancellationToken cancellationToken = default);
 }
 

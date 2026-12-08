@@ -583,11 +583,12 @@ $feilNoekkel = @($cases | Where-Object { ($_.Layer -eq 'fasett') -ne ($_.CaseKey
 Assert-Perf 'Fasett-laget har egne nøkler' ($feilNoekkel.Count -eq 0) "$($feilNoekkel.Count) case"
 
 # Etter alt annet, så spørringene ikke varmer opp bufferpoolen for de andre målingene.
+# Statistikk-laget har samme grunn og kommer etter fasett.
 foreach ($level in @('Quick', 'Standard', 'Full')) {
     $lag = @(New-PerfCaseMatrix -Fixtures $fixtures -Level $level | ForEach-Object Layer)
     $foerste = [array]::IndexOf($lag, 'fasett')
-    $etter = @($lag | Select-Object -Skip $foerste | Where-Object { $_ -ne 'fasett' })
-    Assert-Perf "Fasett kjøres sist ($level)" ($foerste -ge 0 -and $etter.Count -eq 0) "$($etter.Count) andre case etterpå"
+    $etter = @($lag | Select-Object -Skip $foerste | Where-Object { $_ -notin 'fasett', 'statistikk' })
+    Assert-Perf "Fasett og statistikk kjøres sist ($level)" ($foerste -ge 0 -and $etter.Count -eq 0) "$($etter.Count) andre case etterpå"
 
     $levelCases = @(New-PerfCaseMatrix -Fixtures $fixtures -Level $level | Where-Object Layer -ne 'oppslag')
     $levelEps = @(New-PerfEndpointMatrix -Level $level -Envelopes $fixtures.envelopes)
@@ -619,6 +620,33 @@ Assert-Perf 'Gruppene finnes i API-et' ($brukt.Count -eq 9 -and $ukjente.Count -
 # Varianten en-gruppe teller atferd. Filtrerte casene på den, ville de ikke dekket det de skal.
 $medAtferd = @($fasettCase | Where-Object { $_.Filter.ContainsKey('behaviorIds') })
 Assert-Perf 'Ingen fasett-case filtrerer på atferd' ($medAtferd.Count -eq 0) "$($medAtferd.Count) case"
+
+# ---------------------------------------------------------------------------
+# Statistikkfanen
+# ---------------------------------------------------------------------------
+
+Write-Host "`nStatistikk:" -ForegroundColor Cyan
+
+$statistikkCase = @($cases | Where-Object Layer -eq 'statistikk')
+Assert-Perf 'Statistikk-laget bygget' ($statistikkCase.Count -eq 7) "$($statistikkCase.Count) av 7"
+
+$feilNoekkel = @($cases | Where-Object { ($_.Layer -eq 'statistikk') -ne ($_.CaseKey -like 'statistikk:*') })
+Assert-Perf 'Statistikk-laget har egne nøkler' ($feilNoekkel.Count -eq 0) "$($feilNoekkel.Count) case"
+
+$feil = 0
+foreach ($ep in $eps) {
+    foreach ($c in @($cases | Where-Object Layer -ne 'oppslag')) {
+        $kjoerer = Test-PerfEndpointRunsCase -Endpoint $ep -Case $c
+        $forventet = ($ep.Endpoint -like 'Statistics*') -and ($c.Layer -eq 'statistikk')
+        if ((($ep.Endpoint -like 'Statistics*') -or ($c.Layer -eq 'statistikk')) -and $kjoerer -ne $forventet) { $feil++ }
+    }
+}
+Assert-Perf 'Statistics-endepunktene og statistikk-laget hører bare sammen' ($feil -eq 0) "$feil feil"
+
+# Artslista holdes i minnet. En andre kjøring av samme kall ville målt minnet.
+$artssider = @($eps | Where-Object Endpoint -eq 'StatisticsSpecies')
+$flereKjoeringer = @($artssider | Where-Object { $_.Runs -ne 1 })
+Assert-Perf 'Artssidene kjøres én gang' ($artssider.Count -eq 2 -and $flereKjoeringer.Count -eq 0) "$($artssider.Count) varianter, $($flereKjoeringer.Count) med flere kjøringer"
 
 # ---------------------------------------------------------------------------
 # Oppdagelseshjelperne

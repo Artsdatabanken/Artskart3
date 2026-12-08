@@ -12,7 +12,7 @@
   <!-- Map buttons live outside OpenLayers' overlay container, whose stacking context would keep their tooltips under the observation panel -->
   <div #mapControls class="map-controls"></div>
   <app-observation-panel
-    [observations]="observationList()"
+    [rows]="observationRows()"
     [selection]="showObservationList() ? observationSelection() : null"
     [requestState]="observationRequestState()"
     (retry)="retryObservations()"

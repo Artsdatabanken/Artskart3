@@ -4,6 +4,7 @@ using Artskart3.Core.Application.DTOs;
 using Artskart3.Core.Application.Services;
 using Artskart3.Core.Application.Services.Implementations;
 using Artskart3.Core.Application.Services.Interfaces;
+using Artskart3.Core.Domain.RepositoryInterfaces;
 using Artskart3.Infrastructure.Data;
 using Artskart3.Infrastructure.Persistence.Repositories;
 using Microsoft.EntityFrameworkCore;
@@ -77,7 +78,7 @@ public class FacetAggregationRunner : IFacetAggregationRunner
         var plan = FacetAggregationPlan.Create(filter.Filter, facets, totals, mask);
         var dimensionCounts = new Dictionary<int, int>[facets.Count];
         var totalCounts = new int[totals.Count];
-        var jobs = new List<Func<SearchRepository, CancellationToken, Task>>();
+        var jobs = new List<Func<ISearchRepository, CancellationToken, Task>>();
 
         // Hver jobb skriver bare til sine egne plasser i svaret. Den samlede er tyngst og
         // starter først.
@@ -120,7 +121,7 @@ public class FacetAggregationRunner : IFacetAggregationRunner
     /// forespørselen og hele prosessen.
     /// </summary>
     private async Task RunAsync(
-        IReadOnlyList<Func<SearchRepository, CancellationToken, Task>> jobs, CancellationToken cancellationToken)
+        IReadOnlyList<Func<ISearchRepository, CancellationToken, Task>> jobs, CancellationToken cancellationToken)
     {
         var concurrency = Math.Max(1, _options.MaxConcurrency);
 
@@ -156,26 +157,13 @@ public class FacetAggregationRunner : IFacetAggregationRunner
     }
 
     private async Task RunJobAsync(
-        Func<SearchRepository, CancellationToken, Task> job, SemaphoreSlim gate, CancellationToken cancellationToken)
+        Func<ISearchRepository, CancellationToken, Task> job, SemaphoreSlim gate, CancellationToken cancellationToken)
     {
         await gate.WaitAsync(cancellationToken);
         try
         {
-            await _limiter.RunAsync(async token =>
+            await RunOnOwnContextAsync(async (repository, token) =>
             {
-                // Egen context per jobb, og den lukkes før plassene frigis. Antall åpne
-                // tilkoblinger er derfor aldri høyere enn taket.
-                await using var context = new ArtskartDbContext(_contextOptions);
-
-                var repository = new SearchRepository(
-                    context,
-                    _repositoryLogger,
-                    _paginationOptions,
-                    _areaHierarchy,
-                    _taxonHierarchy,
-                    _cadastralUnits,
-                    _customAreas);
-
                 await job(repository, token);
                 return true;
             }, cancellationToken);
@@ -185,4 +173,25 @@ public class FacetAggregationRunner : IFacetAggregationRunner
             gate.Release();
         }
     }
+
+    /// <inheritdoc />
+    public Task<T> RunOnOwnContextAsync<T>(
+        Func<ISearchRepository, CancellationToken, Task<T>> query, CancellationToken cancellationToken = default) =>
+        _limiter.RunAsync(async token =>
+        {
+            // Egen context per jobb, og den lukkes før plassene frigis. Antall åpne
+            // tilkoblinger er derfor aldri høyere enn taket.
+            await using var context = new ArtskartDbContext(_contextOptions);
+
+            var repository = new SearchRepository(
+                context,
+                _repositoryLogger,
+                _paginationOptions,
+                _areaHierarchy,
+                _taxonHierarchy,
+                _cadastralUnits,
+                _customAreas);
+
+            return await query(repository, token);
+        }, cancellationToken);
 }
