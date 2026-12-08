@@ -29,7 +29,6 @@ import { EXTENT_LINK_PARAM, FILTER_LINK_PARAM, isSavedFilterId, SAVED_FILTER_LIN
 import { FormatNumberPipe } from '../../shared/pipes/format-number.pipe';
 import { FormatFileSizePipe } from '../../shared/pipes/format-file-size.pipe';
 import { FormsModule } from '@angular/forms';
-import { MapPanelStateService } from '../../shared/services/map/map-panel-state.service';
 
 const SKIP_EXPORT_INFO_KEY = 'artskart.export.skipInfoModal';
 const MAX_SHOWN_FILTER_NAME_LENGTH = 60;
@@ -71,7 +70,6 @@ export class HomeComponent {
   private readonly rememberedFilter = inject(RememberedFilterService);
   private readonly route = inject(ActivatedRoute);
   private readonly router = inject(Router);
-  private readonly mapPanelState = inject(MapPanelStateService);
 
   readonly minWidth = this.getCSSVar('--panel-min-width', 300);
   readonly maxWidth = this.getCSSVar('--panel-max-width', 500);
@@ -123,9 +121,6 @@ export class HomeComponent {
 
   constructor() {
     inject(FilterUsageService).start();
-
-    effect(() => this.mapPanelState.setOpen('filter', this.isFilterOpen()));
-    this.destroyRef.onDestroy(() => this.mapPanelState.setOpen('filter', false));
 
     effect(() => {
       const noResults = this.listView()?.hasNoResults() ?? false;

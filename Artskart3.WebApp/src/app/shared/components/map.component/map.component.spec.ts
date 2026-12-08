@@ -47,7 +47,6 @@ import { ArtskartZoomControl } from './controls/zoom.control';
 import type { GeolocationMapControl } from './controls/geolocation.control';
 import { MAP_CONSTANTS } from '@core/constants/map-constants';
 import { MapLayerService } from '@shared/services/map/map-layer.service';
-import { MapPanelStateService } from '@shared/services/map/map-panel-state.service';
 import { ApiClientService } from '@core/services/api-client.service';
 import { LoggingService } from '@shared/logging.service';
 
@@ -1153,23 +1152,6 @@ describe('MapComponent', () => {
       fixture.detectChanges();
       expect(legend.hidden).toBe(false);
       expect(element.querySelector('.map-legend-dropdown')).not.toBeNull();
-    });
-
-    it('reports the observation list and details opening and closing', () => {
-      const state = vi.spyOn(TestBed.inject(MapPanelStateService), 'setOpen');
-      click([{ layerId: 'area-markers-locations', feature: point(1) }]);
-      component.showObservationList.set(true);
-      fixture.detectChanges();
-      expect(state).toHaveBeenLastCalledWith('observation', true);
-      component.showObservationList.set(false);
-      fixture.detectChanges();
-      expect(state).toHaveBeenLastCalledWith('observation', false);
-      component.observationPanel()!.rawId.set('7');
-      fixture.detectChanges();
-      expect(state).toHaveBeenLastCalledWith('observation', true);
-      component.observationPanel()!.rawId.set(null);
-      fixture.detectChanges();
-      expect(state).toHaveBeenLastCalledWith('observation', false);
     });
 
     it('selects the location of a popped out point and describes a polygon location by its polygon', () => {

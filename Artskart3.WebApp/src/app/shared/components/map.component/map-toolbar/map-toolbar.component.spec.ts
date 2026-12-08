@@ -5,7 +5,6 @@ import { provideHttpClientTesting } from '@angular/common/http/testing';
 import { provideTranslateService } from '@ngx-translate/core';
 
 import { MapToolbarComponent } from './map-toolbar.component';
-import { MapPanelStateService } from '@shared/services/map/map-panel-state.service';
 
 describe('MapToolbarComponent', () => {
   let component: MapToolbarComponent;
@@ -51,70 +50,129 @@ describe('MapToolbarComponent', () => {
     expect(legendOpen()).toBe(false);
   });
 
-  it.each([
-    ['map', '#map-types-heading', 'filter'],
-    ['layers', '#map-layers-heading', 'feedback'],
-    ['tune', '.clustering-setting', 'navigation'],
-    ['layers', '#map-layers-heading', 'observation'],
-  ] as const)('closes the %s menu (%s) and legend when %s opens on mobile', (icon, selector, panel) => {
-    vi.stubGlobal('matchMedia', () => ({ matches: true, addEventListener: vi.fn(), removeEventListener: vi.fn() }));
-    fixture = TestBed.createComponent(MapToolbarComponent);
-    fixture.detectChanges();
-    const element: HTMLElement = fixture.nativeElement;
-    const buttonFor = (name: string) => element.querySelector<HTMLElement>(`adb-icon-button:has(adb-icon[name="${name}"])`)!;
-    buttonFor('list').click();
-    buttonFor(icon).click();
-    fixture.detectChanges();
-    expect(element.querySelector(selector)).not.toBeNull();
-    expect(element.querySelector('.map-legend-dropdown')).not.toBeNull();
+  describe('closing the menus', () => {
+    const MAP_TYPES = '#map-types-heading';
+    const LAYERS = '#map-layers-heading';
+    const SETTINGS = '.clustering-setting';
+    const LEGEND = '.map-legend-dropdown';
+    const isShown = (selector: string) => fixture.nativeElement.querySelector(selector) !== null;
+    const useMobileWidth = (mobile: boolean) => vi.stubGlobal('matchMedia', () => ({ matches: mobile }));
 
-    const panels = TestBed.inject(MapPanelStateService);
-    panels.setOpen(panel, true);
-    fixture.detectChanges();
-    expect(element.querySelector(selector)).toBeNull();
-    expect(element.querySelector('.map-legend-dropdown')).toBeNull();
+    const open = (...icons: string[]) => {
+      fixture = TestBed.createComponent(MapToolbarComponent);
+      fixture.detectChanges();
+      for (const icon of icons) {
+        (fixture.nativeElement.querySelector(`adb-icon-button:has(adb-icon[name="${icon}"])`) as HTMLElement).click();
+      }
+      fixture.detectChanges();
+    };
 
-    panels.setOpen(panel, false);
-    fixture.detectChanges();
-    expect(element.querySelector(selector)).toBeNull();
-    expect(element.querySelector('.map-legend-dropdown')).toBeNull();
-    buttonFor(icon).click();
-    buttonFor('list').click();
-    fixture.detectChanges();
-    expect(element.querySelector(selector)).not.toBeNull();
-    expect(element.querySelector('.map-legend-dropdown')).not.toBeNull();
-  });
+    const clickOutside = (init: MouseEventInit = {}) => {
+      document.body.dispatchEvent(new MouseEvent('click', { bubbles: true, ...init }));
+      fixture.detectChanges();
+    };
 
-  it('keeps menus open on desktop until a panel is open at mobile width', () => {
-    let change: ((event: { matches: boolean }) => void) | undefined;
-    vi.stubGlobal('matchMedia', () => ({
-      matches: false,
-      addEventListener: (_: string, listener: (event: { matches: boolean }) => void) => (change = listener),
-      removeEventListener: vi.fn(),
-    }));
-    fixture = TestBed.createComponent(MapToolbarComponent);
-    fixture.detectChanges();
-    const element: HTMLElement = fixture.nativeElement;
-    element.querySelector<HTMLElement>('adb-icon-button[aria-label="mapToolbar.layersAriaLabel"]')!.click();
-    element.querySelector<HTMLElement>('adb-icon-button[aria-label="mapToolbar.legendHeading"]')!.click();
-    fixture.detectChanges();
-    const panels = TestBed.inject(MapPanelStateService);
-    panels.setOpen('feedback', true);
-    fixture.detectChanges();
-    expect(element.querySelector('#map-layers-heading')).not.toBeNull();
-    expect(element.querySelector('.map-legend-dropdown')).not.toBeNull();
-    change!({ matches: true });
-    fixture.detectChanges();
-    expect(element.querySelector('#map-layers-heading')).toBeNull();
-    expect(element.querySelector('.map-legend-dropdown')).toBeNull();
-    panels.setOpen('filter', true);
-    panels.setOpen('feedback', false);
-    fixture.detectChanges();
-    expect(panels.closeMapMenus()).toBe(true);
-    panels.setOpen('filter', false);
-    fixture.detectChanges();
-    expect(element.querySelector('#map-layers-heading')).toBeNull();
-    expect(element.querySelector('.map-legend-dropdown')).toBeNull();
+    it('closes the open menu and the legend on a click outside the toolbar on mobile', () => {
+      useMobileWidth(true);
+      open('list', 'layers');
+      expect(isShown(LAYERS)).toBe(true);
+      expect(isShown(LEGEND)).toBe(true);
+
+      clickOutside();
+
+      expect(isShown(LAYERS)).toBe(false);
+      expect(isShown(LEGEND)).toBe(false);
+    });
+
+    it.each([
+      ['map', MAP_TYPES],
+      ['layers', LAYERS],
+      ['tune', SETTINGS],
+    ])('closes the %s menu but not the legend on a click outside the toolbar on desktop', (icon, selector) => {
+      useMobileWidth(false);
+      open('list', icon);
+      expect(isShown(selector)).toBe(true);
+
+      clickOutside();
+
+      expect(isShown(selector)).toBe(false);
+      expect(isShown(LEGEND)).toBe(true);
+    });
+
+    it('keeps the menu open on a click inside it', () => {
+      useMobileWidth(true);
+      open('list', 'layers');
+
+      fixture.nativeElement.querySelector(LAYERS).dispatchEvent(new MouseEvent('click', { bubbles: true, detail: 1 }));
+      fixture.detectChanges();
+
+      expect(isShown(LAYERS)).toBe(true);
+      expect(isShown(LEGEND)).toBe(true);
+    });
+
+    it('ignores a click that ends a drag, but not a click from the keyboard', () => {
+      useMobileWidth(true);
+      open('list', 'layers');
+      document.body.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, clientX: 100, clientY: 100 }));
+
+      clickOutside({ detail: 1, clientX: 160, clientY: 100 });
+      expect(isShown(LAYERS)).toBe(true);
+      expect(isShown(LEGEND)).toBe(true);
+
+      clickOutside({ detail: 0 });
+      expect(isShown(LAYERS)).toBe(false);
+      expect(isShown(LEGEND)).toBe(false);
+    });
+
+    it('closes the menus when the toolbar is hidden, and leaves them closed when it is shown again', () => {
+      let reportSize: (width: number) => void = () => undefined;
+      vi.stubGlobal(
+        'ResizeObserver',
+        class {
+          constructor(callback: ResizeObserverCallback) {
+            reportSize = (width) => callback([{ contentRect: { width } } as ResizeObserverEntry], this as unknown as ResizeObserver);
+          }
+          observe = () => undefined;
+          disconnect = () => undefined;
+        },
+      );
+      open('list', 'layers');
+
+      reportSize(0);
+      fixture.detectChanges();
+      expect(isShown(LAYERS)).toBe(false);
+      expect(isShown(LEGEND)).toBe(false);
+
+      reportSize(400);
+      fixture.detectChanges();
+      expect(isShown(LAYERS)).toBe(false);
+      expect(isShown(LEGEND)).toBe(false);
+    });
+
+    it('closes only the menu that Escape is pressed in, and keeps Escape from reaching the page', () => {
+      open('list', 'layers');
+      const reachedPage = vi.fn();
+      document.addEventListener('keydown', reachedPage);
+      const pressEscapeIn = (selector: string) => {
+        fixture.nativeElement.querySelector(selector).dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+        fixture.detectChanges();
+      };
+
+      try {
+        pressEscapeIn(LEGEND);
+        expect(isShown(LEGEND)).toBe(false);
+        expect(isShown(LAYERS)).toBe(true);
+
+        pressEscapeIn(LAYERS);
+        expect(isShown(LAYERS)).toBe(false);
+        expect(reachedPage).not.toHaveBeenCalled();
+
+        pressEscapeIn('adb-icon-button');
+        expect(reachedPage).toHaveBeenCalledTimes(1);
+      } finally {
+        document.removeEventListener('keydown', reachedPage);
+      }
+    });
   });
 
   it('gives each toolbar button a tooltip', () => {

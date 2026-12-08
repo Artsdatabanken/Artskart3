@@ -1,6 +1,5 @@
-import { Component, CUSTOM_ELEMENTS_SCHEMA, DestroyRef, effect, ElementRef, inject, signal, viewChild } from '@angular/core';
+import { Component, CUSTOM_ELEMENTS_SCHEMA, ElementRef, signal, viewChild } from '@angular/core';
 import { TranslateModule } from '@ngx-translate/core';
-import { MapPanelStateService } from '../../services/map/map-panel-state.service';
 
 @Component({
   selector: 'app-feedback-panel',
@@ -22,14 +21,8 @@ export class FeedbackPanelComponent {
 
   readonly isOpen = signal(false);
 
-  private readonly mapPanelState = inject(MapPanelStateService);
-  private readonly syncPanelState = effect(() => this.mapPanelState.setOpen('feedback', this.isOpen()));
   private readonly tabButton = viewChild.required<ElementRef<HTMLButtonElement>>('tabButton');
   private readonly heading = viewChild.required<ElementRef<HTMLElement>>('heading');
-
-  constructor() {
-    inject(DestroyRef).onDestroy(() => this.mapPanelState.setOpen('feedback', false));
-  }
 
   toggle(): void {
     if (this.isOpen()) {
