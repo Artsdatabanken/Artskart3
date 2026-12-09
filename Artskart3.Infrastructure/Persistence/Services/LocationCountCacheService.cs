@@ -366,10 +366,12 @@ public class LocationCountCacheService : ILocationCountCacheService
         CancellationToken cancellationToken)
     {
         var dimensionId = dimension.DimensionId;
-        // Kompileres per kall, så hvert oppslag får en plan formet etter sin egen størrelse.
+        // Kompileres per kall og uten minnetilbakemelding, så hvert oppslag får plan og minne etter
+        // sin egen størrelse.
         var query = _context.Set<LocationCountCacheLevel1>()
             .AsNoTracking()
             .TagWith(QueryHintInterceptor.RecompileTag)
+            .TagWith(QueryHintInterceptor.NoGrantFeedbackTag)
             .Where(r => r.DimensionId == dimensionId);
 
         var singleBucket = dimension.Buckets is { Length: 1 };

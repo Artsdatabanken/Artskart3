@@ -270,13 +270,18 @@ public class LocationCountCacheIntegrationTests : IAsyncLifetime
     }
 
     /// <summary>
-    /// Hintet legges på av QueryHintInterceptor, som testkonteksten ellers ikke har. Testen viser at
-    /// oppslaget sendes med RECOMPILE, og at SQL Server godtar det med flere bøtter og utsnitt.
+    /// Hintene legges på av QueryHintInterceptor, som testkonteksten ellers ikke har. Testen viser at
+    /// oppslaget sendes med RECOMPILE og uten minnetilbakemelding, og at SQL Server godtar det med
+    /// én bøtte, noen få og en lang liste, i et utsnitt.
     /// </summary>
-    [Fact]
-    public async Task Oppslaget_kjoeres_med_RECOMPILE()
+    [Theory]
+    [InlineData(1)]
+    [InlineData(2)]
+    [InlineData(150)]
+    public async Task Oppslaget_kjoeres_med_RECOMPILE_uten_minnetilbakemelding(int antallBoetter)
     {
         await BuildAsync(TaksongruppeDimensjon, r => r.TaxonGroupId);
+        int[] taksongrupper = [TaksongruppeA, TaksongruppeB, .. Enumerable.Range(990_000, 148)];
 
         var recorder = new CommandRecorder();
         await using var medHint = new ArtskartDbContext(new DbContextOptionsBuilder<ArtskartDbContext>()
@@ -289,13 +294,16 @@ public class LocationCountCacheIntegrationTests : IAsyncLifetime
 
         var resultat = await tjeneste.TryGetTopLocationsAsync(new LocationSearchFilterDto
         {
-            TaxonGroupIds = [TaksongruppeA, TaksongruppeB],
+            TaxonGroupIds = taksongrupper[..antallBoetter],
             Envelope = NaertUtsnitt(),
         }, 100_000);
 
         resultat.Should().NotBeNull("ellers ble oppslaget aldri kjørt");
         recorder.Commands.Where(sql => sql.Contains("[LocationCountCacheLevel1]"))
-            .Should().NotBeEmpty().And.OnlyContain(sql => sql.Contains("OPTION (RECOMPILE)"));
+            .Should().NotBeEmpty().And.OnlyContain(sql =>
+                sql.Contains("OPTION (RECOMPILE, ")
+                && sql.Contains("DISABLE_BATCH_MODE_MEMORY_GRANT_FEEDBACK")
+                && sql.Contains("DISABLE_ROW_MODE_MEMORY_GRANT_FEEDBACK"));
     }
 
     /// <summary>
