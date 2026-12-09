@@ -74,6 +74,12 @@ public sealed class UtsnittFlaterIntegrationTests
             SYSUTCDATETIME(), SYSUTCDATETIME(), 0);
         DECLARE @punktInn int = SCOPE_IDENTITY();
 
+        -- Lokalitet uten geometri inne i utsnittet. GeometryTypeId blir 0, ikke punkt.
+        INSERT INTO dbo.Location (LookupId, NodeId, East, North, TimeStamp, Geometry, CreatedAt, UpdatedAt, IsDeleted)
+        VALUES ('{NodeId}_uten_geometri', {NodeId}, 606000, 6606000, SYSUTCDATETIME(),
+            NULL, SYSUTCDATETIME(), SYSUTCDATETIME(), 0);
+        DECLARE @utenGeometri int = SCOPE_IDENTITY();
+
         DECLARE @taxon int = (SELECT TOP 1 Id FROM dbo.Taxon ORDER BY Id);
         DECLARE @basis int = (SELECT TOP 1 Id FROM dbo.BasisOfRecord ORDER BY Id);
         DECLARE @gruppe int = (SELECT TOP 1 Id FROM dbo.TaxonGroup ORDER BY Id);
@@ -88,16 +94,17 @@ public sealed class UtsnittFlaterIntegrationTests
         FROM (VALUES
             (-{NodeId}1, @flateInn),
             (-{NodeId}2, @flateUt),
-            (-{NodeId}3, @punktInn)
+            (-{NodeId}3, @punktInn),
+            (-{NodeId}4, @utenGeometri)
         ) AS v(ObservationId, LocationId);
 
-        SELECT @flateInn AS FlateInn, @flateUt AS FlateUt, @punktInn AS PunktInn;
+        SELECT @flateInn AS FlateInn, @flateUt AS FlateUt, @punktInn AS PunktInn, @utenGeometri AS UtenGeometri;
         """;
 
     /// <summary>
     /// Kjører søket i en transaksjon som rulles tilbake. Gir lokalitets-id-ene søket fant.
     /// </summary>
-    private async Task<(int FlateInn, int FlateUt, int PunktInn, int[] Funnet)> Søk()
+    private async Task<(int FlateInn, int FlateUt, int PunktInn, int UtenGeometri, int[] Funnet)> Søk()
     {
         await using var tilkobling = new SqlConnection(_db.ConnectionString);
         await tilkobling.OpenAsync();
@@ -114,7 +121,7 @@ public sealed class UtsnittFlaterIntegrationTests
             srid = await les.ExecuteScalarAsync() as int? ?? 25833;
         }
 
-        int flateInn, flateUt, punktInn;
+        int flateInn, flateUt, punktInn, utenGeometri;
 
         await using (var kommando = new SqlCommand(Såkorn(srid), tilkobling, transaksjon))
         await using (var leser = await kommando.ExecuteReaderAsync())
@@ -124,6 +131,7 @@ public sealed class UtsnittFlaterIntegrationTests
             flateInn = leser.GetInt32(0);
             flateUt = leser.GetInt32(1);
             punktInn = leser.GetInt32(2);
+            utenGeometri = leser.GetInt32(3);
         }
 
         var valg = new DbContextOptionsBuilder<ArtskartDbContext>()
@@ -150,7 +158,7 @@ public sealed class UtsnittFlaterIntegrationTests
 
         await transaksjon.RollbackAsync();
 
-        return (flateInn, flateUt, punktInn, [.. treff.Select(x => x.Id)]);
+        return (flateInn, flateUt, punktInn, utenGeometri, [.. treff.Select(x => x.Id)]);
     }
 
     /// <summary>
@@ -160,7 +168,7 @@ public sealed class UtsnittFlaterIntegrationTests
     [Fact]
     public async Task Finner_en_flate_som_nar_inn_i_utsnittet()
     {
-        var (flateInn, _, _, funnet) = await Søk();
+        var (flateInn, _, _, _, funnet) = await Søk();
 
         funnet.Should().Contain(flateInn,
             "flaten dekker 605 000–640 000 i øst og når inn i utsnittet, selv om East/North ligger utenfor");
@@ -170,9 +178,18 @@ public sealed class UtsnittFlaterIntegrationTests
     [Fact]
     public async Task Finner_fortsatt_punktet_inne_i_utsnittet()
     {
-        var (_, _, punktInn, funnet) = await Søk();
+        var (_, _, punktInn, _, funnet) = await Søk();
 
         funnet.Should().Contain(punktInn);
+    }
+
+    /// <summary>Uten geometri finnes bare East/North å gå etter.</summary>
+    [Fact]
+    public async Task Finner_en_lokalitet_uten_geometri_inne_i_utsnittet()
+    {
+        var (_, _, _, utenGeometri, funnet) = await Søk();
+
+        funnet.Should().Contain(utenGeometri);
     }
 
     /// <summary>
@@ -182,7 +199,7 @@ public sealed class UtsnittFlaterIntegrationTests
     [Fact]
     public async Task Tar_ikke_med_en_flate_utenfor_utsnittet()
     {
-        var (_, flateUt, _, funnet) = await Søk();
+        var (_, flateUt, _, _, funnet) = await Søk();
 
         funnet.Should().NotContain(flateUt);
     }

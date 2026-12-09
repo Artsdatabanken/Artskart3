@@ -1106,6 +1106,17 @@ public class SearchRepository : ISearchRepository
     }
 
     /// <summary>
+    /// Største utsnitt (150 × 150 km) der lokasjonssøket gjenbruker en bufret plan. En plan
+    /// kompilert for et smalt filter i et større utsnitt gjør brede filtre i små utsnitt flere
+    /// ganger tregere.
+    /// </summary>
+    private const double MaxEnvelopeAreaForCachedPlan = 150_000d * 150_000d;
+
+    public static bool NeedsRecompileForEnvelope(EnvelopeDto? envelope) =>
+        envelope != null
+        && (envelope.MaxX - envelope.MinX) * (envelope.MaxY - envelope.MinY) > MaxEnvelopeAreaForCachedPlan;
+
+    /// <summary>
     /// Samme regel for fasett-tellingene. Masken sjekkes også, for en bool-fasett legger til
     /// et filter som ikke står i <paramref name="filter"/>.
     /// </summary>
@@ -1372,18 +1383,22 @@ public class SearchRepository : ISearchRepository
         // søket. Det er 75 999 av 5 100 794 lokaliteter (1,5 %), men de bærer 3,9
         // millioner observasjoner.
         //
-        // DELT I TO MED VILJE. Punktene beholder East/North-predikatet, som er eksakt for
-        // et punkt og treffer IX_Location_GeometryTypeEastNorth. Bare de 1,5 % går
-        // gjennom det spatiale indekset. Å kjøre alt gjennom STIntersects ville gjort den
-        // vanlige spørringen dyrere for å rette noe som bare gjelder flatene.
-        var locationIds = punktTreff
-            .Where(l => l.GeometryTypeId == LocationGeometryType.Point || l.Geometry == null)
-            .Select(l => l.Id)
-            .Union(_context.Set<Location>()
-                .Where(l => l.GeometryTypeId != LocationGeometryType.Point
-                            && l.Geometry != null
-                            && l.Geometry.Intersects(utsnitt))
-                .Select(l => l.Id));
+        // Begge grenene søker i IX_Location_GeometryTypeEastNorth. OR-en holder
+        // optimalisereren unna det spatiale indekset: det inneholder også alle punktene,
+        // så et stort utsnitt henter millioner av kandidater derfra.
+        var punkter = punktTreff
+            .Where(l => l.GeometryTypeId == LocationGeometryType.Point)
+            .Select(l => l.Id);
+
+        var ikkePunkter = _context.Set<Location>()
+            .Where(l => l.GeometryTypeId != LocationGeometryType.Point
+                        && ((l.Geometry == null
+                             && l.East >= minX && l.East <= maxX
+                             && l.North >= minY && l.North <= maxY)
+                            || (l.Geometry != null && l.Geometry.Intersects(utsnitt))))
+            .Select(l => l.Id);
+
+        var locationIds = punkter.Concat(ikkePunkter);
 
         return query.Where(idx => idx.LocationId.HasValue && locationIds.Contains(idx.LocationId.Value));
     }
@@ -1983,7 +1998,7 @@ public class SearchRepository : ISearchRepository
                 .AsNoTracking()
                 .Where(idx => idx.LocationId != null);
 
-            if (NeedsRecompileWithLocationBasedAreas(filter))
+            if (NeedsRecompileForEnvelope(filter.Envelope) || NeedsRecompileWithLocationBasedAreas(filter))
             {
                 indexQuery = indexQuery.TagWith(QueryHintInterceptor.RecompileTag);
             }
