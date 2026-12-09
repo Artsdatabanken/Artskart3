@@ -6,6 +6,7 @@ using Artskart3.Core.Application.Services.Interfaces;
 using Artskart3.Core.Domain.BusinessModels;
 using Artskart3.Core.Domain.Entities;
 using Artskart3.Core.Domain.Enums;
+using Artskart3.Infrastructure.Data.Interceptors;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
@@ -365,8 +366,12 @@ public class LocationCountCacheService : ILocationCountCacheService
         CancellationToken cancellationToken)
     {
         var dimensionId = dimension.DimensionId;
+        // Kompileres per kall og uten minnetilbakemelding, så hvert oppslag får plan og minne etter
+        // sin egen størrelse.
         var query = _context.Set<LocationCountCacheLevel1>()
             .AsNoTracking()
+            .TagWith(QueryHintInterceptor.RecompileTag)
+            .TagWith(QueryHintInterceptor.NoGrantFeedbackTag)
             .Where(r => r.DimensionId == dimensionId);
 
         var singleBucket = dimension.Buckets is { Length: 1 };

@@ -29,9 +29,12 @@
 #
 # HVORFOR AKKURAT DISSE
 # Frontend henter lokasjoner foerst fra OpenLayers-zoom 11 (ZoomConfig, ApiZoomLevel
-# .LocationPoints). Det stoerste utsnittet endepunktet noen gang faar er dermed
-# 185 x 103 km — maalt i kartet, ikke antatt. Alt over det er en kallform som ikke
-# finnes.
+# .LocationPoints), der utsnittet er hoeyst 185 x 103 km — maalt i kartet, ikke antatt.
+#
+# Unntaket er direkte klustering (DIRECT_CLUSTER_MAX_LOCATIONS i map.component.ts).
+# Gir filteret hoeyst 10 000 lokasjoner etter LocationCount, viser kartet lokasjonene
+# paa alle zoomnivaaer og henter dem med hele kartutsnittet, ogsaa hele landet. Den
+# kallformen har sin egen gruppe, direkte, og kjoeres bare for slike filtre.
 #
 # De gamle utsnittene var norge (1200 x 1510 km) og trondelag (200 x 200 km), begge
 # over taket, pluss oslo paa 40 km. Verre: omraadefixturene laa ingen steder i
@@ -39,7 +42,7 @@
 # lokasjoner der. 419 av 777 oslo-case maalte altsaa et tomt svar, og fylke:tung
 # brukte 2005 ms paa aa returnere ingenting.
 #
-# TO GRUPPER
+# TRE GRUPPER
 # store  - fire utsnitt der endepunktet har mest aa gjoere. oslo, trondheim og
 #          trollheimen ligger over MaxResults og returnerer 100 000 rader uansett
 #          hvor mange lokasjoner utsnittet inneholder. kristiansand ligger like
@@ -50,10 +53,13 @@
 # stige  - tolv mindre utsnitt valgt slik at de gir ca. 50 000, 10 000, 1 000 og
 #          100 lokasjoner, tre av hver. De maaler hvordan endepunktet skalerer med
 #          tetthet, ikke med filter.
+# direkte - hele landet og en landsdel, for filtre med hoeyst 10 000 lokasjoner.
+#          direkte-norge er utsnittet kartet sendte paa fylkesnivaa. Med et selektivt
+#          filter er det her utsnittsfilteret koster mest i forhold til svaret.
 #
 # Alle utsnitt er disjunkte, saa ingen maaling kan lese data en tidligere maaling
-# nettopp varmet opp. Eneste unntak er trollheimen/trondheim, som overlapper fordi
-# begge er hentet direkte fra kartet.
+# nettopp varmet opp. Unntakene er trollheimen/trondheim, som overlapper fordi begge
+# er hentet direkte fra kartet, og de to direkte-utsnittene, som dekker de andre.
 #
 # Lokasjonstallene er hvor mange lokasjoner som FINNES i utsnittet, ikke hvor mange
 # endepunktet returnerer. MaxResults er 100 000 (LocationSearchFilterDto), saa alt
@@ -86,6 +92,10 @@ $script:PerfEnvelopes = [ordered]@{
     mjosa100     = @{ minX =  208000; maxX =  210000; minY = 6838000; maxY = 6840000 }  #     101
     namdal100    = @{ minX =  330000; maxX =  331000; minY = 7112000; maxY = 7113000 }  #     100
     telemark100  = @{ minX =  126000; maxX =  127000; minY = 6593000; maxY = 6594000 }  #     100
+
+    # direkte: bare for filtre med hoeyst 10 000 lokasjoner, se Get-PerfDirectClusterCaseKeys
+    'direkte-norge'    = @{ minX = -1090701; maxX = 2071015; minY = 5863864; maxY = 8342874 }  # 3 161 x 2 479 km
+    'direkte-landsdel' = @{ minX =   100000; maxX =  400000; minY = 6550000; maxY = 6850000 }  #   300 x 300 km
 }
 
 # Matrikkelenheter (gaards- og bruksnummer) for matrikkel-laget i Cases.ps1.
@@ -290,6 +300,44 @@ function New-PerfHiddenDimension {
         New-PerfTier -Key 'skjult:alle' -Role 'tung' -Label 'alle funn, ogsaa skjulte' -Filter @{ hiddenObservations = 'Include' }
     )
     return New-PerfDimension -Name 'skjult' -Tiers $tiers
+}
+
+# Sjeldne kombinasjoner av vanlige verdier for sjelden-laget i Cases.ps1.
+#
+# Par-laget kombinerer bare nivaaer med samme rolle, og nivaaene er valgt etter hvor
+# mange treff verdien har alene. Et par der begge verdiene er vanlige, men nesten
+# aldri forekommer sammen, finnes derfor ikke der. Det er nettopp der anslagene
+# bommer: optimizeren regner med gjennomsnittet per kombinasjon (395 310 for fugler +
+# SE, mot 663 faktiske) og velger en plan som leser datoindeksen til TOP-en er fylt.
+# Null treff er verst, for da leses hele indeksen.
+#
+# HAANDPLUKKET, IKKE OPPDAGET
+# Konstanter, som de skjulte funnene, saa de ikke bytter identitet ved -RefreshFixtures.
+# Taksongrupper kommer fra taksonomien, kategorier og funntyper fra
+# SeedReferenceData, saa id-ene er de samme i alle miljoeer. Alle har hoeyst 10 000
+# lokasjoner og kjoeres derfor ogsaa paa direkte-utsnittene.
+#
+# Tallene er observasjoner per verdi alene og sammen, og lokasjoner sammen, maalt mot
+# Artskart3TestMigrations 09.12.2026. De staar som dokumentasjon - koden bruker dem ikke.
+$script:PerfRarePairs = [ordered]@{
+    'fugler-se'         = @{ Label = 'Fugler + Svaert hoey risiko';          Filter = @{ taxonGroupIds = @(8);  categoryIds = @(8) } }        # 35,9M + 529k:   663 obs, 133 lok
+    'fugler-null'       = @{ Label = 'Fugler + Potensielt hoey risiko';      Filter = @{ taxonGroupIds = @(8);  categoryIds = @(6) } }        # 35,9M + 113k:     0
+    'fisker-saarbar'    = @{ Label = 'Fisker + Saarbar';                     Filter = @{ taxonGroupIds = @(50); categoryIds = @(12) } }       #  1,3M + 4,8M: 1 335 obs, 529 lok
+    'sommerfugler-null' = @{ Label = 'Sommerfugler + Svaert hoey risiko';    Filter = @{ taxonGroupIds = @(25); categoryIds = @(8) } }        #  2,2M + 529k:     0
+    'karplanter-maskin' = @{ Label = 'Karplanter + machine_observation';     Filter = @{ taxonGroupIds = @(19); basisOfRecordIds = @(11) } }  #  9,4M + 898k:    64 obs,  29 lok
+}
+
+function New-PerfRarePairDimension {
+    <#
+        De sjeldne parene som en dimensjon, for sjelden-laget i Cases.ps1. Hvert nivaa
+        er et helt par. Utenfor fixtures.dimensions av samme grunn som matrikkelen, se
+        New-PerfCadastralDimension.
+    #>
+    $tiers = foreach ($navn in $script:PerfRarePairs.Keys) {
+        $par = $script:PerfRarePairs[$navn]
+        New-PerfTier -Key "sjelden:$navn" -Role 'annen' -Label $par.Label -Filter $par.Filter
+    }
+    return New-PerfDimension -Name 'sjelden' -Tiers @($tiers)
 }
 
 function ConvertTo-PerfHashtable {
@@ -828,6 +876,7 @@ function New-PerfFixtures {
         historisk  = New-PerfHistoricalAreaDimension
         egendefinert = New-PerfCustomAreaDimension
         skjult     = New-PerfHiddenDimension
+        sjelden    = New-PerfRarePairDimension
     }
 
     $antallNivaa = ($fixtures.dimensions | ForEach-Object { $_.tiers.Count } | Measure-Object -Sum).Sum
@@ -850,7 +899,8 @@ function Get-PerfFixtureSet {
         forkaster alle baselinjer. Derfor overstyres de alltid fra $PerfEnvelopes.
         Det samme gjelder matrikkelenhetene i $PerfCadastralUnits, de historiske
         omraadene i $PerfHistoricalAreas, de egendefinerte omraadene i
-        $PerfCustomAreas og de skjulte funnene i New-PerfHiddenDimension.
+        $PerfCustomAreas, de skjulte funnene i New-PerfHiddenDimension og de sjeldne
+        parene i $PerfRarePairs.
     #>
     param(
         [Parameter(Mandatory)] [string] $Path,
@@ -885,6 +935,10 @@ function Get-PerfFixtureSet {
 
         $skjult = New-PerfHiddenDimension | ConvertTo-Json -Depth 8 | ConvertFrom-Json
         $fixtures | Add-Member -NotePropertyName 'skjult' -NotePropertyValue $skjult -Force
+
+        $sjelden = New-PerfRarePairDimension | ConvertTo-Json -Depth 8 | ConvertFrom-Json
+        $fixtures | Add-Member -NotePropertyName 'sjelden' -NotePropertyValue $sjelden -Force
+        Write-Host ("  Sjeldne par fra Fixtures.ps1: {0}" -f $script:PerfRarePairs.Count) -ForegroundColor DarkGray
         return $fixtures
     }
 

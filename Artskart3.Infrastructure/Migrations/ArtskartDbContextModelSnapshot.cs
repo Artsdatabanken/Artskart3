@@ -1953,36 +1953,58 @@ namespace Artskart3.Infrastructure.Migrations
                     SqlServerIndexBuilderExtensions.UseDataCompression(b.HasIndex(new[] { "LocationId", "CategoryId" }, "IX_LocationId"), DataCompressionType.Page);
                     SqlServerIndexBuilderExtensions.IncludeProperties(b.HasIndex(new[] { "LocationId", "CategoryId" }, "IX_LocationId"), new[] { "DateTimeCollected", "BasisOfRecordId", "TaxonId", "TaxonGroupId", "YearCollected", "MonthCollected", "Id", "HiddenByAnnotation" });
 
-                    b.HasIndex(new[] { "BasisOfRecordId" }, "IX_Observation_BasisOfRecordId");
+                    b.HasIndex(new[] { "BasisOfRecordId", "DateTimeCollected" }, "IX_Observation_BasisOfRecordId");
 
-                    b.HasIndex(new[] { "CategoryId" }, "IX_Observation_CategoryId");
+                    SqlServerIndexBuilderExtensions.UseDataCompression(b.HasIndex(new[] { "BasisOfRecordId", "DateTimeCollected" }, "IX_Observation_BasisOfRecordId"), DataCompressionType.Page);
+
+                    b.HasIndex(new[] { "CategoryId", "DateTimeCollected" }, "IX_Observation_CategoryId");
+
+                    SqlServerIndexBuilderExtensions.UseDataCompression(b.HasIndex(new[] { "CategoryId", "DateTimeCollected" }, "IX_Observation_CategoryId"), DataCompressionType.Page);
 
                     b.HasIndex(new[] { "CoordinatePrecisionInMeters" }, "IX_Observation_CoordinatePrecisionInMeters");
+
+                    b.HasIndex(new[] { "DatasetOrgId", "DateTimeCollected" }, "IX_Observation_DatasetOrgId");
+
+                    SqlServerIndexBuilderExtensions.UseDataCompression(b.HasIndex(new[] { "DatasetOrgId", "DateTimeCollected" }, "IX_Observation_DatasetOrgId"), DataCompressionType.Page);
 
                     b.HasIndex(new[] { "DateLastModified" }, "IX_Observation_DateLastModified");
 
                     b.HasIndex(new[] { "DateTimeCollected" }, "IX_Observation_DateTimeCollected");
 
+                    b.HasIndex(new[] { "InstitutionOrgId", "DateTimeCollected" }, "IX_Observation_InstitutionOrgId");
+
+                    SqlServerIndexBuilderExtensions.UseDataCompression(b.HasIndex(new[] { "InstitutionOrgId", "DateTimeCollected" }, "IX_Observation_InstitutionOrgId"), DataCompressionType.Page);
+
                     b.HasIndex(new[] { "LocationId" }, "IX_Observation_LocationId");
 
                     b.HasIndex(new[] { "LocationId", "HasErrors", "HasAnnotations" }, "IX_Observation_LocationId_HasErrors_HasAnnotations");
 
-                    b.HasIndex(new[] { "MonthCollected" }, "IX_Observation_MonthCollected");
+                    b.HasIndex(new[] { "MonthCollected", "DateTimeCollected" }, "IX_Observation_MonthCollected");
+
+                    SqlServerIndexBuilderExtensions.UseDataCompression(b.HasIndex(new[] { "MonthCollected", "DateTimeCollected" }, "IX_Observation_MonthCollected"), DataCompressionType.Page);
 
                     b.HasIndex(new[] { "NodeId", "OccurrenceId" }, "IX_Observation_NodeId_OccurrenceId");
 
                     SqlServerIndexBuilderExtensions.UseDataCompression(b.HasIndex(new[] { "NodeId", "OccurrenceId" }, "IX_Observation_NodeId_OccurrenceId"), DataCompressionType.Page);
                     SqlServerIndexBuilderExtensions.IncludeProperties(b.HasIndex(new[] { "NodeId", "OccurrenceId" }, "IX_Observation_NodeId_OccurrenceId"), new[] { "ProxyId", "HashCode", "ProcessEngineId" });
 
+                    b.HasIndex(new[] { "OccurrenceId" }, "IX_Observation_OccurrenceId");
+
+                    SqlServerIndexBuilderExtensions.UseDataCompression(b.HasIndex(new[] { "OccurrenceId" }, "IX_Observation_OccurrenceId"), DataCompressionType.Page);
+
                     b.HasIndex(new[] { "ProxyId" }, "IX_Observation_ProxyId");
 
                     SqlServerIndexBuilderExtensions.UseDataCompression(b.HasIndex(new[] { "ProxyId" }, "IX_Observation_ProxyId"), DataCompressionType.Page);
 
-                    b.HasIndex(new[] { "TaxonGroupId" }, "IX_Observation_TaxonGroupId");
+                    b.HasIndex(new[] { "TaxonGroupId", "DateTimeCollected" }, "IX_Observation_TaxonGroupId");
+
+                    SqlServerIndexBuilderExtensions.UseDataCompression(b.HasIndex(new[] { "TaxonGroupId", "DateTimeCollected" }, "IX_Observation_TaxonGroupId"), DataCompressionType.Page);
 
                     b.HasIndex(new[] { "TaxonGroupId", "LocationId" }, "IX_Observation_TaxonGroupId_LocationId");
 
-                    b.HasIndex(new[] { "TaxonId" }, "IX_Observation_TaxonId");
+                    b.HasIndex(new[] { "TaxonId", "DateTimeCollected" }, "IX_Observation_TaxonId");
+
+                    SqlServerIndexBuilderExtensions.UseDataCompression(b.HasIndex(new[] { "TaxonId", "DateTimeCollected" }, "IX_Observation_TaxonId"), DataCompressionType.Page);
 
                     b.HasIndex(new[] { "YearCollected" }, "IX_Observation_YearCollected");
 

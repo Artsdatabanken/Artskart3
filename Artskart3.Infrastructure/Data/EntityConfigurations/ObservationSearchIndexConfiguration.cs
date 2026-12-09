@@ -16,21 +16,31 @@ public class ObservationSearchIndexConfiguration : IEntityTypeConfiguration<Obse
     {
         // Single column indexes for individual filters
         builder.HasIndex(o => o.LocationId, "IX_Observation_LocationId");
-        builder.HasIndex(o => o.TaxonGroupId, "IX_Observation_TaxonGroupId");
-        builder.HasIndex(o => o.MonthCollected, "IX_Observation_MonthCollected");
-        builder.HasIndex(o => o.CategoryId, "IX_Observation_CategoryId");
-        builder.HasIndex(o => o.BasisOfRecordId, "IX_Observation_BasisOfRecordId");
-        // InstitutionId og InstitutionCode er fjernet av CompleteFilter — begge var
-        // dupliserte strenger som nå utledes fra Organization via InstitutionOrgId.
-        // Kolonnen får bevisst ingen egen indeks: den har 54 distinkte verdier over
-        // 61M rader, så et seek etterfulgt av sortering taper mot et clustered scan
-        // som stopper ved første TOP N. Filtrering skjer uansett mot
-        // ObservationEntityIndex, der kolonnen ligger i columnstore.
         builder.HasIndex(o => o.YearCollected, "IX_Observation_YearCollected");
         builder.HasIndex(o => o.CoordinatePrecisionInMeters, "IX_Observation_CoordinatePrecisionInMeters");
         builder.HasIndex(o => o.DateTimeCollected, "IX_Observation_DateTimeCollected");
         builder.HasIndex(o => o.DateLastModified, "IX_Observation_DateLastModified");
-        builder.HasIndex(o => o.TaxonId, "IX_Observation_TaxonId");
+
+        // DateTimeCollected som andre nøkkel lar listevisningen lese nyeste først innenfor
+        // én filterverdi, så TOP-en stopper tidlig i stedet for å sortere alle treffene.
+        builder.HasIndex(o => new { o.TaxonGroupId, o.DateTimeCollected }, "IX_Observation_TaxonGroupId")
+            .UseDataCompression(DataCompressionType.Page);
+        builder.HasIndex(o => new { o.MonthCollected, o.DateTimeCollected }, "IX_Observation_MonthCollected")
+            .UseDataCompression(DataCompressionType.Page);
+        builder.HasIndex(o => new { o.CategoryId, o.DateTimeCollected }, "IX_Observation_CategoryId")
+            .UseDataCompression(DataCompressionType.Page);
+        builder.HasIndex(o => new { o.BasisOfRecordId, o.DateTimeCollected }, "IX_Observation_BasisOfRecordId")
+            .UseDataCompression(DataCompressionType.Page);
+        builder.HasIndex(o => new { o.TaxonId, o.DateTimeCollected }, "IX_Observation_TaxonId")
+            .UseDataCompression(DataCompressionType.Page);
+        builder.HasIndex(o => new { o.InstitutionOrgId, o.DateTimeCollected }, "IX_Observation_InstitutionOrgId")
+            .UseDataCompression(DataCompressionType.Page);
+        builder.HasIndex(o => new { o.DatasetOrgId, o.DateTimeCollected }, "IX_Observation_DatasetOrgId")
+            .UseDataCompression(DataCompressionType.Page);
+
+        // Oppslag på en innlimt OccurrenceId, se ObservationDetailsRepository og LookupRepository.
+        builder.HasIndex(o => o.OccurrenceId, "IX_Observation_OccurrenceId")
+            .UseDataCompression(DataCompressionType.Page);
 
         // Composite indexes for common filter combinations
         builder.HasIndex(o => new { o.LocationId, o.HasErrors, o.HasAnnotations }, "IX_Observation_LocationId_HasErrors_HasAnnotations");

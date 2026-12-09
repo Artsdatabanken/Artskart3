@@ -158,6 +158,7 @@ $fixtures = [PSCustomObject]@{
     historisk  = (New-PerfHistoricalAreaDimension)
     egendefinert = (New-PerfCustomAreaDimension)
     skjult     = (New-PerfHiddenDimension)
+    sjelden    = (New-PerfRarePairDimension)
 } | ConvertTo-Json -Depth 12 | ConvertFrom-Json
 
 # ---------------------------------------------------------------------------
@@ -234,7 +235,8 @@ Write-Host "`nFilterkropper:" -ForegroundColor Cyan
 
 $filterCases = @($cases | Where-Object Layer -ne 'oppslag')
 
-$feil = @($filterCases | Where-Object {
+# Et sjeldent par er ett nivaa med to felt, se Sjelden under.
+$feil = @($filterCases | Where-Object Layer -ne 'sjelden' | Where-Object {
     $ant = if ($_.Dimensions) { @($_.Dimensions -split ',').Count } else { 0 }
     $null -eq $_.Filter -or $_.Filter.Keys.Count -ne $ant
 })
@@ -298,22 +300,29 @@ foreach ($ep in $eps) {
 }
 Assert-Perf 'Alle endepunkter maaler noe' ($tomme.Count -eq 0) ($tomme -join ', ')
 
-# Frontend henter lokasjoner foerst fra zoom 11, og det stoerste utsnittet
-# endepunktet da faar er 185 x 103 km. Maaler vi over det, maaler vi en kallform
-# som ikke finnes — det var nettopp feilen med de gamle norge- og trondelag-
-# utsnittene. Litt slakk for at utsnittene er hentet fra kartet for haand.
+# Frontend henter lokasjoner foerst fra zoom 11, der utsnittet er hoeyst 185 x 103 km.
+# Stoerre utsnitt faar bare filtre med hoeyst 10 000 lokasjoner, i direkte klustering.
+# Et bredt filter i et stort utsnitt er en kallform som ikke finnes — det var feilen
+# med de gamle norge- og trondelag-utsnittene. Litt slakk for at utsnittene er
+# hentet fra kartet for haand.
 $maksBredde = 190000
 $maksHoyde  = 110000
+$direkteKeys = @(Get-PerfDirectClusterCaseKeys)
 $forStore = @()
-foreach ($ep in @($eps | Where-Object { $_.Extra.envelope })) {
-    $e = $ep.Extra.envelope
-    $b = $e.maxX - $e.minX
-    $h = $e.maxY - $e.minY
-    if ($b -gt $maksBredde -or $h -gt $maksHoyde) {
-        $forStore += "$($ep.Endpoint)/$($ep.Variant) ($([int]($b/1000)) x $([int]($h/1000)) km)"
+foreach ($level in @('Quick', 'Standard', 'Full')) {
+    $lvlCases = @(New-PerfCaseMatrix -Fixtures $fixtures -Level $level | Where-Object Layer -ne 'oppslag')
+    foreach ($ep in @(New-PerfEndpointMatrix -Level $level -Envelopes $fixtures.envelopes | Where-Object { $_.Extra.envelope })) {
+        $e = $ep.Extra.envelope
+        $b = $e.maxX - $e.minX
+        $h = $e.maxY - $e.minY
+        if ($b -le $maksBredde -and $h -le $maksHoyde) { continue }
+        $brede = @($lvlCases | Where-Object { (Test-PerfEndpointRunsCase -Endpoint $ep -Case $_) -and $direkteKeys -notcontains $_.CaseKey })
+        if (-not $ep.CaseKeys -or $brede.Count -gt 0) {
+            $forStore += "$level $($ep.Endpoint)/$($ep.Variant) ($([int]($b/1000)) x $([int]($h/1000)) km)"
+        }
     }
 }
-Assert-Perf 'Ingen utsnitt over zoom 11-taket' ($forStore.Count -eq 0) ($forStore -join ', ')
+Assert-Perf 'Store utsnitt bare med direkte klustering' ($forStore.Count -eq 0) ($forStore -join ', ')
 
 # LocationCount skal IKKE ha utsnitt. Frontend kaller det uten envelope, saa en
 # envelope her ville gjort maalingen til en kallform som ikke finnes i produksjon
@@ -565,6 +574,33 @@ foreach ($level in @('Standard', 'Full')) {
     $utsnitt  = @($lvlEps | Where-Object { $ep = $_; @($lvlCases | Where-Object { Test-PerfEndpointRunsCase -Endpoint $ep -Case $_ }).Count -gt 0 } |
                   ForEach-Object Variant | Sort-Object -Unique)
     Assert-Perf "Skjult bare paa oslo ($level)" (($utsnitt -join ',') -eq 'oslo') "kjoerer paa: $($utsnitt -join ', ')"
+}
+
+# ---------------------------------------------------------------------------
+# Sjeldne par
+# ---------------------------------------------------------------------------
+
+Write-Host "`nSjelden:" -ForegroundColor Cyan
+
+$sjeldenCase = @($cases | Where-Object Layer -eq 'sjelden')
+Assert-Perf 'Sjelden-laget bygget' ($sjeldenCase.Count -eq $script:PerfRarePairs.Count) "$($sjeldenCase.Count) av $($script:PerfRarePairs.Count)"
+
+$quickSjelden = @($quick | Where-Object Layer -eq 'sjelden')
+Assert-Perf 'Quick har to sjeldne par' ($quickSjelden.Count -eq 2) "$($quickSjelden.Count) case"
+
+# Poenget er to verdier som hver for seg er vanlige. Ett felt ville vaert et vanlig enkeltfilter.
+$ikkePar = @($sjeldenCase | Where-Object { $_.Filter.Keys.Count -ne 2 })
+Assert-Perf 'Hvert sjeldent par har to felt' ($ikkePar.Count -eq 0) "$($ikkePar.Count) case, f.eks. $(@($ikkePar)[0].CaseKey)"
+
+$utenDirekte = @($sjeldenCase | Where-Object { $direkteKeys -notcontains $_.CaseKey })
+Assert-Perf 'Sjeldne par i direkte klustering' ($utenDirekte.Count -eq 0) ($utenDirekte.CaseKey -join ', ')
+
+foreach ($level in @('Standard', 'Full')) {
+    $lvlCases = @(New-PerfCaseMatrix -Fixtures $fixtures -Level $level | Where-Object Layer -eq 'sjelden')
+    $lvlEps   = @(New-PerfEndpointMatrix -Level $level -Envelopes $fixtures.envelopes | Where-Object { $_.Extra.envelope })
+    $utsnitt  = @($lvlEps | Where-Object { $ep = $_; @($lvlCases | Where-Object { Test-PerfEndpointRunsCase -Endpoint $ep -Case $_ }).Count -gt 0 } |
+                  ForEach-Object Variant | Sort-Object -Unique)
+    Assert-Perf "Sjelden paa oslo og direkte ($level)" (($utsnitt -join ',') -eq 'direkte-landsdel,direkte-norge,oslo') "kjoerer paa: $($utsnitt -join ', ')"
 }
 
 # ---------------------------------------------------------------------------
