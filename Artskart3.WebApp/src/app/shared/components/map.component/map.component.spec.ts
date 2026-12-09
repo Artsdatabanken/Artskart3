@@ -1,8 +1,10 @@
 import { ComponentFixture, TestBed } from '@angular/core/testing';
+import { provideHttpClient } from '@angular/common/http';
+import { provideHttpClientTesting } from '@angular/common/http/testing';
 import { CUSTOM_ELEMENTS_SCHEMA } from '@angular/core';
 import { provideTranslateService } from '@ngx-translate/core';
 import { provideRouter, Router } from '@angular/router';
-import { Subject, throwError, of } from 'rxjs';
+import { NEVER, Subject, throwError, of } from 'rxjs';
 import { NbicMapComponent, LayerDef } from '@artsdatabanken/nbic-map-component';
 import type { PlaceSearchResult } from '@artsdatabanken/nbic-map-component';
 import { MapComponent } from './map.component';
@@ -38,7 +40,7 @@ import OlMap from 'ol/Map';
 import MapBrowserEvent from 'ol/MapBrowserEvent';
 import { Style } from 'ol/style';
 import { ObservationService } from '@shared/services/observation/observation.service';
-import { MapLayerDto, ObservationListInfoDto } from '@shared/types/api.types';
+import { MapLayerDto, ObservationSummaryRowDto } from '@shared/types/api.types';
 import { SharedMapService } from '@shared/services/shared-map.service';
 import { MapFeatureStyles, popOuts } from './map-feature-styles';
 import { ArtskartZoomControl } from './controls/zoom.control';
@@ -46,6 +48,7 @@ import type { GeolocationMapControl } from './controls/geolocation.control';
 import { MAP_CONSTANTS } from '@core/constants/map-constants';
 import { MapLayerService } from '@shared/services/map/map-layer.service';
 import { ApiClientService } from '@core/services/api-client.service';
+import { LoggingService } from '@shared/logging.service';
 
 const dispatchImageEvent = (source: ImageWMS, type: ImageSourceEventTypes, image: ImageWrapper) =>
   source.dispatchEvent(new ImageSourceEvent(type, image));
@@ -81,6 +84,8 @@ describe('MapComponent lifecycle', () => {
       providers: [
         provideTranslateService(),
         provideRouter([]),
+        provideHttpClient(),
+        provideHttpClientTesting(),
         { provide: SharedMapService, useValue: { getNibToken: () => '' } },
         {
           provide: ApiClientService,
@@ -230,8 +235,17 @@ describe('MapComponent', () => {
     await TestBed.configureTestingModule({
       imports: [MapComponent, MapToolbarComponent],
       schemas: [CUSTOM_ELEMENTS_SCHEMA],
-      providers: [provideTranslateService(), provideRouter([])],
+      providers: [
+        provideTranslateService(),
+        provideRouter([]),
+        provideHttpClient(),
+        provideHttpClientTesting(),
+        { provide: SharedMapService, useValue: { getNibToken: () => '' } },
+      ],
     }).compileComponents();
+    const observations = TestBed.inject(ObservationService);
+    vi.spyOn(observations, 'getDetail').mockReturnValue(NEVER);
+    vi.spyOn(observations, 'getAnnotations').mockReturnValue(of([]));
 
     fixture = TestBed.createComponent(MapComponent);
     component = fixture.componentInstance;
@@ -533,7 +547,7 @@ describe('MapComponent', () => {
     });
 
     function select(ids: number[]): void {
-      component.observationSelection.set({ key: 1, kind: 'selection', locationIds: ids, geometryLabel: 'Test' });
+      component.observationSelection.set({ key: 1, kind: 'selection', locationIds: ids, geometryLabel: 'Test', filter: {} });
       component.showObservationList.set(true);
     }
 
@@ -699,7 +713,7 @@ describe('MapComponent', () => {
       point.set('isPolygon', true);
       expect(render('location-highlights', point)).toBe(component['featureStyles']!.polygonMarker('unclusteredLocation', 'selected'));
 
-      component.observationList.set([{ id: 42, locationId: 1 }]);
+      component.observationRows.set([{ observationId: 42, locationId: 1, count: 1 }]);
       await TestBed.inject(Router).navigate([], { queryParams: { observationId: 42 } });
       TestBed.tick();
       expect(source('location-highlights').getFeatures()).toEqual([]);
@@ -845,9 +859,9 @@ describe('MapComponent', () => {
     it('keeps the outline of the open observation\'s location selected while details are open', async () => {
       const router = TestBed.inject(Router);
       select([1, 2]);
-      component.observationList.set([
-        { id: 42, locationId: 1 },
-        { id: 43, locationId: 2 },
+      component.observationRows.set([
+        { observationId: 42, locationId: 1, count: 1 },
+        { observationId: 43, locationId: 2, count: 1 },
       ]);
       await router.navigate([], { queryParams: { observationId: 42 } });
       expect(component['polygonFeatureState'](polygon(1))).toBe('selected');
@@ -901,7 +915,7 @@ describe('MapComponent', () => {
 
       async function openFromList(): Promise<void> {
         select([1]);
-        component.observationList.set([{ id: 42, locationId: 1 }]);
+        component.observationRows.set([{ observationId: 42, locationId: 1, count: 1 }]);
         await TestBed.inject(Router).navigate([], { queryParams: { observationId: 42 } });
       }
 
@@ -954,7 +968,7 @@ describe('MapComponent', () => {
         layersChanged();
         select([1]);
         expect(component['locationFeatureState'](location(1))).toBe('selected');
-        component.observationList.set([{ id: 42, locationId: 1 }]);
+        component.observationRows.set([{ observationId: 42, locationId: 1, count: 1 }]);
         await TestBed.inject(Router).navigate([], { queryParams: { observationId: 42 } });
         expect(component['locationFeatureState'](location(1))).toBe('selected');
       });
@@ -1100,7 +1114,6 @@ describe('MapComponent', () => {
       component as unknown as {
         handleLocationClick: (payload: unknown) => void;
         setupObservationRequests: () => void;
-        locationClick$: Subject<number[]>;
       };
     const point = (id: number) => new Feature({ geometry: new Point([353063, 7201367]), id });
     const click = (features: { layerId: string; feature: Feature }[]) =>
@@ -1187,35 +1200,37 @@ describe('MapComponent', () => {
     });
 
     it('cancels stale and dismissed requests and retries a failed current selection', () => {
-      const first = new Subject<ObservationListInfoDto[]>();
-      const second = new Subject<ObservationListInfoDto[]>();
+      const first = new Subject<ObservationSummaryRowDto[]>();
+      const second = new Subject<ObservationSummaryRowDto[]>();
       const service = TestBed.inject(ObservationService);
-      const request = vi.spyOn(service, 'getObservationByLocation')
+      const request = vi.spyOn(service, 'getObservationSummary')
         .mockReturnValueOnce(first).mockReturnValueOnce(second)
         .mockReturnValueOnce(throwError(() => new Error('Failed')))
-        .mockReturnValueOnce(of([{ id: 4 }]));
+        .mockReturnValueOnce(of([{ observationId: 4, count: 1 }]));
+      const logError = vi.spyOn(TestBed.inject(LoggingService), 'error').mockImplementation(() => undefined);
       access().setupObservationRequests();
       click([{ layerId: 'area-markers-locations', feature: point(1) }]);
       expect(component.observationRequestState()).toBe('loading');
       click([{ layerId: 'area-markers-locations', feature: point(2) }]);
       expect(first.observed).toBe(false);
-      first.next([{ id: 1 }]);
-      expect(component.observationList()).toEqual([]);
+      first.next([{ observationId: 1, count: 1 }]);
+      expect(component.observationRows()).toEqual([]);
       component.closeObservationList();
       expect(second.observed).toBe(false);
-      second.next([{ id: 2 }]);
+      second.next([{ observationId: 2, count: 1 }]);
       expect(component.showObservationList()).toBe(false);
       click([{ layerId: 'area-markers-locations', feature: point(3) }]);
       expect(component.observationRequestState()).toBe('error');
+      expect(logError).toHaveBeenCalledWith('Failed to fetch observations for locations', 'MapComponent', expect.any(Error));
       component.retryObservations();
       expect(component.observationRequestState()).toBe('ready');
-      expect(component.observationList()).toEqual([{ id: 4 }]);
+      expect(component.observationRows()).toEqual([{ observationId: 4, count: 1 }]);
       expect(request).toHaveBeenLastCalledWith([3], expect.anything());
     });
 
     it('opens a lone observation directly and closes the whole panel with its details', async () => {
       const service = TestBed.inject(ObservationService);
-      vi.spyOn(service, 'getObservationByLocation').mockReturnValue(of([{ id: 7 }]));
+      vi.spyOn(service, 'getObservationSummary').mockReturnValue(of([{ observationId: 7, count: 1 }]));
       vi.spyOn(service, 'getDetail').mockReturnValue(of({ id: 7 }));
       access().setupObservationRequests();
       click([{ layerId: 'area-markers-locations', feature: point(1) }]);
@@ -1232,8 +1247,8 @@ describe('MapComponent', () => {
 
     it('replaces open lone-observation details with the next clicked location', async () => {
       const service = TestBed.inject(ObservationService);
-      const pending = new Subject<ObservationListInfoDto[]>();
-      vi.spyOn(service, 'getObservationByLocation').mockReturnValueOnce(of([{ id: 7 }])).mockReturnValueOnce(pending);
+      const pending = new Subject<ObservationSummaryRowDto[]>();
+      vi.spyOn(service, 'getObservationSummary').mockReturnValueOnce(of([{ observationId: 7, count: 1 }])).mockReturnValueOnce(pending);
       vi.spyOn(service, 'getDetail').mockImplementation((id: number) => of({ id }));
       access().setupObservationRequests();
       click([{ layerId: 'area-markers-locations', feature: point(1) }]);
@@ -1246,14 +1261,14 @@ describe('MapComponent', () => {
       expect(component.showObservationList()).toBe(true);
       expect(component.observationSelection()?.locationIds).toEqual([2]);
       expect(pending.observed).toBe(true);
-      pending.next([{ id: 8 }]);
+      pending.next([{ observationId: 8, count: 1 }]);
       await fixture.whenStable();
       expect(panel.selectedId()).toBe(8);
     });
 
     it('dismisses and cancels the selection when search filters change', async () => {
-      const pending = new Subject<ObservationListInfoDto[]>();
-      vi.spyOn(TestBed.inject(ObservationService), 'getObservationByLocation').mockReturnValue(pending);
+      const pending = new Subject<ObservationSummaryRowDto[]>();
+      vi.spyOn(TestBed.inject(ObservationService), 'getObservationSummary').mockReturnValue(pending);
       access().setupObservationRequests();
       click([{ layerId: 'area-markers-locations', feature: point(1) }]);
       TestBed.inject(FilterStateService).selectedCategoryIds.set([12]);
@@ -1391,11 +1406,13 @@ describe('MapComponent', () => {
       vi.spyOn(areasService, 'getAreaMarkers').mockReturnValueOnce(
         throwError(() => new Error('503 Service Unavailable'))
       );
+      const logError = vi.spyOn(TestBed.inject(LoggingService), 'error').mockImplementation(() => undefined);
 
       fetchCounts$.next({ requests: [{ dataZoomLevel: ApiZoomLevel.Municipalities, apiZoomLevel: ApiZoomLevel.Municipalities }], extent: testExtent });
       vi.advanceTimersByTime(300);
 
       expect(updateGeoJSONLayerSpy).not.toHaveBeenCalled();
+      expect(logError).toHaveBeenCalledWith('Failed to load area markers for zoom level 2:', 'MapComponent', expect.any(Error));
 
       // Second call succeeds — pipeline should still be alive
       const locations = new VectorSource<Feature>();
@@ -1969,6 +1986,7 @@ describe('MapComponent', () => {
         };
         vi.spyOn(component as unknown as { rebuildAllLayers(): void }, 'rebuildAllLayers').mockImplementation(() => undefined);
         vi.spyOn(TestBed.inject(AreasService), 'getLocationCount').mockReturnValue(throwError(() => new Error('503')));
+        const logError = vi.spyOn(TestBed.inject(LoggingService), 'error').mockImplementation(() => undefined);
         priv.setupLocationCountPipeline();
         priv.locationCountResult.set({ count: 5, truncated: false });
         component['clusteringEnabled'].set(false);
@@ -1978,6 +1996,7 @@ describe('MapComponent', () => {
 
         expect(component['clusteringLock']()).toBe('unknownCount');
         expect(component['clusteringEnabled']()).toBe(true);
+        expect(logError).toHaveBeenCalledWith('Failed to fetch location count:', 'MapComponent', expect.any(Error));
       } finally {
         vi.useRealTimers();
       }
@@ -2177,7 +2196,7 @@ describe('MapComponent', () => {
       component['zoomControl'] = {
         getMap: () => ({ getView: () => ({ getResolution: () => 1, getProjection: () => MAP_CONFIG.projection }) }),
       } as unknown as ArtskartZoomControl;
-      vi.spyOn(TestBed.inject(ObservationService), 'getObservationByLocation').mockReturnValue(of([]));
+      vi.spyOn(TestBed.inject(ObservationService), 'getObservationSummary').mockReturnValue(of([]));
 
       (component as unknown as { handleLocationClick: (payload: unknown) => void }).handleLocationClick({ features: null, clickCoordinate: [0, 0] });
 
@@ -2217,12 +2236,14 @@ describe('MapComponent', () => {
       component['mapReady'] = true;
       vi.spyOn(component as unknown as { rebuildAllLayers(): void }, 'rebuildAllLayers').mockImplementation(() => undefined);
       vi.spyOn(component as unknown as { loadWebglLayerModule(): Promise<unknown> }, 'loadWebglLayerModule').mockRejectedValue(new Error('chunk failed'));
+      const logError = vi.spyOn(TestBed.inject(LoggingService), 'error').mockImplementation(() => undefined);
 
       component['clusteringEnabled'].set(false);
       TestBed.tick();
 
       await vi.waitFor(() => expect(component['clusteringEnabled']()).toBe(true));
       expect(component.map.adoptLayer).not.toHaveBeenCalled();
+      expect(logError).toHaveBeenCalledWith('Failed to load the WebGL locations layer:', 'MapComponent', expect.any(Error));
     });
   });
 
@@ -2449,7 +2470,7 @@ describe('MapComponent', () => {
     const accessPrivate = (c: MapComponent) =>
       c as unknown as {
         zoomControl?: { getMap: () => { getView: () => { getZoom: () => number; getProjection: () => string; fit: (e: unknown, o: unknown) => void; animate: (o: unknown) => void } } | null };
-        locationClick$: Subject<number[]>;
+        locationClick$: Subject<{ locationIds: readonly number[] }>;
       };
 
     let fitSpy: ReturnType<typeof vi.fn<(e: unknown, o: unknown) => void>>;
@@ -2461,7 +2482,7 @@ describe('MapComponent', () => {
       animateSpy = vi.fn<(o: unknown) => void>();
       accessPrivate(component).zoomControl = { getMap: () => ({ getView: () => ({ getZoom: () => zoom, getProjection: () => MAP_CONFIG.projection, fit: fitSpy, animate: animateSpy }) }) };
       clickedIds = [];
-      accessPrivate(component).locationClick$.subscribe((ids) => clickedIds.push(ids));
+      accessPrivate(component).locationClick$.subscribe(({ locationIds }) => clickedIds.push([...locationIds]));
     };
 
     it('should fit the member extent instead of opening the popover for large clusters', () => {

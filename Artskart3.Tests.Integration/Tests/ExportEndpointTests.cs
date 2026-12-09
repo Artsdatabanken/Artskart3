@@ -7,7 +7,9 @@ using Artskart3.Core.Domain.Enums;
 using Artskart3.Infrastructure.Data;
 using Artskart3.Tests.Integration.Fixtures;
 using FluentAssertions;
+using Microsoft.AspNetCore.DataProtection;
 using Microsoft.AspNetCore.Mvc.Testing;
+using Microsoft.AspNetCore.TestHost;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 
@@ -43,19 +45,26 @@ public class ExportEndpointTests : IAsyncLifetime
         await _baseFactory.DisposeAsync();
     }
 
-    // -----------------------------------------------------------------------
-    // POST /api/export/csv/anonymous-session
-    // -----------------------------------------------------------------------
-
+    /// <summary>
+    /// Tokenet ligger i localStorage og skal overleve at API-et startes på nytt,
+    /// også når Data Protection-nøkkelringen ikke gjør det.
+    /// </summary>
     [Fact]
-    public async Task CreateAnonymousSession_ReturnsToken()
+    public async Task AnonymousToken_StillOwnsExportsAfterRestartWithNewKeyRing()
     {
-        using var anonymousClient = _factory.CreateClient();
-        anonymousClient.DefaultRequestHeaders.Add("X-CSRF", "1");
+        using var client = CreateAnonymousClient(_factory);
+        var token = await StartFirstAnonymousExportAsync(client, "eksport-før-omstart");
 
-        var token = await GetAnonymousTokenAsync(anonymousClient);
+        await using var restarted = _baseFactory.WithWebHostBuilder(builder =>
+            builder.ConfigureTestServices(services =>
+                services.AddDataProtection().UseEphemeralDataProtectionProvider()));
+        using var restartedClient = restarted.CreateClient();
+        restartedClient.DefaultRequestHeaders.Add("X-CSRF", "1");
+        restartedClient.DefaultRequestHeaders.Add("X-Anonymous-User-Id", token);
 
-        token.Should().NotBeNullOrWhiteSpace();
+        var history = await restartedClient.GetFromJsonAsync<List<CsvExportJobDto>>("/api/export/csv/history");
+
+        history.Should().Contain(job => job.Name == "eksport-før-omstart");
     }
 
     // -----------------------------------------------------------------------
@@ -210,19 +219,14 @@ public class ExportEndpointTests : IAsyncLifetime
     [Fact]
     public async Task StartExport_WithoutIdentity_Returns401AndCreatesNoJob()
     {
-        using var client = _factory.CreateClient();
-        client.DefaultRequestHeaders.Add("X-CSRF", "1");
-        // Ingen X-Test-UserId — altså ingen sub.
-
-        var request = new StartExportRequestDto
-        {
-            Filter = new ObservationSearchFilterDto(),
-            SelectedColumns = []
-        };
-
-        var response = await client.PostAsJsonAsync("/api/export/csv/start", request);
+        using var client = CreateAnonymousClient(_factory);
+        var jobsBefore = await CountPendingJobsAsync();
+        var sessionsBefore = await CountAnonymousSessionsAsync();
+        using var response = await StartExportAsync(client, "utløpt-innlogging");
 
         response.StatusCode.Should().Be(HttpStatusCode.Unauthorized);
+        (await CountPendingJobsAsync()).Should().Be(jobsBefore);
+        (await CountAnonymousSessionsAsync()).Should().Be(sessionsBefore);
     }
 
     /// <summary>
@@ -303,43 +307,49 @@ public class ExportEndpointTests : IAsyncLifetime
         response.StatusCode.Should().Be(HttpStatusCode.BadRequest);
     }
 
-    private static Task<HttpResponseMessage> StartExportAsync(HttpClient client, string name) =>
+    private static Task<HttpResponseMessage> StartExportAsync(HttpClient client, string name, bool startAnonymously = false) =>
         client.PostAsJsonAsync("/api/export/csv/start", new StartExportRequestDto
         {
             Name = name,
             Filter = new ObservationSearchFilterDto(),
-            SelectedColumns = []
+            SelectedColumns = [],
+            StartAnonymously = startAnonymously
         });
 
     // -----------------------------------------------------------------------
     // Anonyme brukere
     // -----------------------------------------------------------------------
 
-    /// <summary>
-    /// Anonyme brukere identifiseres med et signert token utstedt av serveren.
-    /// </summary>
     [Fact]
-    public async Task StartExport_WithServerIssuedAnonymousToken_Returns200()
+    public async Task StartExport_WithValidAnonymousToken_DoesNotReplaceIt()
     {
-        using var client = _factory.CreateClient();
-        client.DefaultRequestHeaders.Add("X-CSRF", "1");
-        client.DefaultRequestHeaders.Add("X-Anonymous-User-Id", await GetAnonymousTokenAsync(client));
+        await using var factory = _factory.WithWebHostBuilder(builder =>
+            builder.UseSetting("CsvExport:Limits:MaxConcurrentAnonymousPerUser", "2"));
+        using var client = CreateAnonymousClient(factory);
+        await StartFirstAnonymousExportAsync(client, "første-anonyme-eksport");
+        var sessionsBefore = await CountAnonymousSessionsAsync();
 
-        var response = await StartExportAsync(client, "anonym-eksport");
+        using var response = await StartExportAsync(client, "andre-anonyme-eksport", startAnonymously: true);
 
         response.StatusCode.Should().Be(HttpStatusCode.OK);
+        var result = await response.Content.ReadFromJsonAsync<StartExportResponseDto>();
+        result!.AnonymousToken.Should().BeNull();
+        (await CountAnonymousSessionsAsync()).Should().Be(sessionsBefore);
+        var history = await client.GetFromJsonAsync<List<CsvExportJobDto>>("/api/export/csv/history");
+        history.Should().Contain(job => job.Id == result.JobId);
     }
 
     [Fact]
     public async Task StartExport_AnonymousBeyondConcurrencyLimit_Returns409WithReason()
     {
-        using var client = _factory.CreateClient();
-        client.DefaultRequestHeaders.Add("X-CSRF", "1");
-        client.DefaultRequestHeaders.Add("X-Anonymous-User-Id", await GetAnonymousTokenAsync(client));
+        await using var factory = _factory.WithWebHostBuilder(builder =>
+            builder.UseSetting("CsvExport:Limits:MaxConcurrentAnonymousPerUser", "2"));
+        using var client = CreateAnonymousClient(factory);
+        await StartFirstAnonymousExportAsync(client, "første-anonyme-eksport");
 
         var responses = await Task.WhenAll(
-            StartExportAsync(client, "anonym-eksport-1"),
-            StartExportAsync(client, "anonym-eksport-2"));
+            StartExportAsync(client, "anonym-eksport-1", startAnonymously: true),
+            StartExportAsync(client, "anonym-eksport-2", startAnonymously: true));
 
         try
         {
@@ -356,22 +366,20 @@ public class ExportEndpointTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task GetHistory_AnonymousUsers_DoNotSeeEachOthersExports()
+    public async Task StartExport_WithUnknownToken_ReplacesItWithoutGrantingAccessToOtherExports()
     {
-        using var anonymousClient = _factory.CreateClient();
-        anonymousClient.DefaultRequestHeaders.Add("X-CSRF", "1");
-        anonymousClient.DefaultRequestHeaders.Add("X-Anonymous-User-Id", await GetAnonymousTokenAsync(anonymousClient));
+        using var client = CreateAnonymousClient(_factory);
+        var originalToken = await StartFirstAnonymousExportAsync(client, "opprinnelig-eksport");
+        var unknownToken = Guid.NewGuid().ToString();
+        client.DefaultRequestHeaders.Remove("X-Anonymous-User-Id");
+        client.DefaultRequestHeaders.Add("X-Anonymous-User-Id", unknownToken);
 
-        using var otherAnonymousClient = _factory.CreateClient();
-        otherAnonymousClient.DefaultRequestHeaders.Add("X-CSRF", "1");
-        otherAnonymousClient.DefaultRequestHeaders.Add("X-Anonymous-User-Id", await GetAnonymousTokenAsync(otherAnonymousClient));
+        var replacement = await StartFirstAnonymousExportAsync(client, "ny-anonym-eksport");
 
-        await StartExportAsync(anonymousClient, "anonym-eksport");
-
-        var response = await otherAnonymousClient.GetFromJsonAsync<List<CsvExportJobDto>>("/api/export/csv/history");
-
-        response.Should().NotBeNull();
-        response!.Should().NotContain(job => job.Name == "anonym-eksport");
+        replacement.Should().NotBe(unknownToken).And.NotBe(originalToken);
+        var history = await client.GetFromJsonAsync<List<CsvExportJobDto>>("/api/export/csv/history");
+        history.Should().ContainSingle(job => job.Name == "ny-anonym-eksport");
+        history.Should().NotContain(job => job.Name == "opprinnelig-eksport");
     }
 
     /// <summary>
@@ -381,17 +389,17 @@ public class ExportEndpointTests : IAsyncLifetime
     [Fact]
     public async Task StartExport_LoggedInWithAnonymousHeader_UsesSubClaim()
     {
-        using var anonymousClient = _factory.CreateClient();
-        anonymousClient.DefaultRequestHeaders.Add("X-CSRF", "1");
-        var anonymousToken = await GetAnonymousTokenAsync(anonymousClient);
-        anonymousClient.DefaultRequestHeaders.Add("X-Anonymous-User-Id", anonymousToken);
+        using var anonymousClient = CreateAnonymousClient(_factory);
+        var anonymousToken = await StartFirstAnonymousExportAsync(anonymousClient, "gjesteeksport");
 
         using var client = _factory.CreateClient();
         client.DefaultRequestHeaders.Add("X-CSRF", "1");
         client.DefaultRequestHeaders.Add("X-Test-UserId", Guid.NewGuid().ToString());
         client.DefaultRequestHeaders.Add("X-Anonymous-User-Id", anonymousToken);
 
-        (await StartExportAsync(client, "innlogget-eksport")).StatusCode.Should().Be(HttpStatusCode.OK);
+        using var started = await StartExportAsync(client, "innlogget-eksport", startAnonymously: true);
+        started.StatusCode.Should().Be(HttpStatusCode.OK);
+        (await started.Content.ReadFromJsonAsync<StartExportResponseDto>())!.AnonymousToken.Should().BeNull();
 
         var history = await client.GetFromJsonAsync<List<CsvExportJobDto>>("/api/export/csv/history");
         history.Should().Contain(job => job.Name == "innlogget-eksport");
@@ -407,13 +415,15 @@ public class ExportEndpointTests : IAsyncLifetime
         await using var factory = _factory.WithWebHostBuilder(builder =>
             builder.UseSetting("CsvExport:Limits:MaxPendingJobsForAnonymousStart", (pendingJobs + 1).ToString()));
 
-        using var firstAnonymousClient = await CreateAnonymousClientAsync(factory);
-        (await StartExportAsync(firstAnonymousClient, "anonym-eksport-før-full-kø")).StatusCode.Should().Be(HttpStatusCode.OK);
+        using var firstAnonymousClient = CreateAnonymousClient(factory);
+        await StartFirstAnonymousExportAsync(firstAnonymousClient, "anonym-eksport-før-full-kø");
+        var sessionsBefore = await CountAnonymousSessionsAsync();
 
-        using var secondAnonymousClient = await CreateAnonymousClientAsync(factory);
-        var rejected = await StartExportAsync(secondAnonymousClient, "anonym-eksport-i-full-kø");
+        using var secondAnonymousClient = CreateAnonymousClient(factory);
+        using var rejected = await StartExportAsync(secondAnonymousClient, "anonym-eksport-i-full-kø", startAnonymously: true);
         rejected.StatusCode.Should().Be(HttpStatusCode.Conflict);
         (await rejected.Content.ReadAsStringAsync()).Should().Contain("køen");
+        (await CountAnonymousSessionsAsync()).Should().Be(sessionsBefore);
 
         using var loggedInClient = factory.CreateClient();
         loggedInClient.DefaultRequestHeaders.Add("X-CSRF", "1");
@@ -426,16 +436,14 @@ public class ExportEndpointTests : IAsyncLifetime
     {
         var authenticatedUserId = Guid.NewGuid().ToString();
 
-        using var anonymousClient = _factory.CreateClient();
-        anonymousClient.DefaultRequestHeaders.Add("X-CSRF", "1");
-        var anonymousUserId = await GetAnonymousTokenAsync(anonymousClient);
-        anonymousClient.DefaultRequestHeaders.Add("X-Anonymous-User-Id", anonymousUserId);
-        (await StartExportAsync(anonymousClient, "eksport-fra-gjest")).StatusCode.Should().Be(HttpStatusCode.OK);
+        using var anonymousClient = CreateAnonymousClient(_factory);
+        var token = await StartFirstAnonymousExportAsync(anonymousClient, "eksport-fra-gjest");
+        var sessionsBefore = await CountAnonymousSessionsAsync();
 
         using var authenticatedClient = _factory.CreateClient();
         authenticatedClient.DefaultRequestHeaders.Add("X-CSRF", "1");
         authenticatedClient.DefaultRequestHeaders.Add("X-Test-UserId", authenticatedUserId);
-        authenticatedClient.DefaultRequestHeaders.Add("X-Anonymous-User-Id", anonymousUserId);
+        authenticatedClient.DefaultRequestHeaders.Add("X-Anonymous-User-Id", token);
 
         var claimResponse = await authenticatedClient.PostAsJsonAsync("/api/export/csv/claim-anonymous", new { });
 
@@ -443,16 +451,18 @@ public class ExportEndpointTests : IAsyncLifetime
         var claimResult = await claimResponse.Content.ReadFromJsonAsync<Dictionary<string, int>>();
         claimResult.Should().ContainKey("claimedCount");
         claimResult!["claimedCount"].Should().Be(1);
+        (await CountAnonymousSessionsAsync()).Should().Be(sessionsBefore - 1);
 
         var history = await authenticatedClient.GetFromJsonAsync<List<CsvExportJobDto>>("/api/export/csv/history");
         history.Should().Contain(job => job.Name == "eksport-fra-gjest");
 
         var secondClaim = await authenticatedClient.PostAsJsonAsync("/api/export/csv/claim-anonymous", new { });
+        secondClaim.StatusCode.Should().Be(HttpStatusCode.OK);
         var secondClaimResult = await secondClaim.Content.ReadFromJsonAsync<Dictionary<string, int>>();
         secondClaimResult!["claimedCount"].Should().Be(0);
 
-        var anonymousHistory = await anonymousClient.GetFromJsonAsync<List<CsvExportJobDto>>("/api/export/csv/history");
-        anonymousHistory.Should().NotContain(job => job.Name == "eksport-fra-gjest");
+        using var anonymousHistory = await anonymousClient.GetAsync("/api/export/csv/history");
+        anonymousHistory.StatusCode.Should().Be(HttpStatusCode.Unauthorized);
     }
 
     [Fact]
@@ -467,6 +477,41 @@ public class ExportEndpointTests : IAsyncLifetime
         response.StatusCode.Should().Be(HttpStatusCode.Unauthorized);
     }
 
+    [Fact]
+    public async Task StartExport_WhileClaiming_KeepsNewJobReachable()
+    {
+        await using var factory = _factory.WithWebHostBuilder(builder =>
+            builder.UseSetting("CsvExport:Limits:MaxConcurrentAnonymousPerUser", "2"));
+        using var anonymousClient = CreateAnonymousClient(factory);
+        var token = await StartFirstAnonymousExportAsync(anonymousClient, "eksport-før-overtakelse");
+        using var signedInClient = factory.CreateClient();
+        signedInClient.DefaultRequestHeaders.Add("X-CSRF", "1");
+        signedInClient.DefaultRequestHeaders.Add("X-Test-UserId", Guid.NewGuid().ToString());
+        signedInClient.DefaultRequestHeaders.Add("X-Anonymous-User-Id", token);
+
+        var start = StartExportAsync(anonymousClient, "eksport-under-overtakelse", startAnonymously: true);
+        var claim = signedInClient.PostAsJsonAsync("/api/export/csv/claim-anonymous", new { });
+        await Task.WhenAll(start, claim);
+        using var startResponse = await start;
+        using var claimResponse = await claim;
+        startResponse.StatusCode.Should().Be(HttpStatusCode.OK);
+        claimResponse.StatusCode.Should().Be(HttpStatusCode.OK);
+
+        var started = await startResponse.Content.ReadFromJsonAsync<StartExportResponseDto>();
+        if (started!.AnonymousToken is { } newToken)
+        {
+            anonymousClient.DefaultRequestHeaders.Remove("X-Anonymous-User-Id");
+            anonymousClient.DefaultRequestHeaders.Add("X-Anonymous-User-Id", newToken);
+        }
+
+        var signedInHistory = await signedInClient.GetFromJsonAsync<List<CsvExportJobDto>>("/api/export/csv/history");
+        signedInHistory.Should().Contain(j => j.Name == "eksport-før-overtakelse");
+        var newJobHistory = started.AnonymousToken is null
+            ? signedInHistory
+            : await anonymousClient.GetFromJsonAsync<List<CsvExportJobDto>>("/api/export/csv/history");
+        newJobHistory.Should().Contain(j => j.Id == started.JobId);
+    }
+
     private async Task<int> CountPendingJobsAsync()
     {
         using var scope = _factory.Services.CreateScope();
@@ -476,22 +521,31 @@ public class ExportEndpointTests : IAsyncLifetime
             .CountAsync(job => job.Status == CsvExportStatus.Pending && job.CreatedAt >= cutoff);
     }
 
-    private static async Task<HttpClient> CreateAnonymousClientAsync(WebApplicationFactory<Program> factory)
+    private async Task<int> CountAnonymousSessionsAsync()
+    {
+        using var scope = _factory.Services.CreateScope();
+        return await scope.ServiceProvider.GetRequiredService<ArtskartDbContext>().Set<AnonymousExportSession>().CountAsync();
+    }
+
+    private static HttpClient CreateAnonymousClient(WebApplicationFactory<Program> factory)
     {
         var client = factory.CreateClient();
         client.DefaultRequestHeaders.Add("X-CSRF", "1");
-        client.DefaultRequestHeaders.Add("X-Anonymous-User-Id", await GetAnonymousTokenAsync(client));
         return client;
     }
 
-    private static async Task<string> GetAnonymousTokenAsync(HttpClient client)
+    private static async Task<string> StartFirstAnonymousExportAsync(HttpClient client, string name)
     {
-        using var response = await client.PostAsJsonAsync("/api/export/csv/anonymous-session", new { });
-        response.EnsureSuccessStatusCode();
-
-        var session = await response.Content.ReadFromJsonAsync<AnonymousSessionResponse>();
-        return session?.Token ?? throw new InvalidOperationException("Anonymous session response did not contain a token.");
+        using var response = await StartExportAsync(client, name, startAnonymously: true);
+        response.StatusCode.Should().Be(HttpStatusCode.OK);
+        response.Headers.CacheControl.Should().NotBeNull();
+        response.Headers.CacheControl!.NoStore.Should().BeTrue();
+        var started = await response.Content.ReadFromJsonAsync<StartExportResponseDto>();
+        started!.JobId.Should().BePositive();
+        var token = started.AnonymousToken!;
+        token.Should().NotBeNullOrWhiteSpace();
+        client.DefaultRequestHeaders.Remove("X-Anonymous-User-Id");
+        client.DefaultRequestHeaders.Add("X-Anonymous-User-Id", token);
+        return token;
     }
-
-    private sealed record AnonymousSessionResponse(string Token);
 }

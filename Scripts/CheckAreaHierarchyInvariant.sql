@@ -18,16 +18,9 @@
     Maa invarianten mykes opp, er tilbakefallet aa returnere alleErValgte alene i
     CanSkipGeoJoin - se kommentaren der.
 
-    HVORFOR SOM EGET SKRIPT, OG IKKE BARE I BackfillAll
-    Kontrollen stod opprinnelig til slutt i Scripts/BackfillAll.sql. Den er
-    embeddet i migrasjonen BackfillAll, og en anvendt migrasjon kjoeres aldri
-    igjen - i produksjon, der invarianten faktisk kan brytes av et manuelt skript,
-    ble den altsaa aldri kontrollert. Den kjoerte bare paa ferske databaser, som er
-    nettopp dem som ikke kan bryte den.
-
     KJOER DEN:
-      - etter hvert skript som skriver til ObservationEntityIndex, f.eks.
-        BackfillOceanAndSvalbardAreas.sql eller RebuildLocationAreasForAreaTypes.sql
+      - etter hvert skript som skriver til ObservationEntityIndex eller
+        LocationAreas, f.eks. RebuildLocationAreasForAreaTypes.sql
       - fra deploy-pipelinen, ved siden av CheckAreaIndexDrift.sql
       - foer tellebufferne bygges: bygges de over en brutt invariant, stivner de
         gale tallene i AreaCountCacheLevel1

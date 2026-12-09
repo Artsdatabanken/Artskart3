@@ -3,6 +3,7 @@ import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { TranslateModule, TranslateService } from '@ngx-translate/core';
 import { Observable, of, throwError } from 'rxjs';
 import '@artsdatabanken/components';
+import { LoggingService } from '@shared/logging.service';
 import { ObservationService } from '@shared/services/observation/observation.service';
 import { ObservationAnnotationDto } from '@shared/types/api.types';
 import { ObservationDetailsComponent } from './observation-details.component';
@@ -18,7 +19,10 @@ describe('ObservationDetails', () => {
     getAnnotations.mockReset().mockReturnValue(of([]));
   });
 
-  afterEach(() => localStorage.clear());
+  afterEach(() => {
+    localStorage.clear();
+    vi.restoreAllMocks();
+  });
 
   async function settle(fixture: ComponentFixture<ObservationDetailsComponent>): Promise<void> {
     await fixture.whenStable();
@@ -235,22 +239,147 @@ describe('ObservationDetails', () => {
     expect(value('observationDetails.fields.quality').classList).not.toContain('empty');
   });
 
-  it('shows locality, municipality, and county in that order', async () => {
+  it('shows locality, protected areas, municipality, and county in that order', async () => {
     const fixture = await create();
     fixture.componentRef.setInput('detail', {
       id: 42,
       locality: 'Test locality',
+      protectedAreas: ['Lomsdal-Visten nasjonalpark', 'Testmarka naturreservat'],
       municipalities: ['Test municipality'],
       counties: ['Test county'],
     });
     await fixture.whenStable();
 
     const placeRows = [...fixture.nativeElement.querySelectorAll('adb-accordion-item')][1].querySelectorAll('dt');
-    expect([...placeRows].slice(0, 3).map((row) => row.nextElementSibling?.textContent?.trim())).toEqual([
+    expect([...placeRows].slice(0, 4).map((row) => row.nextElementSibling?.textContent?.trim())).toEqual([
       'Test locality',
+      'Lomsdal-Visten nasjonalpark, Testmarka naturreservat',
       'Test municipality',
       'Test county',
     ]);
+  });
+
+  it('leaves out the optional fields an observation does not have', async () => {
+    const fixture = await create();
+    const labels = [...fixture.nativeElement.querySelectorAll('dt')].map((dt: Element) => dt.textContent);
+    for (const field of [
+      'identifiedBy',
+      'identificationRemarks',
+      'count',
+      'habitat',
+      'substrate',
+      'notes',
+      'protectedAreas',
+      'occurrenceId',
+    ]) {
+      expect(labels).not.toContain(`observationDetails.fields.${field}:`);
+    }
+    expect(labels).toContain('observationDetails.fields.date:');
+    expect(labels).not.toContain('observationDetails.fields.period:');
+  });
+
+  it('shows the detailed observation fields in the order of the sketch, with the period instead of the date', async () => {
+    const fixture = await create();
+    fixture.componentRef.setInput('detail', {
+      id: 42,
+      collected: '2005-03-28T00:00:00',
+      collectedPeriod: { start: '2005-03-28', end: '2005-04-03' },
+      collector: 'Rune Zakariassen',
+      identifiedBy: 'Leif Galten',
+      identifiedYear: 2021,
+      identificationRemarks: 'BIN based',
+      basisOfRecord: 'HumanObservation',
+      count: '12',
+      countUnit: 'Fruit-bodies',
+      habitat: 'Bjørke oreskog',
+      substrate: 'Bjørkelåg',
+      notes: 'Omtrent midt på sletta',
+      catalogNumber: '227504',
+      occurrenceId: 'urn:uuid:51a77337',
+    });
+    await fixture.whenStable();
+
+    const rows = (section: number) =>
+      [...fixture.nativeElement.querySelectorAll('adb-accordion-item')][section].querySelectorAll('dt') as NodeListOf<HTMLElement>;
+    const fields = (section: number) =>
+      [...rows(section)].map((dt) => [
+        dt.textContent!.replace('observationDetails.fields.', ''),
+        dt.nextElementSibling!.textContent!.trim(),
+      ]);
+    expect(fields(0)).toEqual([
+      ['registration:', 'observationList.found'],
+      ['period:', '28. mars 2005 – 3. april 2005'],
+      ['collector:', 'Rune Zakariassen'],
+      ['identifiedBy:', 'Leif Galten, 2021'],
+      ['identificationRemarks:', 'BIN based'],
+      ['basis:', 'HumanObservation'],
+      ['activity:', 'observationDetails.notProvided'],
+      ['count:', '12 Fruit-bodies'],
+      ['quality:', 'observationDetails.noKnownIssues'],
+      ['habitat:', 'Bjørke oreskog'],
+      ['substrate:', 'Bjørkelåg'],
+      ['notes:', 'Omtrent midt på sletta'],
+    ]);
+    expect(fields(2).at(-1)).toEqual(['occurrenceId:', 'urn:uuid:51a77337']);
+  });
+
+  it('translates known count units in the form the count calls for and shows others as given', async () => {
+    const fixture = await create();
+    const translate = TestBed.inject(TranslateService);
+    translate.setTranslation('no', {
+      observationDetails: { countUnits: { plants: { one: 'plante', other: 'planter' }, '% cover': '% dekning' } },
+    });
+    translate.use('no');
+    const count = async (value: string, countUnit: string | null) => {
+      fixture.componentRef.setInput('detail', { id: 42, count: value, countUnit });
+      await fixture.whenStable();
+      const element: HTMLElement = fixture.nativeElement;
+      return [...element.querySelectorAll('dt')].find((dt) => dt.textContent === 'observationDetails.fields.count:')!.nextElementSibling!
+        .textContent;
+    };
+
+    expect(await count('1', 'Plants')).toBe('1 plante');
+    expect(await count('99', 'Plants')).toBe('99 planter');
+    expect(await count('40', '% cover')).toBe('40 % dekning');
+    expect(await count('3', 'Individantall marin bløtbunnsfauna (takson) per arealenhet')).toBe(
+      '3 Individantall marin bløtbunnsfauna (takson) per arealenhet',
+    );
+    expect(await count('o: present', 'Plants')).toBe('o: present planter');
+    expect(await count('5', null)).toBe('5');
+  });
+
+  it('adds the detailed activity to the main behaviour without repeating it', async () => {
+    const fixture = await create();
+    const translate = TestBed.inject(TranslateService);
+    translate.setTranslation('no', {
+      sidebar: { behaviorName: { stationary: 'Stasjonær', feeding: 'Fødesøkende' } },
+      observationDetails: {
+        activities: {
+          call: 'Lokkelyd, øvrige lyder',
+          forage: 'Næringssøkende',
+          stationary: 'Stasjonær',
+          migratingnortheast: 'Trekkende mot NØ',
+        },
+      },
+    });
+    translate.use('no');
+    const activity = async (behaviors: string[], code: string | null) => {
+      fixture.componentRef.setInput('detail', { id: 42, behaviors, activity: code });
+      await fixture.whenStable();
+      const element: HTMLElement = fixture.nativeElement;
+      return [...element.querySelectorAll('dt')].find((dt) => dt.textContent === 'observationDetails.fields.activity:')!.nextElementSibling!
+        .textContent;
+    };
+
+    expect(await activity(['stationary'], 'Call')).toBe('Stasjonær – lokkelyd, øvrige lyder');
+    expect(await activity(['feeding'], 'Forage')).toBe('Fødesøkende');
+    expect(await activity(['stationary'], 'Stationary')).toBe('Stasjonær');
+    expect(await activity([], 'Call')).toBe('Lokkelyd, øvrige lyder');
+    expect(await activity([], 'Forage')).toBe('Næringssøkende');
+    expect(await activity(['stationary'], 'Staging')).toBe('Stasjonær – staging');
+    expect(await activity([], 'Staging')).toBe('Staging');
+    expect(await activity(['moving'], 'MigratingNorthEast')).toBe('moving – trekkende mot NØ');
+    expect(await activity(['stationary'], null)).toBe('Stasjonær');
   });
 
   it('separates several collectors with commas', async () => {
@@ -404,7 +533,9 @@ describe('ObservationDetails', () => {
 
   it('offers a retry when annotations fail, and fetches them again when the details are retried', async () => {
     getAnnotations.mockReturnValueOnce(throwError(() => new HttpErrorResponse({ status: 502 })));
+    const logWarn = vi.spyOn(LoggingService.prototype, 'warn').mockImplementation(() => undefined);
     const fixture = await create();
+    expect(logWarn).toHaveBeenCalledWith('Annotations unavailable', 'ObservationDetails', { id: 42, error: expect.any(HttpErrorResponse) });
     const element: HTMLElement = fixture.nativeElement;
     const block = () => element.querySelector('.annotations');
     expect(block()!.closest('adb-accordion-item')!.getAttribute('heading')).toBe('observationDetails.sections.annotations');

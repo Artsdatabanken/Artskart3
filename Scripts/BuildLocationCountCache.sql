@@ -226,32 +226,21 @@ TRUNCATE TABLE dbo.LocationCountCacheLevel1;
 RAISERROR('Leser geografi-boetter fra medlemstabellen...', 0, 1) WITH NOWAIT;
 SET @T = SYSUTCDATETIME();
 
+-- Signaturen er en SHA-256 av lista, samme uttrykk som i BuildAreaCountCache.sql.
 CREATE TABLE #vernbucket (
-    -- COLLATE DATABASE_DEFAULT: en CREATE TABLE-kolonne i tempdb arver tempdbs
-    -- sortering, mens SELECT INTO arver databasens. Uten dette kolliderer de i joinen.
-    Signatur NVARCHAR(4000) COLLATE DATABASE_DEFAULT,
+    Signatur VARBINARY(32),
     BucketId INT);
 
 INSERT #vernbucket (Signatur, BucketId)
-SELECT CAST(STRING_AGG(CAST(MemberId AS VARCHAR(12)), ',') WITHIN GROUP (ORDER BY MemberId) AS NVARCHAR(4000)), BucketId
+SELECT HASHBYTES('SHA2_256', STRING_AGG(CAST(MemberId AS VARCHAR(MAX)), ',') WITHIN GROUP (ORDER BY MemberId)), BucketId
 FROM dbo.AreaCountCacheBucketMember WHERE DimensionId = 12 GROUP BY BucketId;
 
 SELECT ObservationId,
-       CAST(STRING_AGG(CAST(EntityTypeId * 1000000 + EntityId AS VARCHAR(12)), ',')
-            WITHIN GROUP (ORDER BY EntityTypeId, EntityId) AS NVARCHAR(4000)) AS Signatur
+       HASHBYTES('SHA2_256', STRING_AGG(CAST(EntityTypeId * 1000000 + EntityId AS VARCHAR(MAX)), ',')
+            WITHIN GROUP (ORDER BY EntityTypeId, EntityId)) AS Signatur
 INTO #vernsig
 FROM dbo.ObservationEntityIndex WHERE EntityTypeId IN (1, 2, 3, 4, 6)
 GROUP BY ObservationId;
-
--- SIGNATUREN MAA IKKE VAERE AVKORTET. CAST til en kort strengtype avkorter I
--- STILLHET, og to ulike mengder som avkortes til samme tekst faar SAMME boette -
--- da summerer oppslaget observasjoner som ikke hoerer sammen. Se
--- BuildAreaCountCache.sql, som har samme vakt paa samme uttrykk.
-IF EXISTS (SELECT 1 FROM #vernsig WHERE LEN(Signatur) >= 3990)
-BEGIN
-    RAISERROR('Geografi-signaturen naermer seg 4000 tegn og kan vaere avkortet. Bufferen bygges IKKE. Utvid Signatur eller bytt til en HASHBYTES-signatur.', 16, 1);
-    RETURN;
-END
 
 SELECT s.ObservationId, b.BucketId
 INTO #vern FROM #vernsig s JOIN #vernbucket b ON b.Signatur = s.Signatur;
@@ -287,27 +276,17 @@ RAISERROR('Leser prosjekt-boetter fra medlemstabellen...', 0, 1) WITH NOWAIT;
 SET @T = SYSUTCDATETIME();
 
 CREATE TABLE #projbucket (
-    Signatur NVARCHAR(4000) COLLATE DATABASE_DEFAULT,
+    Signatur VARBINARY(32),
     BucketId INT);
 
 INSERT #projbucket (Signatur, BucketId)
-SELECT CAST(STRING_AGG(CAST(MemberId AS VARCHAR(12)), ',') WITHIN GROUP (ORDER BY MemberId) AS NVARCHAR(4000)), BucketId
+SELECT HASHBYTES('SHA2_256', STRING_AGG(CAST(MemberId AS VARCHAR(MAX)), ',') WITHIN GROUP (ORDER BY MemberId)), BucketId
 FROM dbo.AreaCountCacheBucketMember WHERE DimensionId = 13 GROUP BY BucketId;
 
 SELECT ObservationId,
-       CAST(STRING_AGG(CAST(ProjectOrgId AS VARCHAR(12)), ',') WITHIN GROUP (ORDER BY ProjectOrgId) AS NVARCHAR(4000)) AS Signatur
+       HASHBYTES('SHA2_256', STRING_AGG(CAST(ProjectOrgId AS VARCHAR(MAX)), ',') WITHIN GROUP (ORDER BY ProjectOrgId)) AS Signatur
 INTO #projsig
 FROM dbo.ObservationProject GROUP BY ObservationId;
-
--- SIGNATUREN MAA IKKE VAERE AVKORTET. CAST til en kort strengtype avkorter I
--- STILLHET, og to ulike mengder som avkortes til samme tekst faar SAMME boette -
--- da summerer oppslaget observasjoner som ikke hoerer sammen. Se
--- BuildAreaCountCache.sql, som har samme vakt paa samme uttrykk.
-IF EXISTS (SELECT 1 FROM #projsig WHERE LEN(Signatur) >= 3990)
-BEGIN
-    RAISERROR('Prosjekt-signaturen naermer seg 4000 tegn og kan vaere avkortet. Bufferen bygges IKKE. Utvid Signatur eller bytt til en HASHBYTES-signatur.', 16, 1);
-    RETURN;
-END
 
 SELECT s.ObservationId, b.BucketId
 INTO #proj FROM #projsig s JOIN #projbucket b ON b.Signatur = s.Signatur;

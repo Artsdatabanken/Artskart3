@@ -5,21 +5,22 @@
 -- men steg 1 skanner hele indekstabellen, så kjør den utenom rushtid.
 --
 -- HVORFOR
--- Seksjon A i BackfillAll setter inn områderader fra
--- Observation -> Location -> LocationAreas -> Area, og den SETTER BARE INN.
--- Det finnes ingen DELETE noe sted i skriptet. Endrer Area seg — nye Fid-er,
--- gamle satt til IsCurrent = 0, justerte grenser — blir de gamle radene
--- liggende igjen, og en observasjon telles i både gammelt og nytt område.
+-- Importen (DerivedTableSql) bygger områderadene fra
+-- Observation -> Location -> LocationAreas -> Area, men bare for observasjonene
+-- i runden og på lokaliteter som fikk andre områder. Endrer Area seg — nye
+-- Fid-er, gamle satt til IsCurrent = 0, justerte grenser — uten at
+-- observasjonene importeres på nytt, blir de gamle radene liggende igjen, og en
+-- observasjon telles i både gammelt og nytt område.
 --
 -- Ufiltrerte kart-tall kommer fra Area.ObservationCount og ser da riktige ut.
 -- Filtrerte tall kommer fra denne tabellen og blir for høye. Det er derfor
 -- avviket må måles og ikke antas.
 --
 -- OMFANG: alle områdetyper, altså alt unntatt EntityTypeId 101 (Institution).
--- AreaTypeId 6 (Svalbard/Bjørnøya/Jan Mayen) er med — INSERT-en i seksjon A
--- filtrerer ikke på AreaTypeId, selv om kommentaren der sier "1-4".
+-- AreaTypeId 6 (Svalbard/Bjørnøya/Jan Mayen) er med — INSERT-en i importen
+-- filtrerer ikke på AreaTypeId.
 --
--- FID-KONVERTERING: speiler seksjon A nøyaktig.
+-- FID-KONVERTERING: speiler DerivedTableSql nøyaktig.
 --   AreaTypeId 3 (verneområde): fjerner prefikset 'Naturbase VV'
 --   ellers:                     fjerner understrek ('15_2017' -> 152017)
 -- TRY_CAST i stedet for CAST: her vil vi se de radene som ikke lar seg
@@ -186,8 +187,8 @@ ORDER BY v.AntallAreaRader DESC;
 -- ---------------------------------------------------------------------------
 -- RAPPORT 4: Fid-er som ikke lar seg konvertere til int.
 --
--- Seksjon A bruker CAST, ikke TRY_CAST. Finnes det slike rader blant de
--- gjeldende områdene, VIL backfillen feile — ikke gi feil tall, men avbryte.
+-- Importen (DerivedTableSql) bruker CAST, ikke TRY_CAST. Finnes det slike rader
+-- blant de gjeldende områdene, VIL runden feile — ikke gi feil tall, men avbryte.
 --
 -- Forventet resultat: tom.
 -- ---------------------------------------------------------------------------
@@ -202,38 +203,13 @@ WHERE a.IsCurrent = 1
                     ELSE REPLACE(a.Fid, '_', '') END AS INT) IS NULL;
 
 -- ---------------------------------------------------------------------------
--- RAPPORT 5: status for backfill-vannmerkene.
---
--- Står disse på MAX(Observation.Id), hopper BackfillAll over alle seksjonene
--- og gjør ingenting. A, C, D, E3 og E4 må nullstilles etter Area-kopien.
--- B, E1 og E2 skal IKKE nullstilles — de har ingenting med Area å gjøre, og
--- B er den dyreste seksjonen.
--- ---------------------------------------------------------------------------
-PRINT '';
-PRINT '=== 5. BACKFILL-VANNMERKER ===';
-
-IF OBJECT_ID('dbo.BackfillProgress') IS NULL
-    PRINT 'dbo.BackfillProgress finnes ikke - backfillen har aldri kjoert her.';
-ELSE
-    SELECT p.Section,
-           p.LastCompletedId,
-           p.UpdatedAt,
-           (SELECT MAX(Id) FROM dbo.Observation) AS MaksObservationId,
-           CASE WHEN p.Section IN ('A_EntityIndexRows', 'C_EntityIndexFilterColumns',
-                                   'D_EntityIndexTaxonRanks', 'E3_EntityIndexOrgColumns',
-                                   'E4_EntityIndexBehavior')
-                THEN 'MAA NULLSTILLES' ELSE 'la staa' END AS EtterAreaKopi
-    FROM dbo.BackfillProgress p
-    ORDER BY p.Section;
-
--- ---------------------------------------------------------------------------
--- 6. INDEKSRADER MED LocationId SOM IKKE FINNES I Location
+-- RAPPORT 5: INDEKSRADER MED LocationId SOM IKKE FINNES I Location
 --
 -- ObservationEntityIndex.LocationId har INGEN fremmednoekkel - tabellen er en
 -- denormalisert indeks, og kolonnen er en naken int. At den likevel ikke peker i
--- tomme luften hviler paa noe annet: INGENTING i loesningen skriver til
--- Observation.LocationId. Den settes av backfill-migrasjonene og aldri av
--- applikasjonskoden, saa indeksraden kan ikke bli hengende etter en flytting.
+-- tomme luften hviler paa noe annet: bare importen skriver Observation.LocationId,
+-- og den bygger indeksradene for de samme observasjonene i samme runde, saa
+-- indeksraden foelger med en flytting.
 --
 -- Fremmednoekkelen som FINNES er Observation.LocationId -> Location.Id, med
 -- ON DELETE NO ACTION. Den hindrer at en lokasjon med observasjoner slettes, men
@@ -252,7 +228,7 @@ ELSE
 -- radene slettes - ikke kompenseres for i spoerringene.
 -- ---------------------------------------------------------------------------
 PRINT '';
-PRINT '=== 6. INDEKSRADER MED FORELDRELOES LocationId ===';
+PRINT '=== 5. INDEKSRADER MED FORELDRELOES LocationId ===';
 
 SELECT COUNT_BIG(*)                      AS ForeldreloeseRader,
        COUNT(DISTINCT idx.LocationId)    AS ForeldreloeseLokasjoner

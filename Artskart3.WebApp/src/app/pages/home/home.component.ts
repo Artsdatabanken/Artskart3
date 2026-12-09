@@ -8,14 +8,17 @@ import { ResizablePanelComponent } from '../../shared/components/resizable-panel
 import { MapComponent } from '../../shared/components/map.component/map.component';
 import { ListViewComponent } from '../../shared/components/list-view/list-view.component';
 import { GalleryViewComponent } from '../../shared/components/gallery-view/gallery-view.component';
+import { StatisticsViewComponent } from '../../shared/components/statistics-view/statistics-view.component';
 import { SidebarComponent } from '../../shared/components/sidebar/sidebar.component';
 import { ModalComponent } from '../../shared/components/modal/modal.component';
 import { SaveFilterDialogComponent } from '../../shared/components/save-filter-dialog/save-filter-dialog.component';
 import { ShareFilterDialogComponent } from '../../shared/components/share-filter-dialog/share-filter-dialog.component';
 import { SavedFilterService } from '../../shared/services/saved-filter/saved-filter.service';
 import { FilterLinkService } from '../../shared/services/filter-link/filter-link.service';
-import { SHARE_LOGIN_PARAM, ShareFilterService } from '../../shared/services/share-filter/share-filter.service';
+import { SHARE_LOGIN_PARAM } from '../../shared/services/share-filter/share-filter.service';
+import { RememberedFilterService } from '../../shared/services/remembered-filter/remembered-filter.service';
 import { SearchFilterService } from '../../shared/services/search-filter/search-filter.service';
+import { FilterUsageService } from '../../shared/services/filter-usage/filter-usage.service';
 import { CustomAreaDrawingService } from '../../shared/services/custom-area-drawing/custom-area-drawing.service';
 import { ExportService } from '../../shared/services/export/export.service';
 import { AlertService } from '../../shared/services/alert/alert.service';
@@ -42,6 +45,7 @@ function shownFilterName(name: string): string {
     MapComponent,
     ListViewComponent,
     GalleryViewComponent,
+    StatisticsViewComponent,
     SidebarComponent,
     ModalComponent,
     SaveFilterDialogComponent,
@@ -63,7 +67,7 @@ export class HomeComponent {
   readonly authService = inject(AuthService);
   private readonly savedFilterService = inject(SavedFilterService);
   private readonly filterLinkService = inject(FilterLinkService);
-  private readonly shareFilter = inject(ShareFilterService);
+  private readonly rememberedFilter = inject(RememberedFilterService);
   private readonly route = inject(ActivatedRoute);
   private readonly router = inject(Router);
 
@@ -116,6 +120,8 @@ export class HomeComponent {
   private readonly cancelSummary$ = new Subject<void>();
 
   constructor() {
+    inject(FilterUsageService).start();
+
     effect(() => {
       const noResults = this.listView()?.hasNoResults() ?? false;
       untracked(() => this.setNoResultsAlert(noResults));
@@ -131,7 +137,7 @@ export class HomeComponent {
       )
       .subscribe((id) => this.activateSavedFilterFromUrl(id));
 
-    void this.reopenShareAfterLogin();
+    void this.restoreRememberedFilter();
 
     this.route.queryParamMap
       .pipe(
@@ -192,15 +198,35 @@ export class HomeComponent {
     });
   }
 
-  private async reopenShareAfterLogin(): Promise<void> {
-    const returnedFromLogin = (await firstValueFrom(this.route.queryParamMap)).has(SHARE_LOGIN_PARAM);
-    if (returnedFromLogin) {
+  private async restoreRememberedFilter(): Promise<void> {
+    const params = await firstValueFrom(this.route.queryParamMap);
+    const returnedFromShareLogin = params.has(SHARE_LOGIN_PARAM);
+    if (returnedFromShareLogin) {
       this.router.navigate([], { queryParams: { [SHARE_LOGIN_PARAM]: null }, queryParamsHandling: 'merge', replaceUrl: true });
     }
-    if (!(await this.shareFilter.restoreAfterLogin(returnedFromLogin))) return;
+    const opensLink = params.has(FILTER_LINK_PARAM) || params.has(SAVED_FILTER_LINK_PARAM);
+    const observation = { observationId: params.get('observationId'), occurrenceId: params.get('occurrenceId') };
+    const filterBeforeRestore = this.searchFilter.observationFilter();
+    if (!(await this.rememberedFilter.start(!opensLink))) return;
 
+    if ((observation.observationId || observation.occurrenceId) && this.searchFilter.observationFilter() !== filterBeforeRestore) {
+      // The map closes the details when the filter changes. The IDs are cleared first,
+      // since the router ignores a navigation to the same URL.
+      afterNextRender(
+        async () => {
+          await this.showObservation({ observationId: null, occurrenceId: null });
+          await this.showObservation(observation);
+        },
+        { injector: this.injector },
+      );
+    }
+    if (!returnedFromShareLogin) return;
     const session = await firstValueFrom(this.authService.getSession()).catch(() => null);
     if (session) this.showShareFilterModal.set(true);
+  }
+
+  private showObservation(queryParams: { observationId: string | null; occurrenceId: string | null }): Promise<boolean> {
+    return this.router.navigate([], { queryParams, queryParamsHandling: 'merge', replaceUrl: true });
   }
 
   private clearSavedFilterQueryParam(): void {

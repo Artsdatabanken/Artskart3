@@ -42,7 +42,7 @@ export class HeaderComponent implements OnInit, OnDestroy {
   readonly projectName = input('Artskart');
   readonly menuItems = input<MenuItem[]>([]);
   readonly runtimeEnvironment = inject(RUNTIME_ENVIRONMENT);
-  readonly aboutUrl = 'https://artsdatabanken.no/kart/om-artskart';
+  readonly aboutUrl = 'https://artsdatabanken.no/artskart';
   readonly userProfileUrl = this.runtimeEnvironment.isProduction ? 'https://id.artsdatabanken.no' : 'https://id.test.artsdatabanken.no';
 
   isMenuOpen = false;

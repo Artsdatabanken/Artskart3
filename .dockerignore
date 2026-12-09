@@ -1,8 +1,8 @@
 # Byggkonteksten sendes i sin helhet til containermotoren. Uten denne fila blir den
 # flere gigabyte, og bygget tregt og upålitelig.
 #
-# MERK: Scripts/ må være med. Artskart3.Infrastructure bygger inn
-# Scripts/BackfillAll.sql som embedded resource, og bygget feiler uten den.
+# MERK: Scripts/ må være med. Artskart3.Infrastructure bygger inn byggeskriptene
+# for tellebufferne som embedded resource, og bygget feiler uten dem.
 
 **/bin/
 **/obj/

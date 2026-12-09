@@ -7,7 +7,6 @@ using Artskart3.Core.Domain.Entities;
 using Artskart3.Core.Domain.Enums;
 using Artskart3.Infrastructure.Persistence.QueryBuilders;
 using Microsoft.EntityFrameworkCore;
-using Microsoft.EntityFrameworkCore.Storage;
 using Microsoft.Extensions.Configuration;
 
 namespace Artskart3.Infrastructure.Persistence.Services;
@@ -25,6 +24,7 @@ public class ExportService : IExportService
     private readonly ITaxonHierarchyService _taxonHierarchy;
     private readonly ICadastralUnitService _cadastralUnits;
     private readonly ICustomAreaService _customAreas;
+    private readonly IAnonymousUserTokenService _anonymousUserTokens;
 
     public ExportService(
         IArtsKartDbContext context,
@@ -32,7 +32,8 @@ public class ExportService : IExportService
         ExportColumnRegistry columnRegistry,
         ITaxonHierarchyService taxonHierarchy,
         ICadastralUnitService cadastralUnits,
-        ICustomAreaService customAreas)
+        ICustomAreaService customAreas,
+        IAnonymousUserTokenService anonymousUserTokens)
     {
         _context = context;
         _configuration = configuration;
@@ -40,6 +41,7 @@ public class ExportService : IExportService
         _taxonHierarchy = taxonHierarchy;
         _cadastralUnits = cadastralUnits;
         _customAreas = customAreas;
+        _anonymousUserTokens = anonymousUserTokens;
     }
 
     public Task<IReadOnlyList<ExportColumnDefinition>> GetAvailableColumnsAsync()
@@ -55,13 +57,12 @@ public class ExportService : IExportService
         var softLimit = _configuration.GetValue("CsvExport:Limits:SoftRowLimit", 50_000);
         var hardLimit = _configuration.GetValue("CsvExport:Limits:HardRowLimit", 100_000);
 
-        // Estimert filstørrelse: ~500 bytes per rad skalert etter andel valgte kolonner,
-        // pluss CSV-overhead (skilletegn, linjeskift, header-rad og sep-hint)
-        var totalColumns = _columnRegistry.GetAllColumns().Count;
+        // Målt på en ekte eksport med standardsettet (68 kolonner, 4 416 rader):
+        // 1 192 byte per rad, altså ~18 byte per kolonne medregnet skilletegn. Store
+        // polygoner kan gjøre filen større; punktgeometrier gjorde det ikke.
+        const int bytesPerColumn = 18;
         var selectedCount = columns.Count > 0 ? columns.Count : _columnRegistry.GetDefaultColumnNames().Count;
-        var columnRatio = (double)selectedCount / totalColumns;
-        var csvOverheadPerRow = selectedCount + 1; // semikolon mellom kolonner + \r\n
-        var estimatedSize = (long)(count * (500 * columnRatio + csvOverheadPerRow));
+        var estimatedSize = (long)count * selectedCount * bytesPerColumn;
 
         return new ExportSummaryDto
         {
@@ -87,8 +88,10 @@ public class ExportService : IExportService
         return string.IsNullOrEmpty(sanitized) ? "eksport" : sanitized;
     }
 
-    public async Task<int> StartExportAsync(Guid userId, bool isAnonymous, ObservationSearchFilterDto filter, List<string> columns, string? name, CancellationToken cancellationToken)
+    public async Task<StartExportResponseDto> StartExportAsync(Guid? authenticatedUserId, string? anonymousToken, ObservationSearchFilterDto filter, List<string> columns, string? name, CancellationToken cancellationToken)
     {
+        var isAnonymous = !authenticatedUserId.HasValue;
+        var userId = authenticatedUserId ?? await _anonymousUserTokens.GetUserIdAsync(anonymousToken, cancellationToken);
         var hardLimit = _configuration.GetValue("CsvExport:Limits:HardRowLimit", 100_000);
         var maxConcurrent = isAnonymous
             ? _configuration.GetValue("CsvExport:Limits:MaxConcurrentAnonymousPerUser", 1)
@@ -99,9 +102,7 @@ public class ExportService : IExportService
         var activeJobCutoffHours = _configuration.GetValue("CsvExport:Limits:ActiveJobCutoffHours", 24);
         var activeJobCutoff = DateTime.UtcNow.AddHours(-activeJobCutoffHours);
 
-        var activeJobCount = await CountActiveJobsAsync(userId, activeJobCutoff, cancellationToken);
-
-        if (activeJobCount >= maxConcurrent)
+        if (userId is { } existingOwner && await CountActiveJobsAsync(existingOwner, activeJobCutoff, cancellationToken) >= maxConcurrent)
             throw CreateConcurrencyLimitException(maxConcurrent, isAnonymous);
 
         // Anonyme ID-er er gratis å lage, så grensen per ID stopper ikke en klient som
@@ -127,15 +128,26 @@ public class ExportService : IExportService
                 $"Antall rader overstiger grensen ({hardLimit}). Bruk summary-endepunktet for nøyaktig antall.");
 
         await using var transaction = await _context.Database.BeginTransactionAsync(cancellationToken);
-        await AcquireExportStartLockAsync(userId, cancellationToken);
+        if (userId is { } owner)
+        {
+            if (!await ExportOwnerLock.TryAcquireAsync(_context, owner, cancellationToken))
+                throw new InvalidOperationException("En annen eksportendring pågår. Prøv igjen.");
 
-        activeJobCount = await CountActiveJobsAsync(userId, activeJobCutoff, cancellationToken);
-        if (activeJobCount >= maxConcurrent)
+            // Sesjonen kan ha blitt slettet mens filteret ble sjekket.
+            if (isAnonymous && await _anonymousUserTokens.GetUserIdAsync(anonymousToken, cancellationToken) != owner)
+                userId = null;
+        }
+
+        if (userId is { } lockedOwner && await CountActiveJobsAsync(lockedOwner, activeJobCutoff, cancellationToken) >= maxConcurrent)
             throw CreateConcurrencyLimitException(maxConcurrent, isAnonymous);
+
+        string? newToken = null;
+        if (!userId.HasValue)
+            (userId, newToken) = _anonymousUserTokens.AddSession();
 
         var job = new CsvExportJob
         {
-            UserId = userId,
+            UserId = userId.Value,
             Name = name?.Trim(),
             Status = CsvExportStatus.Pending,
             FilterJson = JsonSerializer.Serialize(filter),
@@ -146,7 +158,7 @@ public class ExportService : IExportService
         await _context.SaveChangesAsync(cancellationToken);
         await transaction.CommitAsync(cancellationToken);
 
-        return job.Id;
+        return new StartExportResponseDto(job.Id, newToken);
     }
 
     private Task<int> CountActiveJobsAsync(Guid userId, DateTime cutoff, CancellationToken cancellationToken)
@@ -163,31 +175,6 @@ public class ExportService : IExportService
         return new InvalidOperationException(
             $"Maks {maxConcurrent} samtidige eksportjobber per {userType}. " +
             "Vent til en av dem er ferdig, eller avbryt en av dem i Mitt Artskart.");
-    }
-
-    private async Task AcquireExportStartLockAsync(Guid userId, CancellationToken cancellationToken)
-    {
-        var connection = _context.Database.GetDbConnection();
-        await using var command = connection.CreateCommand();
-        command.Transaction = _context.Database.CurrentTransaction?.GetDbTransaction();
-        command.CommandText = """
-            DECLARE @result int;
-            EXEC @result = sp_getapplock
-                @Resource = @resource,
-                @LockMode = 'Exclusive',
-                @LockOwner = 'Transaction',
-                @LockTimeout = 5000;
-            SELECT @result;
-            """;
-
-        var resource = command.CreateParameter();
-        resource.ParameterName = "@resource";
-        resource.Value = $"CsvExport:{userId:N}";
-        command.Parameters.Add(resource);
-
-        var result = Convert.ToInt32(await command.ExecuteScalarAsync(cancellationToken));
-        if (result < 0)
-            throw new InvalidOperationException("En annen eksportstart pågår. Prøv igjen.");
     }
 
     public async Task<CsvExportJobDto?> GetJobStatusAsync(int jobId, Guid userId, CancellationToken cancellationToken)
@@ -255,17 +242,24 @@ public class ExportService : IExportService
         return jobs.Select(MapToDto).ToList();
     }
 
-    public async Task<int> ClaimAnonymousExportsAsync(Guid userId, Guid anonymousUserId, CancellationToken cancellationToken)
+    public async Task<int> ClaimAnonymousExportsAsync(Guid userId, string anonymousToken, CancellationToken cancellationToken)
     {
-        if (userId == Guid.Empty || anonymousUserId == Guid.Empty)
-            throw new ArgumentException("Export owner IDs must be valid GUIDs.");
-
-        if (userId == anonymousUserId)
+        if (await _anonymousUserTokens.GetUserIdAsync(anonymousToken, cancellationToken) is not { } anonymousUserId
+            || userId == anonymousUserId)
             return 0;
 
-        return await _context.Set<CsvExportJob>()
+        await using var transaction = await _context.Database.BeginTransactionAsync(cancellationToken);
+        if (!await ExportOwnerLock.TryAcquireAsync(_context, anonymousUserId, cancellationToken))
+            throw new InvalidOperationException("En annen eksportendring pågår. Prøv igjen.");
+
+        if (!await _anonymousUserTokens.TryRevokeSessionAsync(anonymousToken, anonymousUserId, cancellationToken))
+            return 0;
+
+        var claimedCount = await _context.Set<CsvExportJob>()
             .Where(j => j.UserId == anonymousUserId)
             .ExecuteUpdateAsync(update => update.SetProperty(j => j.UserId, userId), cancellationToken);
+        await transaction.CommitAsync(cancellationToken);
+        return claimedCount;
     }
 
     private Task<IQueryable<Observation>> BuildFilteredQueryAsync(ObservationSearchFilterDto filter, CancellationToken cancellationToken)
