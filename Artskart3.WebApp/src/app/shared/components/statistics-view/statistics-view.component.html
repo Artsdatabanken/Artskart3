@@ -13,9 +13,9 @@
           <table class="statistics-table" [attr.aria-label]="'statistics.species.heading' | translate">
             <thead>
               <tr>
+                <th scope="col">{{ 'statistics.columns.popularName' | translate }}</th>
                 <th scope="col">{{ 'statistics.columns.scientificName' | translate }}</th>
                 <th scope="col">{{ 'statistics.columns.author' | translate }}</th>
-                <th scope="col">{{ 'statistics.columns.popularName' | translate }}</th>
                 <th scope="col">{{ 'statistics.columns.category' | translate }}</th>
                 <th scope="col" class="number">{{ 'statistics.columns.count' | translate }}</th>
               </tr>
@@ -23,9 +23,9 @@
             <tbody lang="no">
               @for (row of list.species; track row.taxonId) {
                 <tr>
+                  <td>{{ row.popularName }}</td>
                   <td [innerHTML]="row.scientificName"></td>
                   <td>{{ row.author }}</td>
-                  <td>{{ row.popularName }}</td>
                   <td>
                     @let category = categoryFor(row.categoryId);
                     @if (category) {
