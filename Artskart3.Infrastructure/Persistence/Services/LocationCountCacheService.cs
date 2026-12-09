@@ -6,6 +6,7 @@ using Artskart3.Core.Application.Services.Interfaces;
 using Artskart3.Core.Domain.BusinessModels;
 using Artskart3.Core.Domain.Entities;
 using Artskart3.Core.Domain.Enums;
+using Artskart3.Infrastructure.Data.Interceptors;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
@@ -50,6 +51,8 @@ public class LocationCountCacheService : ILocationCountCacheService
     public const byte NoFilterDimensionId = 0;
 
     public const int NoFilterBucketId = 0;
+
+    private const int MaxBucketsForRecompile = 100;
 
     private readonly IArtsKartDbContext _context;
     private readonly ITaxonHierarchyService _taxonHierarchy;
@@ -365,9 +368,13 @@ public class LocationCountCacheService : ILocationCountCacheService
         CancellationToken cancellationToken)
     {
         var dimensionId = dimension.DimensionId;
-        var query = _context.Set<LocationCountCacheLevel1>()
-            .AsNoTracking()
-            .Where(r => r.DimensionId == dimensionId);
+        // Kompileres per kall: én bufret plan deles av bøtter av helt ulik størrelse, og formen den
+        // da får, søler sporadisk i de ordnede parallellismeoperatorene. Lange bøttelister unntas,
+        // fordi kompileringen vokser med antall parametere.
+        var query = _context.Set<LocationCountCacheLevel1>().AsNoTracking();
+        if (dimension.Buckets is not { Length: > MaxBucketsForRecompile })
+            query = query.TagWith(QueryHintInterceptor.RecompileTag);
+        query = query.Where(r => r.DimensionId == dimensionId);
 
         var singleBucket = dimension.Buckets is { Length: 1 };
 
