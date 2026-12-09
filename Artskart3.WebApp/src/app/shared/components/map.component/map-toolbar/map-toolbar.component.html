@@ -1,4 +1,4 @@
-<div class="map-toolbar-container" role="toolbar">
+<div #container class="map-toolbar-container" role="toolbar">
   <!-- Top Controls -->
   <div class="map-toolbar-top">
     <app-map-type-selector
@@ -19,6 +19,6 @@
     ></app-map-settings>
   </div>
   <div class="map-toolbar-bottom" [hidden]="legendHidden()">
-    <app-map-legend [activeLayers]="activeLayers()" [geolocationActive]="geolocationActive()"></app-map-legend>
+    <app-map-legend [(isOpen)]="legendOpen" [activeLayers]="activeLayers()" [geolocationActive]="geolocationActive()"></app-map-legend>
   </div>
 </div>
