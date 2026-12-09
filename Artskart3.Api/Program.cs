@@ -128,8 +128,13 @@ try
             var erEksport = sti.StartsWith("/api/export/csv", StringComparison.OrdinalIgnoreCase);
             var erAnnotering = sti.StartsWith("/api/observations/", StringComparison.OrdinalIgnoreCase) &&
                 sti.EndsWith("/annotations", StringComparison.OrdinalIgnoreCase);
+            var erFilterbruk = sti.StartsWith("/api/FilterUsage", StringComparison.OrdinalIgnoreCase);
 
-            if (erSoek)
+            if (erFilterbruk)
+            {
+                logger.LogDebug("Filter usage queue is full ({Path})", sti);
+            }
+            else if (erSoek)
             {
                 logger.LogWarning("Search request queue is full ({Path})", sti);
                 await context.HttpContext.Response.WriteAsJsonAsync(
@@ -220,6 +225,28 @@ try
             limiter.QueueLimit = 32;
             limiter.QueueProcessingOrder = System.Threading.RateLimiting.QueueProcessingOrder.OldestFirst;
         });
+
+        // Én liten skriving per filtersteg, se FilterUsageController.
+        options.AddConcurrencyLimiter(SearchConstants.FilterUsageRateLimitPolicy, limiter =>
+        {
+            limiter.PermitLimit = 8;
+            limiter.QueueLimit = 32;
+            limiter.QueueProcessingOrder = System.Threading.RateLimiting.QueueProcessingOrder.OldestFirst;
+        });
+
+        // Et endepunkt kan bare ha én policy, så grensen per tid for filtertellingen ligger her,
+        // oppå samtidighetsgrensen over. Felles for alle klienter på API-instansen.
+        options.GlobalLimiter = PartitionedRateLimiter.Create<HttpContext, string>(context =>
+            context.Request.Path.StartsWithSegments("/api/FilterUsage", StringComparison.OrdinalIgnoreCase)
+                ? RateLimitPartition.GetTokenBucketLimiter(SearchConstants.FilterUsageRateLimitPolicy, _ => new TokenBucketRateLimiterOptions
+                {
+                    TokenLimit = 100,
+                    TokensPerPeriod = 50,
+                    ReplenishmentPeriod = TimeSpan.FromSeconds(1),
+                    QueueLimit = 0,
+                    AutoReplenishment = true,
+                })
+                : RateLimitPartition.GetNoLimiter(string.Empty));
 
         // Token kan roteres, og klient-IP er ikke betrodd her. Grensen deles
         // derfor mellom anonyme kall på hver API-instans.
@@ -424,8 +451,8 @@ try
                 //
                 // CommandTimeout(1800) fra DbContext-registreringen er riktig for
                 // spørringer som betjener forespørsler, men altfor kort for
-                // datafyllende migrasjoner. BackfillAll kjører hele datasettet som
-                // én kommando, og hele løkken teller mot ett budsjett.
+                // migrasjoner, som kan ta lang tid mot en stor base. Hele
+                // migrasjonsløkken teller mot ett budsjett.
                 //
                 // SetCommandTimeout gjelder bare denne ene instansen, hentet fra et
                 // eget scope. Kontekstene som betjener HTTP-forespørsler beholder

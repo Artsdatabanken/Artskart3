@@ -1,4 +1,5 @@
 import { TestBed } from '@angular/core/testing';
+import { LoggingService } from '../../logging.service';
 import { ViewPreferencesService } from './view-preferences.service';
 
 describe('ViewPreferencesService', () => {
@@ -33,12 +34,18 @@ describe('ViewPreferencesService', () => {
     localStorage.setItem('artskart.observationList.grouping', JSON.stringify('species'));
     localStorage.setItem('artskart.observationDetails.openSections', '{not json');
     localStorage.setItem('artskart.filter.openSections', JSON.stringify({ period: true }));
+    const logWarn = vi.spyOn(TestBed.inject(LoggingService), 'warn').mockImplementation(() => undefined);
 
     const service = TestBed.inject(ViewPreferencesService);
 
     expect(service.observationGrouping()).toBe('taxonGroup');
     expect([...service.openDetailSections()]).toEqual(['observation']);
     expect([...service.openFilterSections()]).toEqual([]);
+    expect(logWarn).toHaveBeenCalledWith(
+      'Failed to read artskart.observationDetails.openSections from localStorage:',
+      'ViewPreferencesService',
+      expect.any(SyntaxError),
+    );
   });
 
   it('keeps the choices for the session when localStorage is unavailable', () => {
@@ -46,11 +53,17 @@ describe('ViewPreferencesService', () => {
       throw new DOMException('Quota exceeded', 'QuotaExceededError');
     });
     vi.stubGlobal('localStorage', { getItem: () => null, setItem });
+    const logWarn = vi.spyOn(TestBed.inject(LoggingService), 'warn').mockImplementation(() => undefined);
     try {
       const service = TestBed.inject(ViewPreferencesService);
       service.setObservationGrouping('location');
       expect(service.observationGrouping()).toBe('location');
       expect(setItem).toHaveBeenCalled();
+      expect(logWarn).toHaveBeenCalledWith(
+        'Failed to save artskart.observationList.grouping to localStorage:',
+        'ViewPreferencesService',
+        expect.any(DOMException),
+      );
     } finally {
       vi.unstubAllGlobals();
     }

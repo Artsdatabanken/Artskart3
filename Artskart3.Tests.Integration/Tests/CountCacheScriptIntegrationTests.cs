@@ -55,6 +55,10 @@ public class CountCacheScriptIntegrationTests : IAsyncLifetime
     private const int FylkeA = 986020;
     private const int TaksongruppeA = 986200;
     private const int TaksongruppeB = 986201;
+    private const int ArtA = 986700;
+    private const int ArtB = 986701;
+    private const int LeverandoerA = 986600;
+    private const int LeverandoerB = 986601;
 
     private const int Ost = 310_000;
     private const int Nord = 6_610_000;
@@ -303,6 +307,57 @@ public class CountCacheScriptIntegrationTests : IAsyncLifetime
                 live.Values.Sum().Should().Be(observations, $"fasetten «{facet.Key}» med {hidden} skal telle alle funnene");
             }
         }
+
+        // Statistikkens år leses fra periodebøttene, år * 100 + måned.
+        foreach (var hidden in new[] { HiddenObservationFilter.Exclude, HiddenObservationFilter.Include })
+        {
+            var filter = OwnMunicipalities(hidden);
+            var perioder = await FacetService().TryGetDimensionCountsAsync(FacetCountCacheDimensions.Period, filter);
+            var live = await WithoutCache().AggregateYearCountsAsync(new ResolvedFacetFilter(filter));
+
+            perioder.Should().NotBeNull();
+            live.Should().NotBeEmpty();
+            perioder!.GroupBy(p => p.Key / 100).ToDictionary(g => g.Key, g => g.Sum(p => p.Value))
+                .Should().Equal(live, $"årene med {hidden} må gi samme tall fra begge kildene");
+        }
+
+        // Statistikkens arter og antall arter per dataleverandør, mot tellingene statistikken
+        // gjør uten buffer. Filtrene treffer bare denne klassens rader: kommunene leses fra
+        // geografiradene, dataleverandørene fra sine egne.
+        foreach (var hidden in new[] { HiddenObservationFilter.Exclude, HiddenObservationFilter.Include })
+        {
+            foreach (var filter in new[]
+                     {
+                         OwnMunicipalities(hidden),
+                         new LocationSearchFilterDto { OrganizationIds = [LeverandoerA, LeverandoerB], HiddenObservations = hidden },
+                     })
+            {
+                var arter = await FacetService().TryGetSpeciesCountsAsync(filter);
+                var live = await WithoutCache().AggregateSpeciesCountsAsync(new ResolvedFacetFilter(filter));
+
+                arter.Should().NotBeNull();
+                live.Should().NotBeEmpty();
+                arter.Should().BeEquivalentTo(live, $"artene med {hidden} må gi samme tall fra begge kildene");
+            }
+
+            var leverandoerer = new LocationSearchFilterDto
+            {
+                OrganizationIds = [LeverandoerA, LeverandoerB],
+                HiddenObservations = hidden,
+            };
+            var perLeverandoer = await FacetService().TryGetSpeciesPerInstitutionAsync(leverandoerer);
+            var livePerLeverandoer = await WithoutCache().AggregateSpeciesPerInstitutionAsync(
+                new ResolvedFacetFilter(leverandoerer));
+
+            perLeverandoer.Should().NotBeNull();
+            livePerLeverandoer.Should().NotBeEmpty();
+            perLeverandoer.Should().Equal(livePerLeverandoer,
+                $"antall arter per dataleverandør med {hidden} må gi samme tall fra begge kildene");
+        }
+
+        // Med en annen aktiv dimensjon enn dataleverandør kan bufferen ikke telle ulike arter
+        // per dataleverandør.
+        (await FacetService().TryGetSpeciesPerInstitutionAsync(OwnMunicipalities())).Should().BeNull();
 
         // Bufferen kan ikke svare på filtre som blir til lokasjoner, selv om den er klar.
         foreach (var filter in new[]
@@ -703,6 +758,7 @@ public class CountCacheScriptIntegrationTests : IAsyncLifetime
         await _context.Set<FacetCountCacheLevel0>().ExecuteDeleteAsync();
         await _context.Set<FacetCountCacheLevel1>().ExecuteDeleteAsync();
         await _context.Set<FacetCountCacheLevel2>().ExecuteDeleteAsync();
+        await _context.Set<FacetCountCacheSpecies>().ExecuteDeleteAsync();
         await _context.Set<FacetCountCacheState>().ExecuteDeleteAsync();
     }
 
@@ -722,6 +778,7 @@ public class CountCacheScriptIntegrationTests : IAsyncLifetime
             LocationId = mal.LocationId,
             TaxonGroupId = mal.TaxonGroupId,
             CategoryId = mal.CategoryId,
+            SpeciesTaxonId = mal.SpeciesTaxonId,
             BasisOfRecordId = mal.BasisOfRecordId,
             RegistrationStatusId = mal.RegistrationStatusId,
             DateTimeCollected = mal.DateTimeCollected,
@@ -864,7 +921,10 @@ public class CountCacheScriptIntegrationTests : IAsyncLifetime
             CategoryId = obs.CategoryId,
             BasisOfRecordId = 986400,
             BehaviorId = (byte)(taksongruppeId == TaksongruppeA ? 1 : 2),
-            InstitutionOrgId = taksongruppeId == TaksongruppeA ? 986600 : 986601,
+            InstitutionOrgId = taksongruppeId == TaksongruppeA ? LeverandoerA : LeverandoerB,
+
+            // Funnet uten dato er ikke bestemt til art, så artsradene har noe å utelate.
+            SpeciesTaxonId = dato is null ? null : taksongruppeId == TaksongruppeA ? ArtA : ArtB,
             RegistrationStatusId = 1,
             DateTimeCollected = dato,
 

@@ -11,7 +11,8 @@ using Microsoft.Extensions.Options;
 namespace Artskart3.Infrastructure.Persistence.Services;
 
 /// <summary>
-/// Leser forhåndsberegnede fasett-antall fra FacetCountCacheLevel0, -Level1 og -Level2.
+/// Leser forhåndsberegnede fasett-antall fra FacetCountCacheLevel0, -Level1, -Level2 og
+/// -Species.
 ///
 /// Tjenesten bygger ikke bufferen — den leser bare. Fins ingen rad i
 /// FacetCountCacheState med Status = 'Ready', returnerer hvert kall null og kalleren
@@ -165,6 +166,88 @@ public class FacetCountCacheService : IFacetCountCacheService
         return await BekreftTilstandAsync(tilstand, cancellationToken) ? sum : null;
     }
 
+    /// <inheritdoc />
+    public async Task<IReadOnlyList<SpeciesCategoryCount>?> TryGetSpeciesCountsAsync(
+        IObservationFilter filter, CancellationToken cancellationToken = default)
+    {
+        if (await ArtsraderAsync(filter, perDimensjon: null, cancellationToken) is not { } lest)
+            return null;
+
+        var rader = await lest.Rader
+            .GroupBy(r => new { r.SpeciesTaxonId, r.CategoryId })
+            .Select(g => new { g.Key.SpeciesTaxonId, g.Key.CategoryId, Count = g.Sum(r => r.ObservationCount) })
+            .ToListAsync(cancellationToken);
+
+        var arter = rader
+            .Select(r => new SpeciesCategoryCount(
+                r.SpeciesTaxonId,
+                r.CategoryId == AreaCountCacheDimensions.NullBucket ? null : r.CategoryId,
+                r.Count))
+            .ToList();
+
+        return await BekreftTilstandAsync(lest.Tilstand, cancellationToken) ? arter : null;
+    }
+
+    /// <inheritdoc />
+    public async Task<Dictionary<int, int>?> TryGetSpeciesPerInstitutionAsync(
+        IObservationFilter filter, CancellationToken cancellationToken = default)
+    {
+        if (await ArtsraderAsync(filter, FacetDimensionIds.Institution, cancellationToken) is not { } lest)
+            return null;
+
+        var rader = await lest.Rader
+            .GroupBy(r => r.BucketId)
+            .Select(g => new { InstitutionId = g.Key, Count = g.Select(r => r.SpeciesTaxonId).Distinct().Count() })
+            .ToListAsync(cancellationToken);
+
+        var perLeverandoer = rader.ToDictionary(r => r.InstitutionId, r => r.Count);
+        return await BekreftTilstandAsync(lest.Tilstand, cancellationToken) ? perLeverandoer : null;
+    }
+
+    /// <summary>
+    /// Artsradene som svarer på filteret, med tilstanden de ble lest under, eller null når
+    /// bufferen ikke kan svare. Med <paramref name="perDimensjon"/> leses radene for den
+    /// dimensjonen, og filteret kan da ikke ha noen annen aktiv dimensjon.
+    /// </summary>
+    private async Task<(IQueryable<FacetCountCacheSpecies> Rader, CacheTilstand Tilstand)?> ArtsraderAsync(
+        IObservationFilter filter, byte? perDimensjon, CancellationToken cancellationToken)
+    {
+        if (!_options.Enabled)
+            return null;
+
+        var lookup = FacetCountCacheDimensions.ResolveSpecies(Kontekst(filter));
+
+        if (lookup.Level == FacetLookupLevel.NotCovered)
+            return null;
+
+        if (lookup.Level == FacetLookupLevel.Level2 && !_options.EnableLevel2)
+            return null;
+
+        var annen = lookup.Constraints.SingleOrDefault();
+        if (perDimensjon is not null && annen is not null && annen.Dimension.Id != perDimensjon)
+            return null;
+
+        var tilstand = await KlarTilstandAsync(lookup, cancellationToken);
+        if (tilstand is null)
+            return null;
+
+        var dimensjon = perDimensjon ?? annen?.Dimension.Id ?? FacetCountCacheSpecies.NoDimension;
+        var rader = _context.Set<FacetCountCacheSpecies>()
+            .AsNoTracking()
+            .Where(r => r.DimensionId == dimensjon);
+
+        if (annen is not null)
+        {
+            var resolved = await ResolveAsync(annen, cancellationToken);
+            if (resolved is null)
+                return null;
+
+            rader = BegrensBucket(rader, resolved);
+        }
+
+        return (FiltrerPaaMaske(rader, lookup.Mask), tilstand);
+    }
+
     private CacheDimensionContext Kontekst(IObservationFilter filter) =>
         new(filter, _taxonHierarchy, _areaHierarchy);
 
@@ -288,8 +371,8 @@ public class FacetCountCacheService : IFacetCountCacheService
         return query.Where(r => (r.Mask & care) == want);
     }
 
-    private static IQueryable<FacetCountCacheLevel1> BegrensBucket(
-        IQueryable<FacetCountCacheLevel1> query, ResolvedConstraint constraint)
+    private static IQueryable<T> BegrensBucket<T>(IQueryable<T> query, ResolvedConstraint constraint)
+        where T : class, IHarBucket
     {
         if (constraint.Buckets is { } bucketIds)
             return query.Where(r => bucketIds.Contains(r.BucketId));

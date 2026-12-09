@@ -97,16 +97,49 @@ public class FacetCountCacheDimensionsTests
     }
 
     [Fact]
+    public void Periodefasetten_teller_uten_brukerens_eget_periodevalg()
+    {
+        var lookup = FacetCountCacheDimensions.ResolveDimensionFacet(FacetCountCacheDimensions.Period,
+            Ctx(new ObservationSearchFilterDto { Period = new PeriodDto { From = 2020, To = 2024, Months = [5] } }));
+
+        lookup.Level.Should().Be(FacetLookupLevel.Level1);
+        lookup.GroupByDimensionId.Should().Be(FacetDimensionIds.Period);
+    }
+
+    [Fact]
+    public void Periodefasetten_med_ett_annet_filter_leses_fra_paret_med_det()
+    {
+        var lookup = FacetCountCacheDimensions.ResolveDimensionFacet(FacetCountCacheDimensions.Period,
+            Ctx(new ObservationSearchFilterDto { TaxonGroupIds = [12] }));
+
+        lookup.Level.Should().Be(FacetLookupLevel.Level2);
+        lookup.PairId.Should().Be(AreaCountCacheDimensions.GetPairId(FacetDimensionIds.TaxonGroup, FacetDimensionIds.Period));
+        lookup.GroupByIsBucketA.Should().BeFalse();
+    }
+
+    [Fact]
+    public void Artsoppslaget_dekker_ingen_eller_en_aktiv_dimensjon()
+    {
+        var utenFilter = FacetCountCacheDimensions.ResolveSpecies(Ctx(new ObservationSearchFilterDto()));
+        var ettFilter = FacetCountCacheDimensions.ResolveSpecies(Ctx(new ObservationSearchFilterDto { TaxonGroupIds = [12] }));
+        var toFiltre = FacetCountCacheDimensions.ResolveSpecies(
+            Ctx(new ObservationSearchFilterDto { TaxonGroupIds = [12], CategoryIds = [3] }));
+
+        utenFilter.Level.Should().Be(FacetLookupLevel.Level1);
+        utenFilter.Constraints.Should().BeEmpty();
+        ettFilter.Level.Should().Be(FacetLookupLevel.Level2);
+        ettFilter.Constraints.Should().ContainSingle().Which.Dimension.Id.Should().Be(FacetDimensionIds.TaxonGroup);
+        toFiltre.Level.Should().Be(FacetLookupLevel.NotCovered);
+    }
+
+    [Fact]
     public void Skjemaversjonen_er_deterministisk()
     {
         // Verdien er pinnet med vilje. Feiler denne, har registeret endret form, og da må
         // fasett-bufferen bygges på nytt OG @SchemaVersion i
         // Scripts/BuildFacetCountCache.sql oppdateres. Uten det blir en nybygget buffer
         // ignorert uten at noe feiler — bare tregt.
-        // Endret fra 229709519 da HiddenByAnnotation ble maskens sjette bit og
-        // RowLayoutVersion gikk fra 2 til 3. Scripts/BuildFacetCountCache.sql er
-        // oppdatert i samme slengen.
-        FacetCountCacheDimensions.SchemaVersion.Should().Be(1096299021);
+        FacetCountCacheDimensions.SchemaVersion.Should().Be(2098729314);
     }
 
     [Fact]

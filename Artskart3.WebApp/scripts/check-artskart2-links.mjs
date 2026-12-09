@@ -30,11 +30,11 @@ const report = (ok, message) => {
 
 // A local API has a self-signed certificate, so certificates are only checked for other hosts.
 const local = /^https:\/\/(localhost|127\.0\.0\.1)[:/]/.test(API + '/');
-function ak3(method, path, body, headers = {}) {
+function ak3(method, path, body) {
   return new Promise((resolve, reject) => {
     const request = https.request(
       API + path,
-      { method, rejectUnauthorized: !local, headers: { 'X-CSRF': '1', 'Content-Type': 'application/json', ...headers } },
+      { method, rejectUnauthorized: !local, headers: { 'X-CSRF': '1', 'Content-Type': 'application/json' } },
       (response) => {
         let data = '';
         response.on('data', (chunk) => (data += chunk));
@@ -171,9 +171,8 @@ async function translate(source) {
 
 async function compareCounts() {
   console.log(`\n== Counts in Artskart 2 production and Artskart 3, records up to ${YEAR_TO}`);
-  const token = (await ak3('POST', '/api/export/csv/anonymous-session', {})).body.token;
   const ak3Count = async (filter) =>
-    (await ak3('POST', '/api/export/csv/summary', { name: 'check', selectedColumns: [], filter }, { 'X-Anonymous-User-Id': token })).body.totalRows;
+    (await ak3('POST', '/api/export/csv/summary', { name: 'check', selectedColumns: [], filter })).body.totalRows;
   const ak2Count = async (source) => {
     const params = new URLSearchParams({ epsgCode: '32633', includeSubTaxonIds: String(source.IncludeSubTaxonIds ?? true) });
     for (const [key, value] of Object.entries(source)) {

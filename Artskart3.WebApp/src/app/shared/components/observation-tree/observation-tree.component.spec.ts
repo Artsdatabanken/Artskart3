@@ -1,10 +1,37 @@
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { ObservationTreeComponent } from './observation-tree.component';
 import { TranslateModule } from '@ngx-translate/core';
-import { buildObservationTree } from '../observation-list.component/observation-list.model';
+import { buildObservationTree, PageState, SpeciesObservationLookup } from '../observation-list.component/observation-list.model';
+import { ObservationSummaryItemDto } from '@shared/types/api.types';
 import { By } from '@angular/platform-browser';
 import { RiskCategoryBadgeComponent } from '../risk-category-badge/risk-category-badge.component';
 import { Tree } from '@angular/aria/tree';
+
+const observations = (first: number, length: number): ObservationSummaryItemDto[] =>
+  Array.from({ length }, (_, index) => ({ id: first + index, locationId: 5 }));
+/** One loaded observation per species, with the taxon's ID. */
+const oneEach: SpeciesObservationLookup = (query) => ({ items: observations(query.taxonId, 1), next: null });
+const nodes = (observationsOf: SpeciesObservationLookup = oneEach, count = 1) =>
+  buildObservationTree(
+    [
+      {
+        locationId: 5,
+        taxonId: 1,
+        preferredPopularName: 'Lav',
+        taxonGroupId: 1,
+        taxonGroupName: 'Lav',
+        categoryCode: 'VU',
+        categoryTypeId: 1,
+        count,
+      },
+      { locationId: 5, taxonId: 2, preferredPopularName: 'Sopp', taxonGroupId: 2, taxonGroupName: 'Sopp', count: 1 },
+    ],
+    'taxonGroup',
+    'no',
+    (key) => key,
+    () => '2024',
+    observationsOf,
+  );
 
 describe('ObservationTreeComponent', () => {
   let component: ObservationTreeComponent;
@@ -13,19 +40,7 @@ describe('ObservationTreeComponent', () => {
   const create = async (openFirstSection = false) => {
     fixture = TestBed.createComponent(ObservationTreeComponent);
     component = fixture.componentInstance;
-    fixture.componentRef.setInput(
-      'nodes',
-      buildObservationTree(
-        [
-          { id: 1, taxonId: 1, displayName: 'Lav', taxonGroupId: 1, taxonGroupName: 'Lav', categoryCode: 'VU', categoryTypeId: 1 },
-          { id: 2, taxonId: 2, displayName: 'Sopp', taxonGroupId: 2, taxonGroupName: 'Sopp' },
-        ],
-        'taxonGroup',
-        'no',
-        (key) => key,
-        () => '2024',
-      ),
-    );
+    fixture.componentRef.setInput('nodes', nodes());
     fixture.componentRef.setInput('openFirstSection', openFirstSection);
     await fixture.whenStable();
   };
@@ -60,8 +75,8 @@ describe('ObservationTreeComponent', () => {
       'nodes',
       buildObservationTree(
         [
-          { id: 1, taxonId: 1, displayName: 'Lav', locationId: 5, locality: 'Åsen', coordinatePrecision: 100 },
-          { id: 2, taxonId: 1, displayName: 'Lav', locationId: 6, locality: 'Bø', coordinatePrecision: null },
+          { taxonId: 1, preferredPopularName: 'Lav', locationId: 5, locality: 'Åsen', coordinatePrecision: 100, count: 1 },
+          { taxonId: 1, preferredPopularName: 'Lav', locationId: 6, locality: 'Bø', coordinatePrecision: null, count: 1 },
         ],
         'location',
         'no',
@@ -225,5 +240,93 @@ describe('ObservationTreeComponent', () => {
     await press(rows()[1], 'ArrowRight');
     await press(rows()[2], 'ArrowLeft');
     expect(document.activeElement).toBe(rows()[1]);
+  });
+
+  it('asks for the first page when a species without observations opens', async () => {
+    const requested = vi.fn();
+    component.pageRequested.subscribe(requested);
+    fixture.componentRef.setInput(
+      'nodes',
+      nodes(() => ({ items: [], next: { page: 0, state: 'idle' } })),
+    );
+    await fixture.whenStable();
+    rows()[1].click();
+    await fixture.whenStable();
+    rows()[2].click();
+    await fixture.whenStable();
+    expect(requested).toHaveBeenCalledExactlyOnceWith({ query: component.nodes()[0].children[0].children[0].query, page: 0 });
+    expect(rows()[3].classList.contains('more')).toBe(true);
+    expect(rows()[3].textContent).toContain('observationList.showMore');
+  });
+
+  it('asks for the next page from the show more row and focuses its first observation once loaded', async () => {
+    const requested = vi.fn();
+    component.pageRequested.subscribe(requested);
+    const firstPage = (state: PageState) => nodes(() => ({ items: observations(1, 25), next: { page: 1, state } }), 26);
+    fixture.componentRef.setInput('nodes', firstPage('idle'));
+    await fixture.whenStable();
+    rows()[1].click();
+    await fixture.whenStable();
+    rows()[2].click();
+    await fixture.whenStable();
+    expect(requested).not.toHaveBeenCalled();
+    const more = rows()[28];
+    expect(more.classList.contains('more')).toBe(true);
+    more.focus();
+    await press(more, 'Enter');
+    const query = component.nodes()[0].children[0].children[0].query;
+    expect(requested).toHaveBeenCalledExactlyOnceWith({ query, page: 1 });
+
+    const status = () => fixture.nativeElement.querySelector('.sr-only[role="status"]').textContent.trim();
+    expect(status()).toBe('');
+    fixture.componentRef.setInput('nodes', firstPage('loading'));
+    await fixture.whenStable();
+    rows()[28].click();
+    expect(requested).toHaveBeenCalledOnce();
+    expect(rows()[28]).toBe(more);
+    expect(document.activeElement).toBe(more);
+    expect(status()).toBe('observationList.loading');
+
+    fixture.componentRef.setInput('nodes', firstPage('error'));
+    await fixture.whenStable();
+    expect(status()).toBe('observationList.pageError');
+    rows()[28].click();
+    expect(requested).toHaveBeenCalledTimes(2);
+
+    fixture.componentRef.setInput(
+      'nodes',
+      nodes(() => ({ items: observations(1, 26), next: null }), 26),
+    );
+    await fixture.whenStable();
+    expect(rows()[28].dataset['observationId']).toBe('26');
+    expect(document.activeElement).toBe(rows()[28]);
+    expect(status()).toBe('');
+  });
+
+  it('leaves focus where the user moved it while the next page loaded', async () => {
+    fixture.componentRef.setInput(
+      'nodes',
+      nodes(() => ({ items: observations(1, 25), next: { page: 1, state: 'idle' } }), 30),
+    );
+    await fixture.whenStable();
+    rows()[1].click();
+    await fixture.whenStable();
+    rows()[2].click();
+    await fixture.whenStable();
+    rows()[28].focus();
+    await press(rows()[28], 'Enter');
+    fixture.componentRef.setInput(
+      'nodes',
+      nodes(() => ({ items: observations(1, 25), next: { page: 1, state: 'loading' } }), 30),
+    );
+    await fixture.whenStable();
+    rows()[3].focus();
+    fixture.componentRef.setInput(
+      'nodes',
+      nodes(() => ({ items: observations(1, 30), next: null }), 30),
+    );
+    await fixture.whenStable();
+    expect(rows()[28].dataset['observationId']).toBe('26');
+    expect(document.activeElement).toBe(rows()[3]);
   });
 });

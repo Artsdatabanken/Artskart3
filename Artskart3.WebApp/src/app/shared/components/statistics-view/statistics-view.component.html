@@ -1,0 +1,197 @@
+@let lang = translate.currentLang;
+
+<div class="statistics-view">
+  <adb-accordion>
+    <adb-accordion-item [attr.heading]="'statistics.species.heading' | translate" open>
+      <div class="section">
+        @if (species.isLoading()) {
+          <app-loading-indicator [active]="true" variant="inline" />
+        } @else if (species.error()) {
+          <ng-container [ngTemplateOutlet]="failed" [ngTemplateOutletContext]="{ $implicit: species }" />
+        } @else if (species.hasValue()) {
+          @let list = species.value();
+          <table class="statistics-table" [attr.aria-label]="'statistics.species.heading' | translate">
+            <thead>
+              <tr>
+                <th scope="col">{{ 'statistics.columns.popularName' | translate }}</th>
+                <th scope="col">{{ 'statistics.columns.scientificName' | translate }}</th>
+                <th scope="col">{{ 'statistics.columns.author' | translate }}</th>
+                <th scope="col">{{ 'statistics.columns.category' | translate }}</th>
+                <th scope="col" class="number">{{ 'statistics.columns.count' | translate }}</th>
+              </tr>
+            </thead>
+            <tbody lang="no">
+              @for (row of list.species; track row.taxonId) {
+                <tr>
+                  <td>{{ row.popularName }}</td>
+                  <td [innerHTML]="row.scientificName"></td>
+                  <td>{{ row.author }}</td>
+                  <td>
+                    @let category = categoryFor(row.categoryId);
+                    @if (category) {
+                      <span class="risk-category-cell" [attr.lang]="lang">
+                        @if (category.code) {
+                          <app-risk-category-badge [code]="category.code" aria-hidden="true" />
+                          {{ 'observationList.categories.' + category.code | translate }}
+                        } @else {
+                          {{ category.name }}
+                        }
+                      </span>
+                    }
+                  </td>
+                  <td class="number">{{ row.count | formatNumber: lang }}</td>
+                </tr>
+              } @empty {
+                <tr>
+                  <td colspan="5" class="empty" [attr.lang]="lang">{{ 'statistics.empty' | translate }}</td>
+                </tr>
+              }
+            </tbody>
+          </table>
+          @if (list.total > 0) {
+            <div class="table-footer">
+              <p class="showing">
+                {{ 'statistics.species.showing' | translate: { shown: (list.species.length | formatNumber: lang), total: (list.total | formatNumber: lang) } }}
+              </p>
+              @if (list.species.length < list.total) {
+                <adb-button variant="secondary" size="sm" (click)="loadMoreSpecies()">
+                  {{ (list.loadingMore ? 'common.loading' : 'statistics.loadMore') | translate }}
+                </adb-button>
+              }
+              @if (list.loadMoreFailed) {
+                <p class="error">{{ 'statistics.loadMoreFailed' | translate }}</p>
+              }
+            </div>
+          }
+        }
+      </div>
+    </adb-accordion-item>
+
+    <adb-accordion-item [attr.heading]="'statistics.years.heading' | translate" open>
+      <div class="section">
+        <ng-container [ngTemplateOutlet]="overviewState" />
+        @if (overview.hasValue() && !overview.isLoading()) {
+          <table class="statistics-table" [attr.aria-label]="'statistics.years.heading' | translate">
+            <thead>
+              <tr>
+                <th scope="col">{{ 'statistics.columns.year' | translate }}</th>
+                <th scope="col" class="number">{{ 'statistics.columns.count' | translate }}</th>
+              </tr>
+            </thead>
+            <tbody>
+              @for (row of years(); track row.year) {
+                <tr>
+                  <td>{{ row.year }}</td>
+                  <td class="number">{{ row.count | formatNumber: lang }}</td>
+                </tr>
+              } @empty {
+                <tr>
+                  <td colspan="2" class="empty">{{ 'statistics.empty' | translate }}</td>
+                </tr>
+              }
+            </tbody>
+          </table>
+          <ng-container [ngTemplateOutlet]="footer" [ngTemplateOutletContext]="{ table: 'years', shown: years().length, total: totals().years }" />
+        }
+      </div>
+    </adb-accordion-item>
+
+    <adb-accordion-item [attr.heading]="'statistics.institutions.heading' | translate" open>
+      <div class="section">
+        <ng-container [ngTemplateOutlet]="overviewState" />
+        @if (overview.hasValue() && !overview.isLoading()) {
+          <table class="statistics-table" [attr.aria-label]="'statistics.institutions.heading' | translate">
+            <thead>
+              <tr>
+                <th scope="col">{{ 'statistics.columns.institution' | translate }}</th>
+                <th scope="col" class="number">{{ 'statistics.columns.count' | translate }}</th>
+                <th scope="col" class="number">{{ 'statistics.columns.speciesCount' | translate }}</th>
+              </tr>
+            </thead>
+            <tbody lang="no">
+              @for (row of institutions(); track row.id) {
+                <tr>
+                  <td>{{ (row.id | lookupName: institutionNames()) || row.id }}</td>
+                  <td class="number">{{ row.count | formatNumber: lang }}</td>
+                  <td class="number">{{ row.speciesCount | formatNumber: lang }}</td>
+                </tr>
+              } @empty {
+                <tr>
+                  <td colspan="3" class="empty" [attr.lang]="lang">{{ 'statistics.empty' | translate }}</td>
+                </tr>
+              }
+            </tbody>
+          </table>
+          <ng-container [ngTemplateOutlet]="footer" [ngTemplateOutletContext]="{ table: 'institutions', shown: institutions().length, total: totals().institutions }" />
+        }
+      </div>
+    </adb-accordion-item>
+
+    <adb-accordion-item [attr.heading]="'statistics.taxonGroups.heading' | translate" open>
+      <div class="section">
+        <ng-container [ngTemplateOutlet]="overviewState" />
+        @if (overview.hasValue() && !overview.isLoading()) {
+          <table class="statistics-table" [attr.aria-label]="'statistics.taxonGroups.heading' | translate">
+            <thead>
+              <tr>
+                <th scope="col">{{ 'statistics.columns.taxonGroup' | translate }}</th>
+                <th scope="col" class="number">{{ 'statistics.columns.count' | translate }}</th>
+                <th scope="col" class="number">{{ 'statistics.columns.share' | translate }}</th>
+              </tr>
+            </thead>
+            <tbody lang="no">
+              @for (row of taxonGroups(); track row.id) {
+                <tr>
+                  <td>{{ row.name }}</td>
+                  <td class="number">{{ row.count | formatNumber: lang }}</td>
+                  <td class="number">{{ row.share }}</td>
+                </tr>
+              } @empty {
+                <tr>
+                  <td colspan="3" class="empty" [attr.lang]="lang">{{ 'statistics.empty' | translate }}</td>
+                </tr>
+              }
+            </tbody>
+          </table>
+          <ng-container [ngTemplateOutlet]="footer" [ngTemplateOutletContext]="{ table: 'taxonGroups', shown: taxonGroups().length, total: totals().taxonGroups }" />
+        }
+      </div>
+    </adb-accordion-item>
+  </adb-accordion>
+
+  <p class="adb-sr-only" role="status">
+    @if (overview.isLoading() || species.isLoading()) {
+      {{ 'statistics.loading' | translate }}
+    } @else {
+      {{ announcement() }}
+    }
+  </p>
+</div>
+
+<ng-template #overviewState>
+  @if (overview.isLoading()) {
+    <app-loading-indicator [active]="true" variant="inline" />
+  } @else if (overview.error()) {
+    <ng-container [ngTemplateOutlet]="failed" [ngTemplateOutletContext]="{ $implicit: overview }" />
+  }
+</ng-template>
+
+<ng-template #failed let-resource>
+  <div class="failed">
+    <p class="error">{{ 'statistics.failed' | translate }}</p>
+    <adb-button variant="secondary" size="sm" (click)="resource.reload()">{{ 'observationList.retry' | translate }}</adb-button>
+  </div>
+</ng-template>
+
+<ng-template #footer let-table="table" let-shown="shown" let-total="total">
+  @if (total > 0) {
+    <div class="table-footer">
+      <p class="showing">
+        {{ 'statistics.' + table + '.showing' | translate: { shown: (shown | formatNumber: lang), total: (total | formatNumber: lang) } }}
+      </p>
+      @if (shown < total) {
+        <adb-button variant="secondary" size="sm" (click)="showMore(table)">{{ 'statistics.loadMore' | translate }}</adb-button>
+      }
+    </div>
+  }
+</ng-template>

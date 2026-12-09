@@ -1,0 +1,91 @@
+:host {
+  display: block;
+  height: 100%;
+  overflow: auto;
+}
+
+.statistics-view {
+  padding: var(--adb-spacing-md) var(--adb-spacing-lg) calc(var(--adb-spacing-lg) * 3);
+  box-sizing: border-box;
+
+  @media (max-width: 480px) {
+    padding: var(--adb-spacing-sm) var(--adb-spacing-xsm) calc(var(--adb-spacing-lg) * 3);
+  }
+}
+
+.section {
+  overflow-x: auto;
+  padding-block: var(--adb-spacing-sm) var(--adb-spacing-md);
+}
+
+.statistics-table {
+  border-collapse: separate;
+  border-spacing: 0;
+  font-size: var(--adb-font-size-3);
+  border: 2px solid var(--adb-border-base-primary);
+
+  th,
+  td {
+    padding: var(--adb-spacing-sm) var(--adb-spacing-md);
+    text-align: left;
+    vertical-align: top;
+  }
+
+  .number {
+    text-align: right;
+    white-space: nowrap;
+  }
+
+  thead th {
+    background: var(--adb-surface-base-secondary);
+    color: var(--adb-text-base-primary);
+    font-weight: var(--adb-font-weight-primary);
+    white-space: nowrap;
+    border-bottom: 1px solid var(--adb-border-base-primary);
+  }
+
+  tbody tr {
+    &:nth-child(odd) td {
+      background: var(--adb-surface-base-primary);
+    }
+
+    &:nth-child(even) td {
+      background: var(--adb-background-primary);
+    }
+  }
+}
+
+.empty {
+  color: var(--adb-text-base-secondary);
+}
+
+.risk-category-cell {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--adb-spacing-xsm);
+}
+
+/* The 26px badge is taller than the text line; -3px each side keeps the row the same height as rows without a badge. */
+.risk-category-cell app-risk-category-badge {
+  margin-block: -3px;
+}
+
+.table-footer,
+.failed {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--adb-spacing-sm) var(--adb-spacing-md);
+  margin-top: var(--adb-spacing-md);
+}
+
+.showing {
+  margin: 0;
+  font-style: italic;
+  color: var(--adb-text-base-secondary);
+}
+
+.error {
+  margin: 0;
+  color: var(--adb-text-brand-1);
+}

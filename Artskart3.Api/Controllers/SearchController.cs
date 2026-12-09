@@ -3,8 +3,10 @@ using Artskart3.Core.Application.Configuration;
 using Artskart3.Core.Application.Converters;
 using Artskart3.Core.Application.DTOs;
 using Artskart3.Core.Application.Validation;
+using Artskart3.Core.Application.Services;
 using Artskart3.Core.Application.Services.Interfaces;
 using Artskart3.Core.Constants;
+using Artskart3.Core.Domain.Enums;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.RateLimiting;
@@ -64,7 +66,7 @@ public class SearchController : ControllerBase
             _logger.LogInformation("Retrieved {Count} taxons for search term: {Name}", taxons.Count(), name);
             return Ok(taxons);
         }
-        catch (Exception ex)
+        catch (Exception ex) when (!cancellationToken.IsCancellationRequested)
         {
             _logger.LogError(ex, "Feil ved søk etter takson med navn: {TaxonName}", name);
             throw; // håndteres av global filter
@@ -77,6 +79,7 @@ public class SearchController : ControllerBase
     /// Defaults to MaxResults = 1000.
     /// </summary>
     [HttpPost("Locations")]
+    [ServiceFilter(typeof(SlowQueryLoggingFilter))]
     [Produces("application/json")]
     public async Task GetObservationLocations([FromBody] LocationSearchFilterDto? filter = null, CancellationToken cancellationToken = default)
     {
@@ -97,12 +100,13 @@ public class SearchController : ControllerBase
             }
 
             var locations = await _searchService.GetLocationsAsync(filter, cancellationToken);
+            SlowQueryLoggingFilter.MarkQueryDone(HttpContext);
             _logger.LogInformation("Retrieved observation location data for maxResults: {MaxResults}", filter.MaxResults);
 
             Response.ContentType = "application/json";
             await GeoJsonConverter.WriteLocationsToStreamAsync(Response.Body, locations, filter.Epsg);
         }
-        catch (Exception ex)
+        catch (Exception ex) when (!cancellationToken.IsCancellationRequested)
         {
             _logger.LogError(ex, "Feil ved henting av lokasjoner med MaxResults: {MaxResults}", filter?.MaxResults);
             throw; // håndteres av global filter
@@ -115,6 +119,7 @@ public class SearchController : ControllerBase
     /// pre-aggregated area layers and direct location clustering.
     /// </summary>
     [HttpPost("LocationCount")]
+    [ServiceFilter(typeof(SlowQueryLoggingFilter))]
     [Produces("application/json")]
     public async Task<ActionResult<LocationCountDto>> GetLocationCount([FromBody] LocationSearchFilterDto? filter = null, CancellationToken cancellationToken = default)
     {
@@ -136,7 +141,7 @@ public class SearchController : ControllerBase
             var result = await _searchService.GetLocationCountAsync(filter, cancellationToken);
             return Ok(result);
         }
-        catch (Exception ex)
+        catch (Exception ex) when (!cancellationToken.IsCancellationRequested)
         {
             _logger.LogError(ex, "Feil ved henting av lokasjonsantall");
             throw; // håndteres av global filter
@@ -150,8 +155,8 @@ public class SearchController : ControllerBase
     /// PageNumber and ResultsPerPage must both be provided, or both be omitted.
     /// </summary>
     [HttpPost("Observation")]
-    [Produces("application/json")]
     [ServiceFilter(typeof(SlowQueryLoggingFilter))]
+    [Produces("application/json")]
     public async Task<ActionResult<PagedObservationResponseDto>> GetObservations([FromBody] ObservationSearchFilterDto? filter = null, CancellationToken cancellationToken = default)
     {
         filter ??= new ObservationSearchFilterDto();
@@ -190,7 +195,7 @@ public class SearchController : ControllerBase
             var results = await _searchService.GetObservationsAsync(filter, cancellationToken);
             return Ok(results);
         }
-        catch (Exception ex)
+        catch (Exception ex) when (!cancellationToken.IsCancellationRequested)
         {
             _logger.LogError(ex, "Feil ved henting av observasjoner med filter: {Filter}", filter);
             throw; // håndteres av global filter
@@ -202,8 +207,8 @@ public class SearchController : ControllerBase
     /// Bruker samme lookahead-paginering som <see cref="GetObservations"/>. PageNumber og ResultsPerPage er påkrevd.
     /// </summary>
     [HttpPost("ObservationImages")]
-    [Produces("application/json")]
     [ServiceFilter(typeof(SlowQueryLoggingFilter))]
+    [Produces("application/json")]
     public async Task<ActionResult<PagedObservationImageResponseDto>> GetObservationImages([FromBody] ObservationSearchFilterDto filter, CancellationToken cancellationToken = default)
     {
         if (!ValidateObservationSearchFilter(filter, out var validationError))
@@ -235,47 +240,103 @@ public class SearchController : ControllerBase
                 HasMorePages = hasMorePages
             });
         }
-        catch (Exception ex)
+        catch (Exception ex) when (!cancellationToken.IsCancellationRequested)
         {
             _logger.LogError(ex, "Feil ved henting av bilder med filter: {Filter}", filter);
             throw; // håndteres av global filter
         }
     }
 
-    [HttpPost("ObservationList")]
+    /// <summary>
+    /// Antall funn på de valgte lokasjonene, gruppert på lokasjon, takson, taksongruppe, kategori og registreringsstatus.
+    /// </summary>
+    [HttpPost("ObservationSummary")]
+    [ServiceFilter(typeof(SlowQueryLoggingFilter))]
     [Produces("application/json")]
-    [ProducesResponseType(StatusCodes.Status200OK, Type = typeof(IEnumerable<ObservationListInfoDto>))]
-    public async Task<ActionResult<IEnumerable<ObservationListInfoDto>>> GetObservationListInfo([FromBody] ObservationListInfoRequestDto request,
+    [ProducesResponseType(StatusCodes.Status200OK, Type = typeof(List<ObservationSummaryRowDto>))]
+    public async Task<ActionResult<List<ObservationSummaryRowDto>>> GetObservationSummary([FromBody] ObservationSummaryRequestDto request,
         CancellationToken cancellationToken = default)
     {
-        var filter = request.Filter ?? new ObservationSearchFilterDto();
-        if (!ValidateObservationSearchFilter(filter, out var validationError))
+        if (await ObservationSummaryRequestErrorAsync(request.LocationIds, request.Filter, cancellationToken) is { } error)
         {
-            // validationError skal aldri være null når en validering feiler
-            return validationError!;
+            return error;
         }
 
-        if (await CustomAreaSizeErrorAsync(filter, cancellationToken) is { } customAreaError)
-        {
-            return customAreaError;
-        }
-
-        var maxIds = SearchConstants.MaxLocationIdsObservationList;
-        if (request.Ids.Skip(maxIds).Any())
-        {
-            return BadRequest(new { error = $"{nameof(request.Ids)} can contain at most {maxIds} items" });
-        }
         try
         {
-            IEnumerable<ObservationListInfoDto> observations =
-                await _searchService.GetObservationListInfo(request, cancellationToken);
-            return Ok(observations);
+            return Ok(await _searchService.GetObservationSummaryAsync(request, cancellationToken));
         }
-        catch (Exception ex)
+        catch (Exception ex) when (!cancellationToken.IsCancellationRequested)
         {
-            _logger.LogError(ex, "Feil ved henting av observasjoner på lokasjon(er): {Ids} med filter: {Filter}", request.Ids, filter);
+            _logger.LogError(ex, "Feil ved henting av oppsummering for {LocationCount} lokasjon(er) med filtertypene {FilterTypes}",
+                request.LocationIds.Count(), ObservationFilterTypes.Of(request.Filter));
             throw;
         }
+    }
+
+    /// <summary>
+    /// Én side med funn av ett takson med én registreringsstatus på de valgte lokasjonene, nyeste først.
+    /// </summary>
+    [HttpPost("ObservationSummary/Observations")]
+    [ServiceFilter(typeof(SlowQueryLoggingFilter))]
+    [Produces("application/json")]
+    [ProducesResponseType(StatusCodes.Status200OK, Type = typeof(List<ObservationSummaryItemDto>))]
+    public async Task<ActionResult<List<ObservationSummaryItemDto>>> GetObservationSummaryPage([FromBody] ObservationSummaryPageRequestDto request,
+        CancellationToken cancellationToken = default)
+    {
+        if (!Enum.IsDefined((RegistrationStatus)request.RegistrationStatusId))
+        {
+            return BadRequest(new { error = $"{nameof(request.RegistrationStatusId)} must be 1, 2 or 3." });
+        }
+
+        if (request.Skip < 0)
+        {
+            return BadRequest(new { error = $"{nameof(request.Skip)} must be greater than or equal to 0." });
+        }
+
+        if (request.Take is < 1 or > SearchConstants.MaxObservationSummaryPageSize)
+        {
+            return BadRequest(new { error = $"{nameof(request.Take)} must be between 1 and {SearchConstants.MaxObservationSummaryPageSize}." });
+        }
+
+        if (request.CategoryIds?.Skip(SearchConstants.MaxFilterArraySize).Any() == true)
+        {
+            return BadRequest(new { error = $"{nameof(request.CategoryIds)} can contain at most {SearchConstants.MaxFilterArraySize} items" });
+        }
+
+        if (await ObservationSummaryRequestErrorAsync(request.LocationIds, request.Filter, cancellationToken) is { } error)
+        {
+            return error;
+        }
+
+        try
+        {
+            return Ok(await _searchService.GetObservationSummaryPageAsync(request, cancellationToken));
+        }
+        catch (Exception ex) when (!cancellationToken.IsCancellationRequested)
+        {
+            _logger.LogError(ex, "Feil ved henting av funn for takson {TaxonId} på {LocationCount} lokasjon(er) med filtertypene {FilterTypes}",
+                request.TaxonId, request.LocationIds.Count(), ObservationFilterTypes.Of(request.Filter));
+            throw;
+        }
+    }
+
+    private async Task<BadRequestObjectResult?> ObservationSummaryRequestErrorAsync(
+        IEnumerable<int> locationIds, ObservationSearchFilterDto? filter, CancellationToken cancellationToken)
+    {
+        filter ??= new ObservationSearchFilterDto();
+        if (!ValidateObservationSearchFilter(filter, out var validationError))
+        {
+            return validationError;
+        }
+
+        var maxIds = SearchConstants.MaxLocationIdsObservationSummary;
+        if (locationIds.Skip(maxIds).Any())
+        {
+            return BadRequest(new { error = $"LocationIds can contain at most {maxIds} items" });
+        }
+
+        return await CustomAreaSizeErrorAsync(filter, cancellationToken);
     }
 
     /// <summary>
@@ -283,6 +344,7 @@ public class SearchController : ControllerBase
     /// When filters are provided, observation counts are computed dynamically.
     /// </summary>
     [HttpPost("AreaMarkers")]
+    [ServiceFilter(typeof(SlowQueryLoggingFilter))]
     [Produces("application/json")]
     public async Task<ActionResult<AreaMarkerDto[]>> GetAreaMarkers([FromQuery] int zoomLevel = 1, [FromBody] LocationSearchFilterDto? filter = null, CancellationToken cancellationToken = default)
     {
@@ -328,7 +390,7 @@ public class SearchController : ControllerBase
             _logger.LogInformation("Retrieved {Count} area markers for zoom level {ZoomLevel}", areas.Count(), zoomLevel);
             return Ok(areas.ToArray());
         }
-        catch (Exception ex)
+        catch (Exception ex) when (!cancellationToken.IsCancellationRequested)
         {
             _logger.LogError(ex, "Feil ved henting av områder");
             throw; // håndteres av global filter
@@ -340,6 +402,7 @@ public class SearchController : ControllerBase
     /// Supports ETag-based caching — returns 304 Not Modified when counts haven't changed.
     /// </summary>
     [HttpPost("AreaCounts")]
+    [ServiceFilter(typeof(SlowQueryLoggingFilter))]
     [Produces("application/json")]
     public async Task<IActionResult> GetAreaCounts(
         [FromQuery] int zoomLevel = 1,
@@ -376,7 +439,7 @@ public class SearchController : ControllerBase
             _logger.LogInformation("Retrieved {Count} area counts for zoom level {ZoomLevel}", result.Counts.Length, zoomLevel);
             return Ok(result.Counts);
         }
-        catch (Exception ex)
+        catch (Exception ex) when (!cancellationToken.IsCancellationRequested)
         {
             _logger.LogError(ex, "Feil ved henting av områdeantall");
             throw;
@@ -406,9 +469,9 @@ public class SearchController : ControllerBase
     /// <param name="filter">Filteret slik det står i panelet.</param>
     /// <param name="cancellationToken">Avbrytelse.</param>
     [HttpPost("FacetCounts")]
+    [ServiceFilter(typeof(SlowQueryLoggingFilter))]
     [EnableRateLimiting(SearchConstants.FacetCountRateLimitPolicy)]
     [Produces("application/json")]
-    [ServiceFilter(typeof(SlowQueryLoggingFilter))]
     public async Task<ActionResult<FacetCountsResponseDto>> GetFacetCounts(
         [FromQuery] string? dimensions = null,
         [FromQuery] string? boolFilters = null,
@@ -504,7 +567,7 @@ public class SearchController : ControllerBase
             _logger.LogWarning(ex, "NorTaxa API utilgjengelig ved søk: {Search}", search);
             return StatusCode(502, new { error = "Unable to contact NorTaxa API." });
         }
-        catch (Exception ex)
+        catch (Exception ex) when (!cancellationToken.IsCancellationRequested)
         {
             _logger.LogError(ex, "Feil ved artssøk med søkestreng: {Search}", search);
             throw; // håndteres av global filter
@@ -645,6 +708,7 @@ public class SearchController : ControllerBase
     /// Rectangular/square polygons (grid-cell precision squares) are excluded automatically.
     /// </summary>
     [HttpPost("LocationPolygons")]
+    [ServiceFilter(typeof(SlowQueryLoggingFilter))]
     [Produces("application/json")]
     [ProducesResponseType(typeof(IEnumerable<LocationPolygonDto>), StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status400BadRequest)]
@@ -670,7 +734,7 @@ public class SearchController : ControllerBase
             _logger.LogInformation("Retrieved {Count} location polygons", polygons.Count());
             return Ok(polygons);
         }
-        catch (Exception ex)
+        catch (Exception ex) when (!cancellationToken.IsCancellationRequested)
         {
             _logger.LogError(ex, "Feil ved henting av lokasjonspolygoner");
             throw;

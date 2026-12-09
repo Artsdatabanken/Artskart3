@@ -581,31 +581,7 @@ public class SearchRepositoryTests
     }
 
     [Fact]
-    public async Task GetObservationListInfo_WithValidRequest_ReturnsObservations()
-    {
-        await using var context = CreateInMemoryContext();
-        var sut = CreateRepository(context);
-
-        var location = CreateLocation(5000, "Test Locality");
-        SeedLocations(context, location);
-        context.Set<TaxonGroup>().Add(new TaxonGroup { Id = 1, Name = "Test group" });
-        context.Set<Taxon>().Add(CreateTaxon(1, "Test species", "Testus species"));
-        context.Set<TaxonName>().Add(new TaxonName { Id = 1, ScientificName = "Testus species" });
-        SeedObservations(context,
-            CreateObservation(1, 5000),  // locationId = 5000
-            CreateObservation(2, 5000),  // locationId = 5000
-            CreateObservation(3, 5000)); // locationId = 5000
-
-        await context.SaveChangesAsync();
-
-        var request = new ObservationListInfoRequestDto { Ids = [5000], Filter = null };
-        var result = (await sut.GetObservationListInfo(request)).ToList();
-
-        result.Should().HaveCount(3);
-    }
-
-    [Fact]
-    public async Task GetObservationListInfo_ReturnsAllMatchesAndStoredMetadata()
+    public async Task GetObservationSummaryAsync_CountsMatchesWithStoredMetadata()
     {
         await using var context = CreateInMemoryContext();
         var location = CreateLocation(5000, "Test Locality");
@@ -616,32 +592,29 @@ public class SearchRepositoryTests
         location.Areas.Add(historicalArea);
         SeedLocations(context, location);
         context.Set<TaxonGroup>().Add(new TaxonGroup { Id = 1, Name = "Test group" });
-        context.Set<Taxon>().Add(CreateTaxon(1, "Test species", "Testus species"));
+        context.Set<Taxon>().Add(CreateTaxon(1, "Test species", "×<i>Testus species</i>"));
         context.Set<TaxonName>().Add(new TaxonName { Id = 1, ScientificName = "Testus species" });
         context.Set<Category>().Add(new Category { Id = 1, Code = "NE", Name = "Ikke vurdert", CategoryTypeId = 1 });
-        var collected = new DateTime(2024, 10, 5);
-        var observations = Enumerable.Range(1, 2501).Select(id =>
-        {
-            var observation = CreateObservation(id, 5000);
-            observation.DateTimeCollected = collected;
-            return observation;
-        }).ToArray();
-        observations[0].ObservationDetail = new ObservationDetail { Id = 1, Collector = "Collector", AssociatedReferences = "" };
-        SeedObservations(context, observations);
+        SeedObservations(context, Enumerable.Range(1, 2501).Select(id => CreateObservation(id, 5000)).ToArray());
         await context.SaveChangesAsync();
 
-        var result = (await CreateRepository(context).GetObservationListInfo(new() { Ids = [5000] })).ToList();
+        var rows = await CreateRepository(context).GetObservationSummaryAsync(new() { LocationIds = [5000] });
 
-        result.Should().HaveCount(2501);
-        result.Select(o => o.Id).Should().Equal(Enumerable.Range(1, 2501).Reverse());
-        result.Should().OnlyContain(o => o.TaxonId == 1 && o.DateTimeCollected == collected &&
-            o.Locality == "Test Locality" && o.MunicipalityName == "Municipality" && o.CountyName == "County" &&
-            o.CategoryCode == "NE" && o.CategoryTypeId == 1);
-        result.Last().Collector.Should().Be("Collector");
+        var row = rows.Should().ContainSingle().Subject;
+        row.Count.Should().Be(2501);
+        row.ObservationId.Should().BeNull();
+        row.Should().BeEquivalentTo(new
+        {
+            LocationId = 5000, Locality = "Test Locality", CoordinatePrecision = 25,
+            MunicipalityName = "Municipality", CountyName = "County",
+            TaxonId = 1, PreferredPopularName = "Test species", ScientificName = "×Testus species",
+            TaxonGroupId = 1, TaxonGroupName = "Test group",
+            CategoryId = 1, CategoryCode = "NE", CategoryTypeId = 1, RegistrationStatusId = 1,
+        });
     }
 
     [Fact]
-    public async Task GetObservationListInfo_DoesNotChooseAnAmbiguousMunicipality()
+    public async Task GetObservationSummaryAsync_DoesNotChooseAnAmbiguousMunicipality()
     {
         await using var context = CreateInMemoryContext();
         var location = CreateLocation(5000, "Boundary");
@@ -655,59 +628,72 @@ public class SearchRepositoryTests
         SeedObservations(context, CreateObservation(1, 5000, categoryId: 3), CreateObservation(2, 5000, categoryId: null));
         await context.SaveChangesAsync();
 
-        var result = (await CreateRepository(context).GetObservationListInfo(new() { Ids = [5000, 5000] })).ToList();
+        var rows = await CreateRepository(context).GetObservationSummaryAsync(new() { LocationIds = [5000, 5000] });
 
-        result.Should().HaveCount(2);
-        result.Should().OnlyContain(o => o.MunicipalityName == null && o.CountyName == null);
-        result.Single(o => o.Id == 1).CategoryCode.Should().Be("NR");
-        result.Single(o => o.Id == 2).CategoryCode.Should().BeNull();
+        rows.Should().HaveCount(2);
+        rows.Should().OnlyContain(r => r.MunicipalityName == null && r.CountyName == null && r.Count == 1);
+        rows.Single(r => r.ObservationId == 1).CategoryCode.Should().Be("NR");
+        rows.Single(r => r.ObservationId == 2).CategoryCode.Should().BeNull();
     }
 
     [Fact]
-    private async Task GetObservationListInfo_ReturnsEmptyRequestIds()
+    public async Task GetObservationSummaryAsync_WithoutLocationIds_ReturnsNoRows()
     {
         await using var context = CreateInMemoryContext();
-        var sut = CreateRepository(context);
-
-        var location = CreateLocation(5000, "Test Locality");
-        SeedLocations(context, location);
-        context.Set<TaxonGroup>().Add(new TaxonGroup { Id = 1, Name = "Test group" });
+        SeedLocations(context, CreateLocation(5000, "Test Locality"));
         context.Set<Taxon>().Add(CreateTaxon(1, "Test species", "Testus species"));
-        context.Set<TaxonName>().Add(new TaxonName { Id = 1, ScientificName = "Testus species" });
-        SeedObservations(context,
-            CreateObservation(1, 5000),  // locationId = 5000
-            CreateObservation(2, 5000),  // locationId = 5000
-            CreateObservation(3, 5000)); // locationId = 5000
-
+        SeedObservations(context, CreateObservation(1, 5000));
         await context.SaveChangesAsync();
 
-        var request = new ObservationListInfoRequestDto { Ids = [], Filter = null };
-        var result = (await sut.GetObservationListInfo(request)).ToList();
+        var rows = await CreateRepository(context).GetObservationSummaryAsync(new() { LocationIds = [] });
 
-        result.Should().HaveCount(0);
+        rows.Should().BeEmpty();
     }
 
     [Fact]
-    private async Task GetObservationListInfo_ReturnsFilteredRegistrations()
+    public async Task GetObservationSummaryAsync_AppliesTheFilter()
     {
         await using var context = CreateInMemoryContext();
-        var sut = CreateRepository(context);
-
-        var location = CreateLocation(5000, "Test Locality");
-        SeedLocations(context, location);
+        SeedLocations(context, CreateLocation(5000, "Test Locality"));
         context.Set<TaxonGroup>().Add(new TaxonGroup { Id = 8, Name = "Fugler" });
         context.Set<Taxon>().Add(CreateTaxon(1, "Test species", "Testus species", taxonGroupId: 8));
-        context.Set<TaxonName>().Add(new TaxonName { Id = 1, ScientificName = "Testus species" });
-        SeedObservations(context,
-            CreateObservation(1, 5000, 8),  // locationId = 5000
-            CreateObservation(2, 5000, 8),  // locationId = 5000
-            CreateObservation(3, 5000, 2)); // locationId = 5000
-
+        SeedObservations(context, CreateObservation(1, 5000, 8), CreateObservation(2, 5000, 8), CreateObservation(3, 5000, 2));
         await context.SaveChangesAsync();
 
-        var request = new ObservationListInfoRequestDto { Ids = [5000], Filter = new ObservationSearchFilterDto { TaxonGroupIds = [8]} };
-        var result = (await sut.GetObservationListInfo(request)).ToList();
-        result.Should().HaveCount(2);
+        var rows = await CreateRepository(context).GetObservationSummaryAsync(new()
+        {
+            LocationIds = [5000],
+            Filter = new ObservationSearchFilterDto { TaxonGroupIds = [8] },
+        });
+
+        rows.Should().ContainSingle().Which.Count.Should().Be(2);
+    }
+
+    [Fact]
+    public async Task GetObservationSummaryPageAsync_ReturnsCollectorsNewestFirst()
+    {
+        await using var context = CreateInMemoryContext();
+        SeedLocations(context, CreateLocation(5000, "Test Locality"));
+        context.Set<Taxon>().Add(CreateTaxon(1, "Test species", "Testus species"));
+        var observations = new[] { CreateObservation(1, 5000), CreateObservation(2, 5000), CreateObservation(3, 5000) };
+        observations[0].DateTimeCollected = new DateTime(2024, 10, 5);
+        observations[1].DateTimeCollected = new DateTime(2022, 1, 1);
+        observations[2].DateTimeCollected = new DateTime(2025, 6, 1);
+        observations[0].ObservationDetail = new ObservationDetail { Id = 1, Collector = "Collector", AssociatedReferences = "" };
+        SeedObservations(context, observations);
+        await context.SaveChangesAsync();
+
+        var page = await CreateRepository(context).GetObservationSummaryPageAsync(new()
+        {
+            LocationIds = [5000], TaxonId = 1, RegistrationStatusId = 1, Skip = 1, Take = 2,
+        });
+
+        page.Should().BeEquivalentTo(
+            [
+                new ObservationSummaryItemDto { Id = 1, DateTimeCollected = new DateTime(2024, 10, 5), Collector = "Collector", LocationId = 5000 },
+                new ObservationSummaryItemDto { Id = 2, DateTimeCollected = new DateTime(2022, 1, 1), Collector = null, LocationId = 5000 },
+            ],
+            options => options.WithStrictOrdering());
     }
 
     [Fact]
@@ -788,9 +774,9 @@ public class SearchRepositoryTests
     /// aggregeringen da kan gå i batch mode mot columnstore. Uten en indeksrad
     /// per observasjon ville testene her sett en tom database.
     ///
-    /// Kolonnene kopieres fra observasjonen, slik seksjon C, D og E i BackfillAll
-    /// gjør i produksjon. Det gjør seederen til en levende beskrivelse av den
-    /// invarianten: leser repositoriet en kolonne som backfillen ikke fyller,
+    /// Kolonnene kopieres fra observasjonen, slik importen gjør (DerivedTableSql).
+    /// Det gjør seederen til en levende beskrivelse av den
+    /// invarianten: leser repositoriet en kolonne som importen ikke fyller,
     /// feiler testene her.
     ///
     /// Én rad per observasjon, av typen Municipality. Ekte data har én rad per
@@ -824,7 +810,7 @@ public class SearchRepositoryTests
     }
 
     /// <summary>
-    /// Registreringsstatus utledes fra taggene, slik seksjon C i BackfillAll gjør:
+    /// Registreringsstatus utledes fra taggene, slik importen gjør (DerivedTableSql):
     /// ikke gjenfunnet slår ikke funnet, og uten noen av dem står det brukeren
     /// satte på observasjonen (databasens DEFAULT er 1, funnet).
     ///

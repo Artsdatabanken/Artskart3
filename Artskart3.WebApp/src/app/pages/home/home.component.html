@@ -27,7 +27,7 @@
 </aside>
 
 <div class="home-content">
-  <div>
+  <div class="tab-bar">
     <adb-tabs
       [attr.aria-label]="'tabs.ariaLabel' | translate"
       [attr.selected-index]="activeTab()"
@@ -36,15 +36,19 @@
     >
       <adb-tab slot="tab">
         <adb-icon slot="icon" name="map" aria-hidden="true" />
-        {{ 'tabs.map' | translate }}
+        <span class="tab-label">{{ 'tabs.map' | translate }}</span>
       </adb-tab>
       <adb-tab slot="tab">
         <adb-icon slot="icon" name="list" aria-hidden="true" />
-        {{ 'tabs.list' | translate }}
+        <span class="tab-label">{{ 'tabs.list' | translate }}</span>
       </adb-tab>
       <adb-tab slot="tab">
         <adb-icon slot="icon" name="gallery-thumbnail" aria-hidden="true" />
-        {{ 'tabs.gallery' | translate }}
+        <span class="tab-label">{{ 'tabs.gallery' | translate }}</span>
+      </adb-tab>
+      <adb-tab slot="tab">
+        <adb-icon slot="icon" name="bar-chart" aria-hidden="true" />
+        <span class="tab-label">{{ 'tabs.statistics' | translate }}</span>
       </adb-tab>
 
       <adb-button slot="actions" variant="secondary" size="sm" [disabled]="exporting()" (click)="onExport()">
@@ -63,6 +67,11 @@
     <div class="tab-panel" [class.tab-panel-hidden]="activeTab() !== 2">
       @defer (when activeTab() === 2) {
         <app-gallery-view [active]="activeTab() === 2" (observationShown)="activeTab.set(0)" />
+      }
+    </div>
+    <div class="tab-panel" [class.tab-panel-hidden]="activeTab() !== 3">
+      @defer (when activeTab() === 3) {
+        <app-statistics-view [active]="activeTab() === 3" />
       }
     </div>
   </div>

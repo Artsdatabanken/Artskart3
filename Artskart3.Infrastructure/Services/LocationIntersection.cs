@@ -70,7 +70,7 @@ internal static class LocationIntersection
     /// STIntersects NULL, altså ingen treff og ingen feil, så flaten får den samme.
     /// Null når ingen lokasjon har geometri.
     /// </summary>
-    private static Task<int?> GetLocationSridAsync(IArtsKartDbContext context, IMemoryCache cache, CancellationToken cancellationToken) =>
+    internal static Task<int?> GetLocationSridAsync(IArtsKartDbContext context, IMemoryCache cache, CancellationToken cancellationToken) =>
         cache.GetOrCreateAsync("location_geometry_srid", async entry =>
         {
             var srid = await context.Set<Location>()

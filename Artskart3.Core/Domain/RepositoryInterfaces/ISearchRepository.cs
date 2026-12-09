@@ -11,7 +11,8 @@ public interface ISearchRepository
     Task<LocationCountDto> GetLocationCountAsync(LocationSearchFilterDto? filter = null, CancellationToken cancellationToken = default);
     Task<List<ObservationDto>> GetObservationsAsync(ObservationSearchFilterDto filter, CancellationToken cancellationToken = default);
     Task<List<ObservationImageDto>> GetObservationImagesAsync(ObservationSearchFilterDto filter, CancellationToken cancellationToken = default);
-    Task<IEnumerable<ObservationListInfoDto>> GetObservationListInfo(ObservationListInfoRequestDto request, CancellationToken cancellationToken = default);
+    Task<List<ObservationSummaryRowDto>> GetObservationSummaryAsync(ObservationSummaryRequestDto request, CancellationToken cancellationToken = default);
+    Task<List<ObservationSummaryItemDto>> GetObservationSummaryPageAsync(ObservationSummaryPageRequestDto request, CancellationToken cancellationToken = default);
     Task<IEnumerable<AreaMarkerDto>> GetAreaMarkersAsync(int zoomLevel, LocationSearchFilterDto? filter = null, CancellationToken cancellationToken = default);
     Task<IEnumerable<LocationPolygonDto>> GetLocationPolygonsAsync(LocationSearchFilterDto? filter = null, CancellationToken cancellationToken = default);
     Task<IEnumerable<AreaCountDto>> GetAreaCountsAsync(int zoomLevel, LocationSearchFilterDto? filter = null, CancellationToken cancellationToken = default);
@@ -67,4 +68,29 @@ public interface ISearchRepository
     /// </summary>
     Task<Dictionary<string, int>> GetAreaFacetCountsAsync(
         IObservationFilter filter, CancellationToken cancellationToken = default);
+
+    /// <summary>Antall registreringer per funnår. Funn uten funndato utelates.</summary>
+    /// <param name="filter">Filteret fra <see cref="ResolveFacetFilterAsync"/>.</param>
+    /// <param name="cancellationToken">Avbrytelse.</param>
+    Task<Dictionary<int, int>> AggregateYearCountsAsync(
+        ResolvedFacetFilter filter, CancellationToken cancellationToken = default);
+
+    /// <summary>Antall ulike arter per dataleverandør.</summary>
+    /// <param name="filter">Filteret fra <see cref="ResolveFacetFilterAsync"/>.</param>
+    /// <param name="cancellationToken">Avbrytelse.</param>
+    Task<Dictionary<int, int>> AggregateSpeciesPerInstitutionAsync(
+        ResolvedFacetFilter filter, CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Antall registreringer per art og kategori. Funn som ikke er bestemt til art,
+    /// utelates.
+    /// </summary>
+    /// <param name="filter">Filteret fra <see cref="ResolveFacetFilterAsync"/>.</param>
+    /// <param name="cancellationToken">Avbrytelse.</param>
+    Task<IReadOnlyList<SpeciesCategoryCount>> AggregateSpeciesCountsAsync(
+        ResolvedFacetFilter filter, CancellationToken cancellationToken = default);
+
+    /// <summary>Navnene til taksonene. Taksa som ikke finnes, er ikke med.</summary>
+    Task<Dictionary<int, SpeciesNames>> GetSpeciesNamesAsync(
+        IReadOnlyCollection<int> taxonIds, CancellationToken cancellationToken = default);
 }

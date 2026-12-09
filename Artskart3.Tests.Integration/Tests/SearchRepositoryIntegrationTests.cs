@@ -459,7 +459,7 @@ public class SearchRepositoryIntegrationTests : IAsyncLifetime
 
     /// <summary>
     /// Mellomnivåer har ingen egen kolonne i ObservationEntityIndex (kun eksakt rang
-    /// 11/15/19/22 — se Scripts/BackfillAll.sql seksjon D). De skal derfor matches via
+    /// 11/15/19/22 — se DerivedTableSql). De skal derfor matches via
     /// ObservationTaxonHierarchy, som har en kolonne per rangnivå.
     /// </summary>
     [Theory]
@@ -1827,8 +1827,8 @@ public class SearchRepositoryIntegrationTests : IAsyncLifetime
     }
 
     /// <summary>
-    /// BackfillAll.sql sletter IX_OEI_Columnstore og deaktiverer de andre indeksene mens det kjører,
-    /// og en ny database har den ikke før backfillen. Tellingen som ellers tvinges til columnstore,
+    /// IX_OEI_Columnstore kan mangle eller være deaktivert, f.eks. under vedlikehold.
+    /// Tellingen som ellers tvinges til columnstore,
     /// skal da gå uten hintet i stedet for å feile.
     /// </summary>
     [Fact]
@@ -2618,8 +2618,8 @@ public class SearchRepositoryIntegrationTests : IAsyncLifetime
     }
 
     /// <summary>
-    /// Holder den denormaliserte kolonnen i takt med taggene, slik seksjon C i
-    /// BackfillAll gjør i produksjon: ikke gjenfunnet slår ikke funnet, og uten
+    /// Holder den denormaliserte kolonnen i takt med taggene, slik importen gjør
+    /// (DerivedTableSql): ikke gjenfunnet slår ikke funnet, og uten
     /// noen av dem er svaret funnet.
     ///
     /// Lokasjonssøket leser RegistrationStatusId fra indekstabellen og ikke fra
@@ -2809,6 +2809,127 @@ public class SearchRepositoryIntegrationTests : IAsyncLifetime
             ranks.TryGetValue(taxonId, out var rank) && rank <= lowestRankId ? [taxonId] : [];
     }
 
+    [Fact]
+    public async Task GetObservationSummaryAsync_CountsPerLocationTaxonCategoryAndStatus()
+    {
+        var absentId = await _context.Set<Observation>()
+            .Where(o => o.LocationId == _locationOne.Id).OrderBy(o => o.Id).Select(o => o.Id).FirstAsync();
+        var singleId = await _context.Set<Observation>()
+            .Where(o => o.LocationId == _locationThree.Id).Select(o => o.Id).SingleAsync();
+
+        await SetRegistrationStatusAsync(absentId, RegistrationStatus.Absent);
+        try
+        {
+            var rows = await _repository.GetObservationSummaryAsync(new ObservationSummaryRequestDto
+            {
+                LocationIds = [_locationOne.Id, _locationTwo.Id, _locationThree.Id],
+            });
+
+            rows.Select(r => (r.LocationId, r.TaxonGroupId, r.CategoryCode, r.RegistrationStatusId, r.Count, r.ObservationId))
+                .Should().BeEquivalentTo(new[]
+                {
+                    (_locationOne.Id, TestObservationTaxonGroupOneId, "NT", (int)RegistrationStatus.Found, 2, (int?)null),
+                    (_locationOne.Id, TestObservationTaxonGroupOneId, "NT", (int)RegistrationStatus.Absent, 1, (int?)absentId),
+                    (_locationTwo.Id, TestObservationTaxonGroupTwoId, "CR", (int)RegistrationStatus.Found, 2, (int?)null),
+                    (_locationThree.Id, TestObservationTaxonGroupOneId, "CR", (int)RegistrationStatus.Found, 1, (int?)singleId),
+                });
+            rows.Should().AllSatisfy(r =>
+            {
+                r.TaxonId.Should().Be(TestTaxonExactId);
+                r.PreferredPopularName.Should().Be("repo-eksakt-art");
+                r.ScientificName.Should().Be("repo-eksakt-art");
+                r.CategoryTypeId.Should().Be(TestCategoryTypeId);
+            });
+            var locationTwoRow = rows.First(r => r.LocationId == _locationTwo.Id);
+            locationTwoRow.Locality.Should().Be("Repo lokalitet 2");
+            locationTwoRow.CoordinatePrecision.Should().Be(100);
+        }
+        finally
+        {
+            await SetRegistrationStatusAsync(absentId, RegistrationStatus.Found);
+        }
+    }
+
+    [Fact]
+    public async Task GetObservationSummaryPageAsync_ReturnsNewestFirst()
+    {
+        var ids = await _context.Set<Observation>()
+            .Where(o => o.LocationId == _locationOne.Id).OrderBy(o => o.Id).Select(o => o.Id).ToListAsync();
+        await SetDateCollectedAsync(ids[0], new DateTime(2021, 5, 1));
+        await SetDateCollectedAsync(ids[2], new DateTime(2023, 1, 1));
+        try
+        {
+            Task<List<ObservationSummaryItemDto>> Page(int skip, int take) =>
+                _repository.GetObservationSummaryPageAsync(new ObservationSummaryPageRequestDto
+                {
+                    LocationIds = [_locationOne.Id],
+                    TaxonId = TestTaxonExactId,
+                    RegistrationStatusId = (int)RegistrationStatus.Found,
+                    Skip = skip,
+                    Take = take,
+                });
+
+            var firstPage = await Page(0, 25);
+            firstPage.Select(o => o.Id).Should().Equal(ids[2], ids[0], ids[1]);
+            firstPage[0].DateTimeCollected.Should().Be(new DateTime(2023, 1, 1));
+            firstPage[0].LocationId.Should().Be(_locationOne.Id);
+            (await Page(1, 1)).Select(o => o.Id).Should().Equal(ids[0]);
+        }
+        finally
+        {
+            await SetDateCollectedAsync(ids[0], null);
+            await SetDateCollectedAsync(ids[2], null);
+        }
+    }
+
+    [Fact]
+    public async Task GetObservationSummaryPageAsync_KeepsToStatusTaxonGroupAndCategories()
+    {
+        var uncategorizedId = await _context.Set<Observation>()
+            .Where(o => o.LocationId == _locationTwo.Id).OrderBy(o => o.Id).Select(o => o.Id).FirstAsync();
+        await SetCategoryAsync(uncategorizedId, null);
+        try
+        {
+            async Task<int> Count(
+                RegistrationStatus status = RegistrationStatus.Found, int? taxonGroupId = null, int?[]? categoryIds = null) =>
+                (await _repository.GetObservationSummaryPageAsync(new ObservationSummaryPageRequestDto
+                {
+                    LocationIds = [_locationOne.Id, _locationTwo.Id, _locationThree.Id],
+                    TaxonId = TestTaxonExactId,
+                    RegistrationStatusId = (int)status,
+                    TaxonGroupId = taxonGroupId,
+                    CategoryIds = categoryIds,
+                    Take = 25,
+                })).Count;
+
+            (await Count()).Should().Be(6);
+            (await Count(status: RegistrationStatus.Absent)).Should().Be(0);
+            (await Count(taxonGroupId: TestObservationTaxonGroupTwoId)).Should().Be(2);
+            (await Count(categoryIds: [TestCategoryTwoId])).Should().Be(2);
+            (await Count(categoryIds: [null])).Should().Be(1);
+            (await Count(categoryIds: [null, TestCategoryTwoId])).Should().Be(3);
+        }
+        finally
+        {
+            await SetCategoryAsync(uncategorizedId, TestCategoryTwoId);
+        }
+    }
+
+    private Task SetRegistrationStatusAsync(int observationId, RegistrationStatus status) =>
+        _context.Set<Observation>()
+            .Where(o => o.Id == observationId)
+            .ExecuteUpdateAsync(s => s.SetProperty(o => o.RegistrationStatusId, (byte)status));
+
+    private Task SetDateCollectedAsync(int observationId, DateTime? dateTimeCollected) =>
+        _context.Set<Observation>()
+            .Where(o => o.Id == observationId)
+            .ExecuteUpdateAsync(s => s.SetProperty(o => o.DateTimeCollected, dateTimeCollected));
+
+    private Task SetCategoryAsync(int observationId, int? categoryId) =>
+        _context.Set<Observation>()
+            .Where(o => o.Id == observationId)
+            .ExecuteUpdateAsync(s => s.SetProperty(o => o.CategoryId, categoryId));
+
     private async Task SeedTestDataAsync()
     {
         if (await _context.Set<TaxonGroup>().AnyAsync(group => group.Id == TestTaxonGroupId))
@@ -2922,7 +3043,7 @@ public class SearchRepositoryIntegrationTests : IAsyncLifetime
 
         await _context.SaveChangesAsync();
 
-        // ObservationEntityIndex speiler BackfillAll seksjon C/D/E: én rad per
+        // ObservationEntityIndex fylles som i DerivedTableSql: én rad per
         // observasjon per område, med filterkolonnene kopiert fra observasjonen.
         //
         // Lokasjonssøket grupperer på ObservationEntityIndex.LocationId og rører ikke

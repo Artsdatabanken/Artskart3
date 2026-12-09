@@ -30,8 +30,7 @@ public partial class Observation : BaseEntity
     // og dermed bryter selve fremmednøkkelen.
     //
     // Gevinsten er marginal; kostnaden er en migrasjon som ikke kan fullføre.
-    // Datakvaliteten sikres i stedet av verifiseringen i BackfillAll. Skal det
-    // strammes til senere, hører det hjemme i en egen migrasjon i et
+    // Skal det strammes til senere, hører det hjemme i en egen migrasjon i et
     // vedlikeholdsvindu, med FK-ene droppet og lagt tilbake rundt endringen.
     public int? InstitutionOrgId { get; set; }
 
@@ -133,6 +132,46 @@ public partial class Observation : BaseEntity
     /// frihet som ChangedByAnnotation, som heter noe annet enn taggen AnnotatedChanges.
     /// </summary>
     public bool Introduced { get; set; }
+
+    /// <summary>
+    /// Denormalisert fra taggen Validated (3). Ekspertvalidering — et eget begrep,
+    /// ikke det motsatte av <see cref="UncertainIdentification"/>.
+    ///
+    /// Finnes utelukkende for eksporten. Ingen filterdimensjon bruker den, så den
+    /// har ingen indeks — og taggen er lite selektiv (3 550 778 rader målt på 61M),
+    /// så en filtrert indeks over 5,8 % av tabellen ville ikke betalt seg uansett.
+    /// </summary>
+    public bool Validated { get; set; }
+
+    /// <summary>
+    /// Denormalisert fra taggen QualityIssue (8). 2 062 022 rader målt på 61M.
+    ///
+    /// IKKE FORVEKSLE MED <see cref="ObservationQualityTypeId"/>, som ser ut som
+    /// den skulle vært kilden men ikke er det: 61 044 217 av 61 052 216 rader har
+    /// den NULL, og de 7 999 som er satt fordeler seg på «Quality Issue» (737) og
+    /// «Quality Issue - Hidden» (7 262). Gamle Artskart eksporterer taggen, ikke
+    /// kolonnen, og taggen er den eneste som har data.
+    ///
+    /// Heller ikke det samme som <see cref="HasErrors"/>, som eksporten viser i
+    /// en egen kolonne. HasErrors handler om valideringsfeil ved import — oftest
+    /// manglende år i dateTimeCollected.
+    /// </summary>
+    public bool QualityIssue { get; set; }
+
+    /// <summary>
+    /// GBIF sin occurrence-nøkkel, grunnlaget for direktelenken til
+    /// gbif.org/occurrence/{id}.
+    ///
+    /// DEKNINGEN ER DELVIS, OG DET KAN IKKE RETTES HER
+    /// Nøkkelen finnes ikke som eget felt noe sted i datagrunnlaget. Gamle
+    /// Artskart skriver den inn i Notes ved høsting (DarwinCoreProxyMap), og
+    /// importen henter den derfra (DerivedTableSql): 4 726 044 av 61 052 216 rader
+    /// (7,7 %). For resten finnes ingen gbifId, og den må hentes fra GBIF-API-et.
+    ///
+    /// <see cref="ProxyId"/> er IKKE et alternativ — den er bare
+    /// <see cref="OccurrenceId"/> i små bokstaver, ikke en GBIF-nøkkel.
+    /// </summary>
+    public long? GbifId { get; set; }
 
     public int? ObservationQualityTypeId { get; set; }
 

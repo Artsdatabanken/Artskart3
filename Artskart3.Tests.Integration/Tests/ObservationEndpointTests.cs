@@ -3,6 +3,7 @@ using System.Net.Http.Json;
 using System.Text.Json;
 using Artskart3.Core.Application.DTOs;
 using Artskart3.Core.Application.Validation;
+using Artskart3.Core.Constants;
 using Artskart3.Core.Domain.Entities;
 using Artskart3.Infrastructure.Data;
 using Artskart3.Tests.Integration.Fixtures;
@@ -261,38 +262,97 @@ public class ObservationEndpointTests : IAsyncLifetime
     }
 
     // -----------------------------------------------------------------------
-    // /api/Observation
+    // POST /api/Search/ObservationSummary
     // -----------------------------------------------------------------------
+
     [Fact]
-    public async Task GetObservationListInfo_WithValidIds_Returns200WithJsonArray()
+    public async Task GetObservationSummary_WithValidIds_ReturnsCountsAndAreaNames()
     {
-        var requestDto = new ObservationListInfoRequestDto { Ids = [953202] };
-        var response = await _client.PostAsJsonAsync("/api/Search/ObservationList", requestDto);
+        var response = await _client.PostAsJsonAsync("/api/Search/ObservationSummary",
+            new ObservationSummaryRequestDto { LocationIds = [953202] });
 
         response.StatusCode.Should().Be(HttpStatusCode.OK);
-        response.Content.Headers.ContentType?.MediaType.Should().Be("application/json");
-        var json = await response.Content.ReadAsStringAsync();
-        var doc = JsonDocument.Parse(json);
-        doc.RootElement.ValueKind.Should().Be(JsonValueKind.Array);
-        doc.RootElement.GetArrayLength().Should().BeGreaterThan(0);
+        var rows = (await response.Content.ReadFromJsonAsync<List<ObservationSummaryRowDto>>())!;
         using var scope = _factory.Services.CreateScope();
         var context = scope.ServiceProvider.GetRequiredService<ArtskartDbContext>();
         var expected = await context.Observations.Where(o => o.LocationId == 953202)
-            .OrderByDescending(o => o.DateTimeCollected).ThenByDescending(o => o.Id)
-            .Select(o => new
+            .GroupBy(o => new { o.TaxonId, o.TaxonGroupId, o.CategoryId, o.RegistrationStatusId })
+            .Select(g => new
             {
-                o.Id,
-                o.TaxonId,
-                o.DateTimeCollected,
-                Code = o.Category != null ? o.Category.Code : null,
-                o.Location!.CoordinatePrecision,
+                g.Key.TaxonId,
+                g.Key.TaxonGroupId,
+                g.Key.CategoryId,
+                RegistrationStatusId = (int)g.Key.RegistrationStatusId,
+                Count = g.Count(),
             })
             .ToListAsync();
-        var observations = JsonSerializer.Deserialize<List<ObservationListInfoDto>>(json, new JsonSerializerOptions(JsonSerializerDefaults.Web))!;
-        observations.Select(o => o.Id).Should().Equal(expected.Select(o => o.Id));
-        observations.Select(o => o.CategoryCode).Should().Equal(expected.Select(o => o.Code));
-        observations.Select(o => o.TaxonId).Should().Equal(expected.Select(o => o.TaxonId));
-        observations.Select(o => o.DateTimeCollected).Should().Equal(expected.Select(o => o.DateTimeCollected));
-        observations.Select(o => o.CoordinatePrecision).Should().Equal(expected.Select(o => o.CoordinatePrecision));
+        expected.Should().NotBeEmpty();
+        rows.Select(r => new { r.TaxonId, r.TaxonGroupId, r.CategoryId, r.RegistrationStatusId, r.Count }).Should().BeEquivalentTo(expected);
+        rows.Should().AllSatisfy(r =>
+        {
+            r.MunicipalityName.Should().Be("Skien");
+            r.CountyName.Should().Be("Telemark");
+        });
+    }
+
+    [Fact]
+    public async Task GetObservationSummary_WithTooManyLocationIds_Returns400()
+    {
+        var response = await _client.PostAsJsonAsync("/api/Search/ObservationSummary", new ObservationSummaryRequestDto
+        {
+            LocationIds = Enumerable.Range(1, SearchConstants.MaxLocationIdsObservationSummary + 1),
+        });
+
+        response.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+    }
+
+    // -----------------------------------------------------------------------
+    // POST /api/Search/ObservationSummary/Observations
+    // -----------------------------------------------------------------------
+
+    [Fact]
+    public async Task GetObservationSummaryPage_WithValidRequest_ReturnsObservationsNewestFirst()
+    {
+        using var scope = _factory.Services.CreateScope();
+        var context = scope.ServiceProvider.GetRequiredService<ArtskartDbContext>();
+        var first = await context.Observations.Where(o => o.LocationId == 953202).OrderBy(o => o.Id)
+            .Select(o => new { o.TaxonId, o.RegistrationStatusId }).FirstAsync();
+        var expected = await context.Observations
+            .Where(o => o.LocationId == 953202 && o.TaxonId == first.TaxonId && o.RegistrationStatusId == first.RegistrationStatusId)
+            .OrderByDescending(o => o.DateTimeCollected).ThenByDescending(o => o.Id)
+            .Select(o => o.Id)
+            .ToListAsync();
+
+        var response = await _client.PostAsJsonAsync("/api/Search/ObservationSummary/Observations", new ObservationSummaryPageRequestDto
+        {
+            LocationIds = [953202],
+            TaxonId = first.TaxonId,
+            RegistrationStatusId = first.RegistrationStatusId,
+            Take = 25,
+        });
+
+        response.StatusCode.Should().Be(HttpStatusCode.OK);
+        var page = (await response.Content.ReadFromJsonAsync<List<ObservationSummaryItemDto>>())!;
+        page.Select(o => o.Id).Should().Equal(expected.Take(25));
+    }
+
+    [Theory]
+    [InlineData(0, 0, 25)]
+    [InlineData(4, 0, 25)]
+    [InlineData(1, -1, 25)]
+    [InlineData(1, 0, 0)]
+    [InlineData(1, 0, SearchConstants.MaxObservationSummaryPageSize + 1)]
+    public async Task GetObservationSummaryPage_WithInvalidRequest_Returns400(int registrationStatusId, int skip, int take)
+    {
+        var response = await _client.PostAsJsonAsync("/api/Search/ObservationSummary/Observations", new ObservationSummaryPageRequestDto
+        {
+            LocationIds = [953202],
+            TaxonId = 1,
+            RegistrationStatusId = registrationStatusId,
+            Skip = skip,
+            Take = take,
+        });
+
+        response.StatusCode.Should().Be(HttpStatusCode.BadRequest);
     }
 }

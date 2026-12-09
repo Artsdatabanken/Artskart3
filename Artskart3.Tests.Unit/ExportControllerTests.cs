@@ -25,7 +25,7 @@ public class ExportControllerTests
     // Med hex-bokstaver, slik at store/små bokstaver faktisk er en forskjell å teste.
     private static readonly Guid UserId = Guid.Parse("aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee");
     private static readonly Guid AnonymousUserId = Guid.Parse("11111111-2222-3333-4444-555555555555");
-    private const string ValidAnonymousToken = "signert-av-serveren";
+    private const string ValidAnonymousToken = "utstedt-av-serveren";
 
     [Fact]
     public async Task StartExport_WithValidSubClaim_UsesSubAsUserId()
@@ -33,13 +33,13 @@ public class ExportControllerTests
         var exportService = new Mock<IExportService>();
         exportService
             .Setup(s => s.StartExportAsync(
-                It.IsAny<Guid>(),
-                It.IsAny<bool>(),
+                It.IsAny<Guid?>(),
+                It.IsAny<string?>(),
                 It.IsAny<ObservationSearchFilterDto>(),
                 It.IsAny<List<string>>(),
                 It.IsAny<string?>(),
                 It.IsAny<CancellationToken>()))
-            .ReturnsAsync(42);
+            .ReturnsAsync(new StartExportResponseDto(42, null));
 
         var controller = CreateController(exportService, CreateTokenService(), new Claim("sub", UserId.ToString()));
 
@@ -48,7 +48,7 @@ public class ExportControllerTests
         result.Result.Should().BeOfType<OkObjectResult>();
         exportService.Verify(s => s.StartExportAsync(
             UserId,
-            false,
+            null,
             It.IsAny<ObservationSearchFilterDto>(),
             It.IsAny<List<string>>(),
             It.IsAny<string?>(),
@@ -99,54 +99,53 @@ public class ExportControllerTests
         var tokenService = CreateTokenService(acceptToken: true);
         var controller = CreateController(exportService, tokenService, new Claim("sub", "Kari Nordmann"));
         controller.Request.Headers["X-Anonymous-User-Id"] = ValidAnonymousToken;
+        var request = ValidRequest();
+        request.StartAnonymously = true;
 
-        var result = await controller.StartExport(ValidRequest(), CancellationToken.None);
+        var result = await controller.StartExport(request, CancellationToken.None);
 
         result.Result.Should().BeOfType<UnauthorizedObjectResult>();
         exportService.VerifyNoOtherCalls();
     }
 
-    /// <summary>
-    /// Anonyme brukere må ha et token serveren selv har signert. En vilkårlig GUID
-    /// i headeren godtas ikke — ellers kunne man sendt en annen brukers sub og
-    /// overtatt eksportene deres.
-    /// </summary>
     [Fact]
-    public async Task StartExport_WithUnsignedAnonymousHeader_ReturnsUnauthorized()
+    public async Task StartExport_WithTokenButWithoutAnonymousOptIn_ReturnsUnauthorized()
     {
         var exportService = new Mock<IExportService>(MockBehavior.Strict);
-        var controller = CreateController(exportService, CreateTokenService());
-        controller.Request.Headers["X-Anonymous-User-Id"] = UserId.ToString();
-
-        var result = await controller.StartExport(ValidRequest(), CancellationToken.None);
-
-        result.Result.Should().BeOfType<UnauthorizedObjectResult>();
-        exportService.VerifyNoOtherCalls();
-    }
-
-    [Fact]
-    public async Task StartExport_WithValidAnonymousToken_UsesAnonymousId()
-    {
-        var exportService = new Mock<IExportService>();
-        exportService
-            .Setup(s => s.StartExportAsync(
-                It.IsAny<Guid>(),
-                It.IsAny<bool>(),
-                It.IsAny<ObservationSearchFilterDto>(),
-                It.IsAny<List<string>>(),
-                It.IsAny<string?>(),
-                It.IsAny<CancellationToken>()))
-            .ReturnsAsync(42);
-
         var controller = CreateController(exportService, CreateTokenService(acceptToken: true));
         controller.Request.Headers["X-Anonymous-User-Id"] = ValidAnonymousToken;
 
         var result = await controller.StartExport(ValidRequest(), CancellationToken.None);
 
+        result.Result.Should().BeOfType<UnauthorizedObjectResult>();
+        exportService.VerifyNoOtherCalls();
+    }
+
+    [Fact]
+    public async Task StartExport_WithAnonymousOptIn_ForwardsTokenForResolution()
+    {
+        var exportService = new Mock<IExportService>();
+        exportService
+            .Setup(s => s.StartExportAsync(
+                It.IsAny<Guid?>(),
+                It.IsAny<string?>(),
+                It.IsAny<ObservationSearchFilterDto>(),
+                It.IsAny<List<string>>(),
+                It.IsAny<string?>(),
+                It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new StartExportResponseDto(42, null));
+
+        var controller = CreateController(exportService, CreateTokenService(acceptToken: true));
+        controller.Request.Headers["X-Anonymous-User-Id"] = ValidAnonymousToken;
+        var request = ValidRequest();
+        request.StartAnonymously = true;
+
+        var result = await controller.StartExport(request, CancellationToken.None);
+
         result.Result.Should().BeOfType<OkObjectResult>();
         exportService.Verify(s => s.StartExportAsync(
-            AnonymousUserId,
-            true,
+            null,
+            ValidAnonymousToken,
             It.IsAny<ObservationSearchFilterDto>(),
             It.IsAny<List<string>>(),
             It.IsAny<string?>(),
@@ -188,7 +187,7 @@ public class ExportControllerTests
     {
         var exportService = new Mock<IExportService>();
         exportService
-            .Setup(s => s.ClaimAnonymousExportsAsync(UserId, AnonymousUserId, It.IsAny<CancellationToken>()))
+            .Setup(s => s.ClaimAnonymousExportsAsync(UserId, ValidAnonymousToken, It.IsAny<CancellationToken>()))
             .ReturnsAsync(2);
 
         var controller = CreateController(exportService, CreateTokenService(acceptToken: true), new Claim("sub", UserId.ToString()));
@@ -198,7 +197,7 @@ public class ExportControllerTests
 
         result.Result.Should().BeOfType<OkObjectResult>();
         exportService.Verify(
-            s => s.ClaimAnonymousExportsAsync(UserId, AnonymousUserId, It.IsAny<CancellationToken>()),
+            s => s.ClaimAnonymousExportsAsync(UserId, ValidAnonymousToken, It.IsAny<CancellationToken>()),
             Times.Once);
     }
 
@@ -216,11 +215,10 @@ public class ExportControllerTests
     }
 
     [Fact]
-    public async Task ClaimAnonymousExports_WithInvalidAnonymousHeader_ReturnsBadRequest()
+    public async Task ClaimAnonymousExports_WithoutAnonymousHeader_ReturnsBadRequest()
     {
         var exportService = new Mock<IExportService>(MockBehavior.Strict);
         var controller = CreateController(exportService, CreateTokenService(), new Claim("sub", UserId.ToString()));
-        controller.Request.Headers["X-Anonymous-User-Id"] = "not-a-guid";
 
         var result = await controller.ClaimAnonymousExports(CancellationToken.None);
 
@@ -282,10 +280,9 @@ public class ExportControllerTests
         var tokenService = new Mock<IAnonymousUserTokenService>();
         if (acceptToken)
         {
-            var anonymousId = AnonymousUserId;
             tokenService
-                .Setup(s => s.TryGetUserId(ValidAnonymousToken, out anonymousId))
-                .Returns(true);
+                .Setup(s => s.GetUserIdAsync(ValidAnonymousToken, It.IsAny<CancellationToken>()))
+                .ReturnsAsync(AnonymousUserId);
         }
         return tokenService;
     }

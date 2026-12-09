@@ -1,4 +1,5 @@
 using Artskart3.Core.Application.Persistence;
+using Artskart3.Core.Application.Services;
 using Artskart3.Core.Domain.Entities;
 using Artskart3.Infrastructure.Data.EntityConfigurations;
 using Microsoft.EntityFrameworkCore;
@@ -30,9 +31,13 @@ public partial class ArtskartDbContext : DbContext, IArtsKartDbContext
 
     public virtual DbSet<CommandLog> CommandLogs { get; set; }
 
+    public virtual DbSet<DataSource> DataSources { get; set; }
+
     public virtual DbSet<DeletedItem> DeletedItems { get; set; }
 
     public virtual DbSet<CsvExportJob> CsvExportJobs { get; set; }
+
+    public virtual DbSet<AnonymousExportSession> AnonymousExportSessions { get; set; }
 
     public virtual DbSet<SavedFilter> SavedFilters { get; set; }
 
@@ -74,8 +79,14 @@ public partial class ArtskartDbContext : DbContext, IArtsKartDbContext
 
     public virtual DbSet<Organization> Organizations { get; set; }
 
+    public virtual DbSet<OrganizationAlias> OrganizationAliases { get; set; }
+
 
     public virtual DbSet<OrganizationType> OrganizationTypes { get; set; }
+
+    public virtual DbSet<ImportProgress> ImportProgresses { get; set; }
+
+    public virtual DbSet<ReprocessQueueItem> ReprocessQueue { get; set; }
 
     public virtual DbSet<ProcessRecordResult> ProcessRecordResults { get; set; }
 
@@ -92,6 +103,8 @@ public partial class ArtskartDbContext : DbContext, IArtsKartDbContext
     public virtual DbSet<SensitiveObservationDatum> SensitiveObservationData { get; set; }
 
     public virtual DbSet<SlowQueryLog> SlowQueryLogs { get; set; }
+
+    public virtual DbSet<FilterUsage> FilterUsages { get; set; }
 
     public virtual DbSet<SpatialRefSy> SpatialRefSys { get; set; }
 
@@ -291,6 +304,15 @@ public partial class ArtskartDbContext : DbContext, IArtsKartDbContext
             entity.Property(e => e.Attempts).HasDefaultValue(0);
         });
 
+        modelBuilder.Entity<AnonymousExportSession>(entity =>
+        {
+            entity.ToTable("AnonymousExportSession");
+
+            entity.HasIndex(e => e.TokenHash, "IX_AnonymousExportSession_TokenHash").IsUnique();
+
+            entity.Property(e => e.TokenHash).HasMaxLength(32).IsFixedLength();
+        });
+
         modelBuilder.Entity<SavedFilter>(entity =>
         {
             entity.ToTable("SavedFilter");
@@ -400,6 +422,25 @@ public partial class ArtskartDbContext : DbContext, IArtsKartDbContext
 
             entity.Property(e => e.SeverityDescription).HasMaxLength(100);
             entity.Property(e => e.Subject).HasMaxLength(250);
+        });
+
+        modelBuilder.Entity<DataSource>(entity =>
+        {
+            entity.HasKey(e => e.Id);
+
+            entity.ToTable("DataSource");
+
+            // Nodenummeret settes av kilden, ikke av databasen — det er den samme Id-en
+            // som ImportState.Id og Observation.NodeId.
+            entity.Property(e => e.Id).ValueGeneratedNever();
+
+            entity.Property(e => e.Name).HasMaxLength(500);
+            entity.Property(e => e.RemoteDataSourceAdress).HasMaxLength(1000);
+            entity.Property(e => e.GbifIptArchiveName).HasMaxLength(500);
+            entity.Property(e => e.GbifDoi).HasMaxLength(255);
+
+            // Notes og de to overstyringsfeltene er fritekst og JSON uten lengdegrense
+            // i RavenDB. De får ingen her heller.
         });
 
         modelBuilder.Entity<ImportState>(entity =>
@@ -722,6 +763,18 @@ public partial class ArtskartDbContext : DbContext, IArtsKartDbContext
                 .HasFilter("[Introduced] = 1")
                 .IncludeProperties(e => new { e.HasMediaFiles, e.BehaviorId, e.CoordinatePrecisionInMeters });
 
+            // EKSPORTKOLONNER — DEFAULT, MEN INGEN INDEKS
+            //
+            // Validated og QualityIssue er denormalisert fra taggene 3 og 8 på samme måte
+            // som flaggene over, men de har ingen filterdimensjon og skal derfor ikke
+            // ha indeks. Defaultene må likevel stå i modellen: integrasjonstestene
+            // bygger skjemaet med EnsureCreated(), og uten default feiler enhver INSERT
+            // som ikke nevner kolonnen — slik seed_data.sql ikke gjør.
+            //
+            // GbifId er nullable og trenger ingen default.
+            entity.Property(e => e.Validated).HasDefaultValue(false);
+            entity.Property(e => e.QualityIssue).HasDefaultValue(false);
+
             // FILTRERT INDEKS PÅ FUNN MED MEDIEFILER
             //
             // Galleriet og «Med bilder» henter de nyeste funnene med mediefiler. Uten
@@ -757,6 +810,18 @@ public partial class ArtskartDbContext : DbContext, IArtsKartDbContext
             // Opprettes med sidekomprimering via rå SQL i migrasjonen; EF Core har
             // ingen parameter for DATA_COMPRESSION.
             entity.HasIndex(e => e.CatalogNumber).HasDatabaseName("IX_Observation_CatalogNumber");
+
+            // Importen slår opp observasjonene på ProxyId når den publiserer, se PublishSql.
+            // Ikke unik: duplikatkontrollen ligger i importen.
+            entity.HasIndex(e => e.ProxyId, "IX_Observation_ProxyId")
+                .UseDataCompression(DataCompressionType.Page);
+
+            // Importens sjekk av uendrede poster, se EfProcessedRecordIndex. Uten den skanner
+            // oppslaget hele tabellen for hver node med endringer: målt 32-43 s og 6M
+            // lesinger per node, 7.12.2026.
+            entity.HasIndex(e => new { e.NodeId, e.OccurrenceId }, "IX_Observation_NodeId_OccurrenceId")
+                .IncludeProperties(e => new { e.ProxyId, e.HashCode, e.ProcessEngineId })
+                .UseDataCompression(DataCompressionType.Page);
 
             // CompleteFilter — InstitutionOrgId og DatasetOrgId er bevisst IKKE
             // modellert som relasjoner. Selve FK-constrainten opprettes med rå SQL i
@@ -936,12 +1001,16 @@ public partial class ArtskartDbContext : DbContext, IArtsKartDbContext
 
             entity.HasIndex(e => e.ParentId, "IX_ParentId");
 
+            // Oppslaget fra DwC-datasetID går alltid under en kjent forelder.
+            entity.HasIndex(e => new { e.ParentId, e.SourceDatasetId }, "IX_Organization_SourceDatasetId");
+
             entity.Property(e => e.Code).HasMaxLength(100);
             entity.Property(e => e.DateCreated).HasColumnType("datetime");
             entity.Property(e => e.DateModified).HasColumnType("datetime");
             entity.Property(e => e.Description).HasMaxLength(2000);
             entity.Property(e => e.ExternalId).HasMaxLength(100);
             entity.Property(e => e.Name).HasMaxLength(500);
+            entity.Property(e => e.SourceDatasetId).HasMaxLength(250);
 
             entity.HasOne(d => d.OrganizationType).WithMany(p => p.Organizations)
                 .HasForeignKey(d => d.OrganizationTypeId)
@@ -952,6 +1021,23 @@ public partial class ArtskartDbContext : DbContext, IArtsKartDbContext
                 .HasConstraintName("FK_dbo.Organization_dbo.Organization_ParentId");
         });
 
+
+        modelBuilder.Entity<OrganizationAlias>(entity =>
+        {
+            entity.HasKey(e => new { e.OrganizationId, e.Alias });
+
+            entity.ToTable("OrganizationAlias");
+
+            entity.Property(e => e.Alias).HasMaxLength(100);
+
+            // Unikhetsindeksen er poenget: oppslaget går fra alias til organisasjon, og
+            // to institusjoner kan ikke dele et alias.
+            entity.HasIndex(e => e.Alias, "IX_OrganizationAlias_Alias").IsUnique();
+
+            entity.HasOne(d => d.Organization).WithMany(p => p.Aliases)
+                .HasForeignKey(d => d.OrganizationId)
+                .HasConstraintName("FK_OrganizationAlias_Organization");
+        });
 
         modelBuilder.Entity<OrganizationType>(entity =>
         {
@@ -989,6 +1075,30 @@ public partial class ArtskartDbContext : DbContext, IArtsKartDbContext
             entity.HasKey(e => e.Id).HasName("PK_dbo.ProcessSourceDataResult");
 
             entity.ToTable("ProcessSourceDataResult");
+        });
+
+        modelBuilder.Entity<ImportProgress>(entity =>
+        {
+            // NodeId er nøkkelen og settes av importen, ikke av databasen.
+            entity.HasKey(e => e.NodeId).HasName("PK_dbo.ImportProgress");
+
+            entity.ToTable("ImportProgress");
+
+            entity.Property(e => e.NodeId).ValueGeneratedNever();
+            entity.Property(e => e.UpdatedAt).HasColumnType("datetime2");
+            entity.Property(e => e.LastTrackInfoDateImported).HasColumnType("datetime2");
+        });
+
+        modelBuilder.Entity<ReprocessQueueItem>(entity =>
+        {
+            entity.HasKey(e => new { e.NodeId, e.ProxyId }).HasName("PK_dbo.ReprocessQueue");
+
+            entity.ToTable("ReprocessQueue");
+
+            entity.Property(e => e.NodeId).ValueGeneratedNever();
+            entity.Property(e => e.ProxyId).HasMaxLength(255);
+            entity.Property(e => e.Reason).HasMaxLength(100);
+            entity.Property(e => e.QueuedAt).HasColumnType("datetime2");
         });
 
         modelBuilder.Entity<ProsessEngineHistory>(entity =>
@@ -1228,10 +1338,18 @@ public partial class ArtskartDbContext : DbContext, IArtsKartDbContext
             entity.Property(e => e.Endpoint).IsRequired().HasMaxLength(256);
             entity.Property(e => e.RequestPath).HasMaxLength(2048);
             entity.Property(e => e.RequestBody).HasMaxLength(4000);
+            entity.Property(e => e.FilterTypes).HasMaxLength(ObservationFilterTypes.MaxLength).IsUnicode(false);
             entity.Property(e => e.OccurredAt).HasDefaultValueSql("GETUTCDATE()");
 
             entity.HasIndex(e => e.Endpoint).HasDatabaseName("IX_SlowQueryLog_Endpoint");
             entity.HasIndex(e => e.OccurredAt).HasDatabaseName("IX_SlowQueryLog_OccurredAt");
+        });
+
+        modelBuilder.Entity<FilterUsage>(entity =>
+        {
+            entity.ToTable("FilterUsage");
+            entity.HasKey(e => new { e.Day, e.FilterTypes });
+            entity.Property(e => e.FilterTypes).HasMaxLength(ObservationFilterTypes.MaxLength).IsUnicode(false);
         });
 
         modelBuilder.Entity<ObservationEntityIndex>(entity =>
@@ -1250,6 +1368,22 @@ public partial class ArtskartDbContext : DbContext, IArtsKartDbContext
             // Artsgruppe og kategori er med, fordi et sjeldent filter ellers leser hele området med
             // et oppslag per rad: målt 0,8-1,0 s for 14 kommuner med sommerfugler eller kritisk
             // truede. HiddenByAnnotation er med fordi standardfilteret alltid sjekker den.
+            //
+            // INGEN IsCreatedOnline() PÅ DISSE TO, og det er et bevisst valg.
+            //
+            // Begge hadde den. `ONLINE = ON` finnes for å legge en indeks på en tabell som
+            // ALT har data og trafikk, uten å låse den — og det er ikke tilfellet her:
+            // indeksene opprettes av InitialBaseline, på tomme tabeller, før en eneste rad
+            // er importert. Flagget hadde altså ingen virkning.
+            //
+            // Og det kostet. ONLINE krever Enterprise; Developer- og Standard-edisjon
+            // svarer «Online index operations can only be performed in Enterprise edition»
+            // (Msg 1712). Azure SQL takler det, men ingen kunne bygge en tom database
+            // lokalt eller i CI. Det ble synlig først da baselinen gjorde det MULIG å bygge
+            // fra tom base — før det kunne kjeden ikke det uansett.
+            //
+            // Legges en av dem senere på en base i drift, hører flagget i DEN migrasjonen,
+            // ikke i modellen.
             //
             // NÅ DEKKENDE FOR listview-search, OG HVORFOR DET MÅTTE TIL
             // Listevisningen kjører én gren per områdevalg. Spørringen filtrerer på sju kolonner;
@@ -1295,8 +1429,7 @@ public partial class ArtskartDbContext : DbContext, IArtsKartDbContext
                     e.BasisOfRecordId,
                     e.CoordinatePrecisionInMeters,
                 })
-                .UseDataCompression(DataCompressionType.Page)
-                .IsCreatedOnline();
+                .UseDataCompression(DataCompressionType.Page);
 
             // Galleriet leser bare funn med mediefiler, rundt 6 % av radene. Med et sjeldent
             // filter i tillegg leste hver områdegren i IX_OEI_AreaListView hele området med et
@@ -1307,8 +1440,7 @@ public partial class ArtskartDbContext : DbContext, IArtsKartDbContext
                 .IsDescending(false, false, true, true)
                 .HasFilter("[HasMediaFiles] = 1")
                 .IncludeProperties(e => new { e.CategoryId, e.TaxonGroupId, e.HiddenByAnnotation })
-                .UseDataCompression(DataCompressionType.Page)
-                .IsCreatedOnline();
+                .UseDataCompression(DataCompressionType.Page);
 
             // Taksonkolonnene (SpeciesTaxonId, GenusTaxonId, FamilyTaxonId, OrderTaxonId)
             // har bevisst ingen rowstore-indekser — de betjenes av columnstore-indeksen
@@ -1398,6 +1530,12 @@ public partial class ArtskartDbContext : DbContext, IArtsKartDbContext
         {
             entity.HasKey(e => new { e.DimensionPairId, e.BucketA, e.BucketB, e.Mask });
             entity.ToTable("FacetCountCacheLevel2");
+        });
+
+        modelBuilder.Entity<FacetCountCacheSpecies>(entity =>
+        {
+            entity.HasKey(e => new { e.DimensionId, e.BucketId, e.SpeciesTaxonId, e.CategoryId, e.Mask });
+            entity.ToTable("FacetCountCacheSpecies");
         });
 
         modelBuilder.Entity<FacetCountCacheState>(entity =>
