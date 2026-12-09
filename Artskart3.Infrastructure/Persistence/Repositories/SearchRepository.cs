@@ -1106,6 +1106,17 @@ public class SearchRepository : ISearchRepository
     }
 
     /// <summary>
+    /// Største utsnitt (150 × 150 km) der lokasjonssøket gjenbruker en bufret plan. En plan
+    /// kompilert for et smalt filter i et større utsnitt gjør brede filtre i små utsnitt flere
+    /// ganger tregere.
+    /// </summary>
+    private const double MaxEnvelopeAreaForCachedPlan = 150_000d * 150_000d;
+
+    public static bool NeedsRecompileForEnvelope(EnvelopeDto? envelope) =>
+        envelope != null
+        && (envelope.MaxX - envelope.MinX) * (envelope.MaxY - envelope.MinY) > MaxEnvelopeAreaForCachedPlan;
+
+    /// <summary>
     /// Samme regel for fasett-tellingene. Masken sjekkes også, for en bool-fasett legger til
     /// et filter som ikke står i <paramref name="filter"/>.
     /// </summary>
@@ -1346,6 +1357,16 @@ public class SearchRepository : ISearchRepository
     {
         if (envelope == null) return query;
 
+        var locationIds = LocationIdsInEnvelope(envelope, geometriSrid);
+
+        return query.Where(idx => idx.LocationId.HasValue && locationIds.Contains(idx.LocationId.Value));
+    }
+
+    /// <summary>
+    /// Lokasjonene i kartutsnittet: punktene på East/North, flatene på utstrekning.
+    /// </summary>
+    private IQueryable<int> LocationIdsInEnvelope(EnvelopeDto envelope, int? geometriSrid)
+    {
         var minX = (int)envelope.MinX;
         var maxX = (int)envelope.MaxX;
         var minY = (int)envelope.MinY;
@@ -1358,8 +1379,7 @@ public class SearchRepository : ISearchRepository
         if (geometriSrid is not { } srid)
         {
             // Ingen lokasjon har geometri — da finnes det ingen flater å ta hensyn til.
-            return query.Where(idx => idx.LocationId.HasValue
-                                      && punktTreff.Select(l => l.Id).Contains(idx.LocationId.Value));
+            return punktTreff.Select(l => l.Id);
         }
 
         var utsnitt = NetTopologySuite.NtsGeometryServices.Instance
@@ -1372,21 +1392,33 @@ public class SearchRepository : ISearchRepository
         // søket. Det er 75 999 av 5 100 794 lokaliteter (1,5 %), men de bærer 3,9
         // millioner observasjoner.
         //
-        // DELT I TO MED VILJE. Punktene beholder East/North-predikatet, som er eksakt for
-        // et punkt og treffer IX_Location_GeometryTypeEastNorth. Bare de 1,5 % går
-        // gjennom det spatiale indekset. Å kjøre alt gjennom STIntersects ville gjort den
-        // vanlige spørringen dyrere for å rette noe som bare gjelder flatene.
-        var locationIds = punktTreff
-            .Where(l => l.GeometryTypeId == LocationGeometryType.Point || l.Geometry == null)
-            .Select(l => l.Id)
-            .Union(_context.Set<Location>()
-                .Where(l => l.GeometryTypeId != LocationGeometryType.Point
-                            && l.Geometry != null
-                            && l.Geometry.Intersects(utsnitt))
-                .Select(l => l.Id));
+        // Begge grenene søker i IX_Location_GeometryTypeEastNorth. OR-en holder
+        // optimalisereren unna det spatiale indekset: det inneholder også alle punktene,
+        // så et stort utsnitt henter millioner av kandidater derfra.
+        var punkter = punktTreff
+            .Where(l => l.GeometryTypeId == LocationGeometryType.Point)
+            .Select(l => l.Id);
 
-        return query.Where(idx => idx.LocationId.HasValue && locationIds.Contains(idx.LocationId.Value));
+        var ikkePunkter = _context.Set<Location>()
+            .Where(l => l.GeometryTypeId != LocationGeometryType.Point
+                        && ((l.Geometry == null
+                             && l.East >= minX && l.East <= maxX
+                             && l.North >= minY && l.North <= maxY)
+                            || (l.Geometry != null && l.Geometry.Intersects(utsnitt))))
+            .Select(l => l.Id);
+
+        return punkter.Concat(ikkePunkter);
     }
+
+    /// <summary>
+    /// De av lokasjonene som ligger i kartutsnittet. Bare for korte lister: de lange lagres
+    /// i LocationListStore og må sendes uendret for å bli funnet der.
+    /// </summary>
+    private async Task<int[]> NarrowToEnvelopeAsync(
+        int[] locationIds, EnvelopeDto envelope, int? geometriSrid, CancellationToken cancellationToken) =>
+        await LocationIdsInEnvelope(envelope, geometriSrid)
+            .Where(id => EF.Parameter(locationIds).Contains(id))
+            .ToArrayAsync(cancellationToken);
 
     /// <summary>
     /// SRID-en <c>Location.Geometry</c> er lagret med, slått opp én gang.
@@ -1979,17 +2011,40 @@ public class SearchRepository : ISearchRepository
             // men er FEIL: 4 374 852 observasjoner har lokalitet uten
             // kommunerad — de ligger i havet, på Svalbard eller utenfor
             // kommunegrensene — og ville falt stille ut.
+            // En kort lokasjonsliste som avgrenser søket romlig, snevres inn til utsnittet først,
+            // og utsnittet holdes utenfor hovedspørringen. Med det der velger SQL Server en
+            // seriell plan som leser hele columnstore på én tråd.
+            var geometriSrid = await HentGeometriSridAsync(cancellationToken);
+            var utsnitt = filter.Envelope;
+            if (utsnitt != null)
+            {
+                if (customAreaLocationIds is { Length: < LocationListStore.MinStoredLength })
+                {
+                    customAreaLocationIds = await NarrowToEnvelopeAsync(customAreaLocationIds, utsnitt, geometriSrid, cancellationToken);
+                    if (customAreaLocationIds.Length == 0) return [];
+                    utsnitt = null;
+                }
+                else if (locationSelection is { HistoricalAreaIds: null, CadastralLocationIds: { Length: < LocationListStore.MinStoredLength } cadastral }
+                         && (areaIds.IsUnset || areaIds.IsEmptied))
+                {
+                    var iUtsnittet = await NarrowToEnvelopeAsync(cadastral, utsnitt, geometriSrid, cancellationToken);
+                    if (iUtsnittet.Length == 0) return [];
+                    locationSelection = locationSelection with { CadastralLocationIds = iUtsnittet };
+                    utsnitt = null;
+                }
+            }
+
             var indexQuery = _context.Set<ObservationEntityIndex>()
                 .AsNoTracking()
                 .Where(idx => idx.LocationId != null);
 
-            if (NeedsRecompileWithLocationBasedAreas(filter))
+            if (NeedsRecompileForEnvelope(utsnitt) || NeedsRecompileWithLocationBasedAreas(filter))
             {
                 indexQuery = indexQuery.TagWith(QueryHintInterceptor.RecompileTag);
             }
 
             indexQuery = ApplyListViewFiltersToEntityIndex(indexQuery, filter, customAreaLocationIds);
-            indexQuery = ApplyEnvelopeFilterToEntityIndex(indexQuery, filter.Envelope, await HentGeometriSridAsync(cancellationToken));
+            indexQuery = ApplyEnvelopeFilterToEntityIndex(indexQuery, utsnitt, geometriSrid);
             indexQuery = ApplyAreaFilterToEntityIndex(indexQuery, areaIds, locationSelection);
 
             // ThenBy(LocationId) gjør Take deterministisk. Sortering på antall

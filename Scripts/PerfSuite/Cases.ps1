@@ -510,6 +510,24 @@ function New-PerfCaseMatrix {
         }
     }
 
+    # --- Lag 12: sjeldne par ------------------------------------------------
+    # To vanlige verdier som nesten aldri forekommer sammen, se $PerfRarePairs i
+    # Fixtures.ps1. Quick tar fugler + SE og et par uten treff.
+    $sjelden = $Fixtures.sjelden
+    if ($sjelden) {
+        $sjeldenTiers = if ($Level -eq 'Quick') {
+            @($sjelden.tiers | Where-Object { $_.key -in 'sjelden:fugler-se', 'sjelden:fugler-null' })
+        }
+        else {
+            @($sjelden.tiers)
+        }
+
+        foreach ($tier in $sjeldenTiers) {
+            $case = New-PerfCase -Layer 'sjelden' -Tiers @($tier)
+            if ($case) { $cases.Add($case) }
+        }
+    }
+
     # --- Lag 5: oppslag (typeahead) ----------------------------------------
     # Strengsoeket forsvant ikke fra loesningen, det flyttet hit da filtrene gikk
     # over til aa ta IDer. Maales derfor for seg: gevinsten i filterspoerringen er
@@ -631,6 +649,25 @@ function New-PerfCaseMatrix {
     }
 
     return $cases
+}
+
+function Get-PerfDirectClusterCaseKeys {
+    <#
+        Casene direkte-utsnittene kjoerer: filtre kartet viser i direkte klustering,
+        altsaa med hoeyst 10 000 lokasjoner etter LocationCount. Bredere filtre hentes
+        aldri med et saa stort utsnitt.
+
+        De sjeldne parene har alle faa nok. Enkeltfiltrene er maalt mot
+        Artskart3TestMigrations 09.12.2026 med verdiene i fixtures.json; de seks foerste
+        har under 500 observasjoner, datasett:lett 6 439 lokasjoner, regstatus:lett
+        5 977 og sensitivitet:lett 1 279. En -RefreshFixtures kan bytte verdiene.
+    #>
+    $sjeldne = @($script:PerfRarePairs.Keys | ForEach-Object { "sjelden:$_" })
+    return @($sjeldne) + @(
+        'takson:art-lett', 'taksongruppe:lett', 'kategori:lett', 'institusjon:lett',
+        'funntype:lett', 'katalognr:tung',
+        'datasett:lett', 'regstatus:lett', 'sensitivitet:lett'
+    )
 }
 
 function Test-PerfEndpointRunsCase {
@@ -806,14 +843,20 @@ function New-PerfEndpointMatrix {
     $qQuick = @{ CaseKeys = $quickCases }
     $qStige = @{ CaseKeys = $stigeCases }
 
+    # Direkte klustering, se Get-PerfDirectClusterCaseKeys. Quick tar fugler + SE og
+    # ett selektivt enkeltfilter.
+    $qDirekteQuick = @{ CaseKeys = @('sjelden:fugler-se', 'institusjon:lett') }
+    $qDirekte      = @{ CaseKeys = Get-PerfDirectClusterCaseKeys }
+
     $lokasjonsUtsnitt = @(
         # De fire store. Paa Quick er oslo (over taket) og kristiansand (under)
         # med; de to andre foerst fra Standard.
         #
         # Matrikkel-, historisk- og egendefinert-laget kjoerer bare paa oslo, der alle
         # eiendommene og polygonene og de fleste historiske omraadene ligger. Det
-        # samme gjoer skjult-laget, som ellers bare ville gjentatt seg.
-        @{ Navn='oslo';         Quick=$qQuick; Standard=@{ Layers=@('enkelt', 'matrikkel', 'historisk', 'egendefinert', 'skjult') }; Full=@{} }
+        # samme gjoer skjult-laget, som ellers bare ville gjentatt seg. Sjelden-laget
+        # kjoerer i tillegg paa direkte-utsnittene.
+        @{ Navn='oslo';         Quick=$qQuick; Standard=@{ Layers=@('enkelt', 'matrikkel', 'historisk', 'egendefinert', 'skjult', 'sjelden') }; Full=@{} }
         @{ Navn='trondheim';    Quick=$null;   Standard=$qStige; Full=@{ Layers=@('enkelt','par') } }
         @{ Navn='trollheimen';  Quick=$null;   Standard=$qStige; Full=@{ Layers=@('enkelt') } }
         @{ Navn='kristiansand'; Quick=$qQuick; Standard=$qStige; Full=@{ Layers=@('enkelt') } }
@@ -834,6 +877,10 @@ function New-PerfEndpointMatrix {
         @{ Navn='mjosa100';     Quick=$qQuick; Standard=$qStige; Full=$qStige }
         @{ Navn='namdal100';    Quick=$null;   Standard=$qStige; Full=$qStige }
         @{ Navn='telemark100';  Quick=$null;   Standard=$qStige; Full=$qStige }
+
+        # Direkte klustering: hele landet og en landsdel, bare for selektive filtre.
+        @{ Navn='direkte-norge';    Quick=$qDirekteQuick; Standard=$qDirekte; Full=$qDirekte }
+        @{ Navn='direkte-landsdel'; Quick=$null;          Standard=$qDirekte; Full=$qDirekte }
     )
 
     foreach ($u in $lokasjonsUtsnitt) {

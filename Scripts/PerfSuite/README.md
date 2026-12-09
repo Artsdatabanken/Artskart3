@@ -190,6 +190,7 @@ fortsatt er brukbar:
 | `historisk` | Historiske fylker og kommuner, alene og med utvalgte filtre. Se under |
 | `egendefinert` | Polygoner tegnet i kartet, alene og med utvalgte filtre. Se under |
 | `skjult` | Kun skjulte og alle funn, alene og med utvalgte filtre. Se under |
+| `sjelden` | To vanlige verdier som nesten aldri forekommer sammen, som fugler + SE. Se under |
 | `oppslag` | Typeahead-endepunktene, som ikke tar filterkropp |
 | `fasett` | Tallene i filterpanelet (`FacetCounts`). Kjøres sist, og bare mot det endepunktet. Se under |
 | `statistikk` | Tabellene i statistikkfanen (`Statistics/Overview` og `Statistics/Species`). Kjøres etter `fasett`, og bare mot de endepunktene. Se under |
@@ -256,8 +257,13 @@ fjernet fra suiten.
 ## Lokasjonsutsnittene
 
 Frontend henter lokasjoner først fra OpenLayers-zoom 11 (`ZoomConfig`,
-`ApiZoomLevel.LocationPoints`). Det største utsnittet endepunktet noen gang får
-er dermed **185 × 103 km**, målt i kartet.
+`ApiZoomLevel.LocationPoints`), der utsnittet er høyst **185 × 103 km**, målt i
+kartet.
+
+Unntaket er direkte klustering (`DIRECT_CLUSTER_MAX_LOCATIONS` i
+`map.component.ts`). Gir filteret høyst 10 000 lokasjoner etter `LocationCount`,
+viser kartet lokasjonene på alle zoomnivåer og henter dem med hele kartutsnittet,
+også hele landet. Den kallformen dekkes av gruppen `direkte`, se under.
 
 De gamle utsnittene lå over det taket: `norge` var 1200 × 1510 km og `trondelag`
 200 × 200 km. Verre var at områdefixturene ikke lå i nærheten av `oslo`-utsnittet
@@ -265,7 +271,7 @@ på 40 km — Farsund, Trøndelag, Nordland og Troms ga alle **null** lokasjoner
 419 av 777 oslo-case målte altså et tomt svar, og `fylke:tung` brukte 2005 ms på
 å returnere ingenting.
 
-16 utsnitt i to grupper:
+18 utsnitt i tre grupper:
 
 Tallene er hvor mange lokasjoner som **finnes** i utsnittet, ikke hvor mange
 endepunktet returnerer. `MaxResults` er 100 000, så alt over det kuttes.
@@ -280,6 +286,7 @@ endepunktet returnerer. `MaxResults` er 100 000, så alt over det kuttes.
 | stige ~10 000 | `salten10k`, `ostfold10k`, `valdres10k` | ~10 000 | alt |
 | stige ~1 000 | `gudbrand1k`, `varanger1k`, `agder1k` | ~1 000 | alt |
 | stige ~100 | `mjosa100`, `namdal100`, `telemark100` | ~100 | alt |
+| direkte | `direkte-norge` (3 161 × 2 479 km), `direkte-landsdel` (300 × 300 km) | alle | bare selektive filtre |
 
 `kristiansand` er det eneste store utsnittet som ikke kuttes. De tre andre
 returnerer 100 000 rader uansett hvor mange lokasjoner de inneholder, så
@@ -311,6 +318,15 @@ endepunkt; ganger to, siden `Locations` og `LocationPolygons` kjører likt.
 | `varanger1k`, `agder1k` | 1 000 | — | 10 faste | 10 faste |
 | `mjosa100` | 101 | 6 faste | 10 faste | 10 faste |
 | `namdal100`, `telemark100` | 100 | — | 10 faste | 10 faste |
+| `direkte-norge` | alle | 2 faste | 14 direkte | 14 direkte |
+| `direkte-landsdel` | alle | — | 14 direkte | 14 direkte |
+
+`direkte-norge` er utsnittet kartet sendte på fylkesnivå. De 14 casene er filtrene
+kartet viser i direkte klustering (`Get-PerfDirectClusterCaseKeys` i `Cases.ps1`):
+de fem sjeldne parene og ni selektive enkeltfiltre, alle med høyst 10 000
+lokasjoner målt 09.12.2026. Bredere filtre hentes aldri med så store utsnitt, og
+`Test-Matrix.ps1` feiler hvis et stort utsnitt kjører et case utenfor lista. Med et
+selektivt filter er det her utsnittsfilteret koster mest i forhold til svaret.
 
 `Quick` tar **ett utsnitt fra hvert tetthetsnivå** — over taket, under taket,
 50 000, 10 000, 1 000 og 100. En forbedring som bare slår inn på store svar,
@@ -522,6 +538,29 @@ fugler, og alle funn med ett fylke. `Quick` tar kun skjulte alene og med de 8 fy
 
 Med `fixtures.json` fra 27.10.2026 og lagene `historisk`, `egendefinert` og `skjult`
 blir matrisen 521, 3 535 og 11 656 målinger (`Run.ps1 -ListOnly`, 17.11.2026).
+
+## Sjeldne par
+
+`par`-laget kombinerer bare nivåer med samme rolle, og nivåene er valgt etter hvor
+mange treff verdien har alene. Et par der begge verdiene er vanlige, men nesten aldri
+forekommer sammen, finnes derfor ikke der. Det er der optimizerens anslag bommer mest:
+for fugler + SE regner den med gjennomsnittet per kombinasjon, 395 310 treff, mot 663
+faktiske, og leser datoindeksen til `TOP`-en er fylt. Med null treff leses hele
+indeksen.
+
+Laget `sjelden` har fem slike par, håndplukket i `$PerfRarePairs` i `Fixtures.ps1`.
+Taksongrupper kommer fra taksonomien og kategorier og funntyper fra
+`SeedReferenceData`, så id-ene er de samme i alle miljøer, og parene står utenfor
+`fixtures.json` som de skjulte funnene. To av parene har null treff.
+
+Laget kjører mot alle endepunkter uten utsnitt, og `Locations` og `LocationPolygons`
+kjører det på `oslo` og begge `direkte`-utsnittene. `Quick` tar fugler + SE og
+fugler + «Potensielt høy risiko» (null treff).
+
+Lagene `sjelden` og gruppen `direkte` kom 09.12.2026 og legger til 12, 96 og 106
+målinger på `Quick`, `Standard` og `Full` (566, 3 674 og 11 805 i alt med
+`fixtures.json` fra 27.10.2026, `Run.ps1 -ListOnly`). Ingen eksisterende case endret
+nøkkel, så gamle baselinjer kan fortsatt sammenlignes.
 
 ## Tallene i filterpanelet
 
