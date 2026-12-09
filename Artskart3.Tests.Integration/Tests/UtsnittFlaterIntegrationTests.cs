@@ -44,7 +44,7 @@ public sealed class UtsnittFlaterIntegrationTests
     public UtsnittFlaterIntegrationTests(DatabaseFixture db) => _db = db;
 
     /// <summary>
-    /// Tre lokaliteter. Den første er poenget: en flate som dekker 630 000–640 000 i øst,
+    /// Fem lokaliteter. Den første er poenget: en flate som dekker 630 000–640 000 i øst,
     /// altså utenfor utsnittet, OG 605 000–615 000, altså inn i det. Tyngdepunktet ligger
     /// utenfor, så East/North-predikatet alene finner den ikke.
     /// </summary>
@@ -80,6 +80,13 @@ public sealed class UtsnittFlaterIntegrationTests
             NULL, SYSUTCDATETIME(), SYSUTCDATETIME(), 0);
         DECLARE @utenGeometri int = SCOPE_IDENTITY();
 
+        -- Punkt utenfor utsnittet.
+        INSERT INTO dbo.Location (LookupId, NodeId, East, North, TimeStamp, Geometry, CreatedAt, UpdatedAt, IsDeleted)
+        VALUES ('{NodeId}_punkt_ut', {NodeId}, 650000, 6605000, SYSUTCDATETIME(),
+            geometry::STPointFromText('POINT(650000 6605000)', @srid),
+            SYSUTCDATETIME(), SYSUTCDATETIME(), 0);
+        DECLARE @punktUt int = SCOPE_IDENTITY();
+
         DECLARE @taxon int = (SELECT TOP 1 Id FROM dbo.Taxon ORDER BY Id);
         DECLARE @basis int = (SELECT TOP 1 Id FROM dbo.BasisOfRecord ORDER BY Id);
         DECLARE @gruppe int = (SELECT TOP 1 Id FROM dbo.TaxonGroup ORDER BY Id);
@@ -95,16 +102,24 @@ public sealed class UtsnittFlaterIntegrationTests
             (-{NodeId}1, @flateInn),
             (-{NodeId}2, @flateUt),
             (-{NodeId}3, @punktInn),
-            (-{NodeId}4, @utenGeometri)
+            (-{NodeId}4, @utenGeometri),
+            (-{NodeId}5, @punktUt)
         ) AS v(ObservationId, LocationId);
 
-        SELECT @flateInn AS FlateInn, @flateUt AS FlateUt, @punktInn AS PunktInn, @utenGeometri AS UtenGeometri;
+        SELECT @flateInn AS FlateInn, @flateUt AS FlateUt, @punktInn AS PunktInn, @utenGeometri AS UtenGeometri,
+               @punktUt AS PunktUt;
         """;
+
+    private sealed record Treff(int FlateInn, int FlateUt, int PunktInn, int UtenGeometri, int PunktUt, int[] Funnet);
+
+    private const string Matrikkelenhet = "9047-1/1";
 
     /// <summary>
     /// Kjører søket i en transaksjon som rulles tilbake. Gir lokalitets-id-ene søket fant.
+    /// Med <paramref name="somMatrikkelenhet"/> søkes det i tillegg på en matrikkelenhet med
+    /// alle lokalitetene.
     /// </summary>
-    private async Task<(int FlateInn, int FlateUt, int PunktInn, int UtenGeometri, int[] Funnet)> Søk()
+    private async Task<Treff> Søk(bool somMatrikkelenhet = false)
     {
         await using var tilkobling = new SqlConnection(_db.ConnectionString);
         await tilkobling.OpenAsync();
@@ -121,7 +136,7 @@ public sealed class UtsnittFlaterIntegrationTests
             srid = await les.ExecuteScalarAsync() as int? ?? 25833;
         }
 
-        int flateInn, flateUt, punktInn, utenGeometri;
+        int flateInn, flateUt, punktInn, utenGeometri, punktUt;
 
         await using (var kommando = new SqlCommand(Såkorn(srid), tilkobling, transaksjon))
         await using (var leser = await kommando.ExecuteReaderAsync())
@@ -132,6 +147,7 @@ public sealed class UtsnittFlaterIntegrationTests
             flateUt = leser.GetInt32(1);
             punktInn = leser.GetInt32(2);
             utenGeometri = leser.GetInt32(3);
+            punktUt = leser.GetInt32(4);
         }
 
         var valg = new DbContextOptionsBuilder<ArtskartDbContext>()
@@ -148,17 +164,21 @@ public sealed class UtsnittFlaterIntegrationTests
             Options.Create(new PaginationOptions()),
             new StubAreaHierarchyService(),
             new StubTaxonHierarchyService(),
-            new StubCadastralUnitService(),
+            new StubCadastralUnitService(new Dictionary<string, int[]>
+            {
+                [Matrikkelenhet] = [flateInn, flateUt, punktInn, utenGeometri, punktUt],
+            }),
             new StubCustomAreaService());
 
         var treff = await repository.GetLocationsAsync(new LocationSearchFilterDto
         {
-            Envelope = new EnvelopeDto { MinX = MinX, MinY = MinY, MaxX = MaxX, MaxY = MaxY }
+            Envelope = new EnvelopeDto { MinX = MinX, MinY = MinY, MaxX = MaxX, MaxY = MaxY },
+            CadastralUnitIds = somMatrikkelenhet ? [Matrikkelenhet] : null,
         });
 
         await transaksjon.RollbackAsync();
 
-        return (flateInn, flateUt, punktInn, utenGeometri, [.. treff.Select(x => x.Id)]);
+        return new Treff(flateInn, flateUt, punktInn, utenGeometri, punktUt, [.. treff.Select(x => x.Id)]);
     }
 
     /// <summary>
@@ -168,9 +188,9 @@ public sealed class UtsnittFlaterIntegrationTests
     [Fact]
     public async Task Finner_en_flate_som_nar_inn_i_utsnittet()
     {
-        var (flateInn, _, _, _, funnet) = await Søk();
+        var t = await Søk();
 
-        funnet.Should().Contain(flateInn,
+        t.Funnet.Should().Contain(t.FlateInn,
             "flaten dekker 605 000–640 000 i øst og når inn i utsnittet, selv om East/North ligger utenfor");
     }
 
@@ -178,18 +198,18 @@ public sealed class UtsnittFlaterIntegrationTests
     [Fact]
     public async Task Finner_fortsatt_punktet_inne_i_utsnittet()
     {
-        var (_, _, punktInn, _, funnet) = await Søk();
+        var t = await Søk();
 
-        funnet.Should().Contain(punktInn);
+        t.Funnet.Should().Contain(t.PunktInn);
     }
 
     /// <summary>Uten geometri finnes bare East/North å gå etter.</summary>
     [Fact]
     public async Task Finner_en_lokalitet_uten_geometri_inne_i_utsnittet()
     {
-        var (_, _, _, utenGeometri, funnet) = await Søk();
+        var t = await Søk();
 
-        funnet.Should().Contain(utenGeometri);
+        t.Funnet.Should().Contain(t.UtenGeometri);
     }
 
     /// <summary>
@@ -199,8 +219,20 @@ public sealed class UtsnittFlaterIntegrationTests
     [Fact]
     public async Task Tar_ikke_med_en_flate_utenfor_utsnittet()
     {
-        var (_, flateUt, _, _, funnet) = await Søk();
+        var t = await Søk();
 
-        funnet.Should().NotContain(flateUt);
+        t.Funnet.Should().NotContain([t.FlateUt, t.PunktUt]);
+    }
+
+    /// <summary>
+    /// En matrikkelenhet snevres inn til utsnittet før søket, og da står utsnittet ikke i
+    /// hovedspørringen. Svaret skal være det samme som med utsnittet alene.
+    /// </summary>
+    [Fact]
+    public async Task Matrikkelenhet_gir_lokalitetene_i_utsnittet()
+    {
+        var t = await Søk(somMatrikkelenhet: true);
+
+        t.Funnet.Should().BeEquivalentTo([t.FlateInn, t.PunktInn, t.UtenGeometri]);
     }
 }
