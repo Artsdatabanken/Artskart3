@@ -52,8 +52,6 @@ public class LocationCountCacheService : ILocationCountCacheService
 
     public const int NoFilterBucketId = 0;
 
-    private const int MaxBucketsForRecompile = 100;
-
     private readonly IArtsKartDbContext _context;
     private readonly ITaxonHierarchyService _taxonHierarchy;
     private readonly IAreaHierarchyService _areaHierarchy;
@@ -368,13 +366,11 @@ public class LocationCountCacheService : ILocationCountCacheService
         CancellationToken cancellationToken)
     {
         var dimensionId = dimension.DimensionId;
-        // Kompileres per kall: én bufret plan deles av bøtter av helt ulik størrelse, og formen den
-        // da får, søler sporadisk i de ordnede parallellismeoperatorene. Lange bøttelister unntas,
-        // fordi kompileringen vokser med antall parametere.
-        var query = _context.Set<LocationCountCacheLevel1>().AsNoTracking();
-        if (dimension.Buckets is not { Length: > MaxBucketsForRecompile })
-            query = query.TagWith(QueryHintInterceptor.RecompileTag);
-        query = query.Where(r => r.DimensionId == dimensionId);
+        // Kompileres per kall, så hvert oppslag får en plan formet etter sin egen størrelse.
+        var query = _context.Set<LocationCountCacheLevel1>()
+            .AsNoTracking()
+            .TagWith(QueryHintInterceptor.RecompileTag)
+            .Where(r => r.DimensionId == dimensionId);
 
         var singleBucket = dimension.Buckets is { Length: 1 };
 

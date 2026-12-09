@@ -5,6 +5,7 @@ using Artskart3.Core.Domain.Entities;
 using Entities = Artskart3.Core.Domain.Entities;
 using Artskart3.Core.Domain.Enums;
 using Artskart3.Infrastructure.Data;
+using Artskart3.Infrastructure.Data.Interceptors;
 using Artskart3.Infrastructure.Persistence.Repositories;
 using Artskart3.Infrastructure.Persistence.Services;
 using Artskart3.Tests.Integration.Fixtures;
@@ -13,6 +14,7 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
+using System.Data.Common;
 
 namespace Artskart3.Tests.Integration.Tests;
 
@@ -265,6 +267,51 @@ public class LocationCountCacheIntegrationTests : IAsyncLifetime
         {
             TaxonGroupIds = [TaksongruppeA, TaksongruppeB],
         });
+    }
+
+    /// <summary>
+    /// Hintet legges på av QueryHintInterceptor, som testkonteksten ellers ikke har. Testen viser at
+    /// oppslaget sendes med RECOMPILE, og at SQL Server godtar det med flere bøtter og utsnitt.
+    /// </summary>
+    [Fact]
+    public async Task Oppslaget_kjoeres_med_RECOMPILE()
+    {
+        await BuildAsync(TaksongruppeDimensjon, r => r.TaxonGroupId);
+
+        var recorder = new CommandRecorder();
+        await using var medHint = new ArtskartDbContext(new DbContextOptionsBuilder<ArtskartDbContext>()
+            .UseSqlServer(_db.ConnectionString, x => x.UseNetTopologySuite())
+            .ConfigureWarnings(w => w.Ignore(RelationalEventId.PendingModelChangesWarning))
+            .AddInterceptors(new QueryHintInterceptor(), recorder)
+            .Options);
+        var tjeneste = new LocationCountCacheService(medHint, new StubTaxonHierarchyService(), new StubAreaHierarchyService(),
+            Options.Create(new LocationCountCacheOptions()), NullLogger<LocationCountCacheService>.Instance);
+
+        var resultat = await tjeneste.TryGetTopLocationsAsync(new LocationSearchFilterDto
+        {
+            TaxonGroupIds = [TaksongruppeA, TaksongruppeB],
+            Envelope = NaertUtsnitt(),
+        }, 100_000);
+
+        resultat.Should().NotBeNull("ellers ble oppslaget aldri kjørt");
+        recorder.Commands.Where(sql => sql.Contains("[LocationCountCacheLevel1]"))
+            .Should().NotBeEmpty().And.OnlyContain(sql => sql.Contains("OPTION (RECOMPILE)"));
+    }
+
+    /// <summary>
+    /// Tar vare på SQL-en som sendes. Registreres etter QueryHintInterceptor, så hintene er med.
+    /// </summary>
+    private sealed class CommandRecorder : DbCommandInterceptor
+    {
+        public List<string> Commands { get; } = [];
+
+        public override ValueTask<InterceptionResult<DbDataReader>> ReaderExecutingAsync(
+            DbCommand command, CommandEventData eventData, InterceptionResult<DbDataReader> result,
+            CancellationToken cancellationToken = default)
+        {
+            Commands.Add(command.CommandText);
+            return base.ReaderExecutingAsync(command, eventData, result, cancellationToken);
+        }
     }
 
     [Fact]
