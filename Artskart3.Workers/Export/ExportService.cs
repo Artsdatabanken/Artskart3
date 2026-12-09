@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using System.Globalization;
 using System.Runtime.CompilerServices;
 using System.Text;
 using System.Text.Json;
@@ -364,6 +365,9 @@ public class ExportService
         return result;
     }
 
+    // Før 1. mars 1900 viser Excel datoer feil eller ikke i det hele tatt, og ToOADate kaster for år under 100.
+    private static readonly DateTime EarliestExcelDate = new(1900, 3, 1);
+
     /// <summary>
     /// MiniExcel skriver primitive typer med riktig celletype (tall som tall, datoer
     /// som datoer). Alt annet sendes som tekst.
@@ -373,6 +377,8 @@ public class ExportService
         return value switch
         {
             null => null,
+            DateTime date when date < EarliestExcelDate =>
+                date.ToString("yyyy-MM-dd HH:mm:ss", CultureInfo.InvariantCulture),
             string or int or long or double or float or decimal or bool or DateTime => value,
             _ => value.ToString()
         };

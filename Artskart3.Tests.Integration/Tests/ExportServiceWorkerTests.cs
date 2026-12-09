@@ -199,6 +199,57 @@ public class ExportServiceWorkerTests
     }
 
     [Fact]
+    public async Task ProcessJob_WritesDatesExcelCannotShowAsText()
+    {
+        await using var context = CreateContext();
+        var blobStorage = new FakeBlobStorage();
+        var service = CreateService(context, blobStorage);
+
+        var observations = await context.Set<Observation>().AsNoTracking()
+            .Where(o => !o.HiddenByAnnotation && o.DateLastModified >= new DateTime(1900, 3, 1))
+            .OrderBy(o => o.Id)
+            .Select(o => new { o.Id, o.DateLastModified })
+            .Take(3)
+            .ToListAsync();
+        observations.Should().HaveCount(3);
+
+        var (yearBelow100, before1900, unchanged) = (observations[0], observations[1], observations[2]);
+
+        try
+        {
+            await SetDateLastModifiedAsync(context, yearBelow100.Id, new DateTime(22, 3, 3));
+            await SetDateLastModifiedAsync(context, before1900.Id, new DateTime(1899, 12, 31));
+
+            var job = await CreateJobAsync(context, "gamle-datoer");
+            await service.ProcessJobAsync(job, CancellationToken.None);
+
+            var saved = await context.Set<CsvExportJob>().AsNoTracking().FirstAsync(j => j.Id == job.Id);
+            saved.Status.Should().Be(CsvExportStatus.Complete);
+
+            using var excelStream = new MemoryStream(blobStorage.Blobs[saved.ExcelBlobPath!]);
+            var dateLastModifiedById = MiniExcel.Query(excelStream, useHeaderRow: true)
+                .Cast<IDictionary<string, object?>>()
+                .ToDictionary(
+                    r => int.Parse(((string)r["Link til funndetaljer"]!).Split("observationId=")[1]),
+                    r => r["Endringsdato"]);
+
+            dateLastModifiedById[yearBelow100.Id].Should().Be("0022-03-03 00:00:00");
+            dateLastModifiedById[before1900.Id].Should().Be("1899-12-31 00:00:00");
+            dateLastModifiedById[unchanged.Id].Should().Be(unchanged.DateLastModified);
+        }
+        finally
+        {
+            await SetDateLastModifiedAsync(context, yearBelow100.Id, yearBelow100.DateLastModified);
+            await SetDateLastModifiedAsync(context, before1900.Id, before1900.DateLastModified);
+        }
+    }
+
+    private static Task<int> SetDateLastModifiedAsync(ArtskartDbContext context, int observationId, DateTime value) =>
+        context.Set<Observation>()
+            .Where(o => o.Id == observationId)
+            .ExecuteUpdateAsync(s => s.SetProperty(o => o.DateLastModified, value));
+
+    [Fact]
     public async Task ProcessJob_WhenCancelledByUser_LeavesNoBlobsAndDoesNotComplete()
     {
         await using var context = CreateContext();
