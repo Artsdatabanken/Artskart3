@@ -93,7 +93,7 @@ describe('StatisticsViewComponent', () => {
     });
 
     const [species] = tables();
-    expect(bodyRows(species)).toEqual([['Salmo salar', 'Linnaeus, 1758', 'laks', 'NT observationList.categories.NT', '3 518']]);
+    expect(bodyRows(species)).toEqual([['laks', 'Salmo salar', 'Linnaeus, 1758', 'NT observationList.categories.NT', '3 518']]);
     expect(species.querySelector('i')?.textContent).toBe('Salmo salar');
     expect(species.querySelector('app-risk-category-badge')).not.toBeNull();
   });
