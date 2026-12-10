@@ -44,6 +44,14 @@ describe('StatisticsViewComponent', () => {
     return httpTesting.expectOne((r) => r.url === SPECIES_URL);
   }
 
+  /** Waits out the filter debounce until the request is sent. */
+  function nextRequest(url: string): Promise<TestRequest> {
+    return vi.waitFor(() => {
+      fixture.detectChanges();
+      return httpTesting.expectOne((r) => r.url === url);
+    });
+  }
+
   async function respond(overviewResponse: StatisticsOverviewDto, species: StatisticsSpeciesPageDto): Promise<void> {
     fixture.detectChanges();
     httpTesting.expectOne((r) => r.url === OVERVIEW_URL).flush(overviewResponse);
@@ -130,10 +138,7 @@ describe('StatisticsViewComponent', () => {
     await fixture.whenStable();
 
     TestBed.inject(FilterStateService).toggleCategory(5);
-    await filterSettled();
-    fixture.detectChanges();
-
-    httpTesting.expectOne((r) => r.url === OVERVIEW_URL);
+    await nextRequest(OVERVIEW_URL);
     expect(speciesRequest().request.params.get('skip')).toBe('0');
   });
 
@@ -145,10 +150,7 @@ describe('StatisticsViewComponent', () => {
     fixture.detectChanges();
     httpTesting.expectNone((r) => r.url === OVERVIEW_URL);
 
-    await filterSettled();
-    fixture.detectChanges();
-
-    const request = httpTesting.expectOne((r) => r.url === OVERVIEW_URL);
+    const request = await nextRequest(OVERVIEW_URL);
     expect(request.request.body.categoryIds).toEqual(expect.arrayContaining([5, 6]));
   });
 
@@ -245,8 +247,7 @@ describe('StatisticsViewComponent', () => {
     httpTesting.expectNone((r) => r.url === OVERVIEW_URL || r.url === SPECIES_URL);
 
     fixture.componentRef.setInput('active', true);
-    fixture.detectChanges();
-    httpTesting.expectOne((r) => r.url === OVERVIEW_URL);
+    await nextRequest(OVERVIEW_URL);
     speciesRequest();
   });
 });

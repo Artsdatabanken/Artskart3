@@ -36,8 +36,8 @@ describe('FilterTotalService', () => {
   });
 
   afterEach(() => {
-    httpMock.verify();
     vi.useRealTimers();
+    httpMock.verify();
   });
 
   it('asks for the total only, with the selected filter', () => {

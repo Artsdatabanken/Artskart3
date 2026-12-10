@@ -1047,11 +1047,6 @@ describe('SidebarComponent', () => {
       item.dispatchEvent(new Event('toggle', { bubbles: true }));
     }
 
-    const settle = async () => {
-      await new Promise((resolve) => setTimeout(resolve, 300));
-      fixture.detectChanges();
-    };
-
     const response = (count: number): FacetCountsResponse => ({
       dimensions: [{ key: 'taxonGroup', source: 'cache', buckets: [{ id: 1, count }] }],
       boolFilters: [],
@@ -1060,6 +1055,13 @@ describe('SidebarComponent', () => {
     });
 
     const expectFacetRequest = () => httpTesting.expectOne((r) => r.url === '/api/Search/FacetCounts');
+
+    // The request goes out once FacetCountService's debounce has passed.
+    const nextFacetRequest = async () => {
+      const request = await vi.waitFor(expectFacetRequest);
+      fixture.detectChanges();
+      return request;
+    };
 
     it('lar områdetallene være på når et fylke foldes ut og sammen', async () => {
       await flushAll();
@@ -1125,8 +1127,7 @@ describe('SidebarComponent', () => {
       const pill = () => section('taxonGroups').querySelector('.facet-count')!.textContent!.trim();
 
       toggle(section('taxonGroups'), true);
-      await settle();
-      expectFacetRequest().flush(response(42));
+      (await nextFacetRequest()).flush(response(42));
       fixture.detectChanges();
       expect(pill()).toBe('42');
 
@@ -1134,8 +1135,7 @@ describe('SidebarComponent', () => {
       fixture.detectChanges();
       expect(content.classList).toContain('facet-counts-stale');
 
-      await settle();
-      const request = expectFacetRequest();
+      const request = await nextFacetRequest();
       expect(request.request.body.categoryIds).toEqual([10]);
       request.flush(response(7));
       fixture.detectChanges();
@@ -1149,16 +1149,14 @@ describe('SidebarComponent', () => {
       const status = fixture.nativeElement.querySelector('.facet-count-status') as HTMLElement;
 
       toggle(section('taxonGroups'), true);
-      await settle();
-      expectFacetRequest().flush(response(42));
+      (await nextFacetRequest()).flush(response(42));
 
       filterState.toggleCategory(10);
       filterTotal.totalAfterFilterChange.set(7);
       fixture.detectChanges();
       expect(status.textContent).toContain('sidebar.facetCounts.updating');
 
-      await settle();
-      expectFacetRequest().flush(response(7));
+      (await nextFacetRequest()).flush(response(7));
       fixture.detectChanges();
       expect(status.textContent).toContain('sidebar.filterTotalStatus');
     });
@@ -1169,8 +1167,7 @@ describe('SidebarComponent', () => {
 
       toggle(section('taxonGroups'), true);
       filterTotal.totalAfterFilterChange.set(7);
-      await settle();
-      expectFacetRequest().flush('feil', { status: 500, statusText: 'Server Error' });
+      (await nextFacetRequest()).flush('feil', { status: 500, statusText: 'Server Error' });
       fixture.detectChanges();
 
       expect(status.textContent).toContain('sidebar.facetCounts.updateFailed');
