@@ -4,6 +4,8 @@ using Artskart3.Core.Application.Persistence;
 using Artskart3.Core.Application.Services;
 using Artskart3.Core.Application.Services.Interfaces;
 using Artskart3.Core.Domain.Entities;
+using Artskart3.Core.Domain.RepositoryInterfaces;
+using Artskart3.Infrastructure.Services;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
@@ -36,6 +38,8 @@ public class FacetCountCacheService : IFacetCountCacheService
     private readonly IAreaHierarchyService _areaHierarchy;
     private readonly FacetCountCacheOptions _options;
     private readonly ILogger<FacetCountCacheService> _logger;
+    private readonly IAlienSpeciesCategoryLookup _alienSpeciesCategories;
+    private readonly ISearchRepository _searchRepository;
 
     /// <summary>Resultatet av klar-sjekken, med og uten områdebufferen.</summary>
     private readonly Dictionary<bool, CacheTilstand?> _klarTilstand = [];
@@ -45,13 +49,17 @@ public class FacetCountCacheService : IFacetCountCacheService
         ITaxonHierarchyService taxonHierarchy,
         IAreaHierarchyService areaHierarchy,
         IOptions<FacetCountCacheOptions> options,
-        ILogger<FacetCountCacheService> logger)
+        ILogger<FacetCountCacheService> logger,
+        ISearchRepository searchRepository,
+        IAlienSpeciesCategoryLookup? alienSpeciesCategories = null)
     {
         _context = context;
         _taxonHierarchy = taxonHierarchy;
         _areaHierarchy = areaHierarchy;
         _options = options.Value;
         _logger = logger;
+        _searchRepository = searchRepository;
+        _alienSpeciesCategories = alienSpeciesCategories ?? AlienSpeciesCategoryLookup.FromDatabase(context);
     }
 
     /// <summary>Ett bøtteutvalg ferdig oppløst til id-er eller et intervall.</summary>
@@ -70,11 +78,15 @@ public class FacetCountCacheService : IFacetCountCacheService
     /// </summary>
     private sealed record OmraadeTilstand(string Status, DateTime? BuiltAt);
 
+    private bool HasAlienSpeciesFilter(IObservationFilter filter) =>
+        filter.CategoryIds?.Any(_alienSpeciesCategories.Categories.ContainsKey) == true;
+
     /// <inheritdoc />
     public async Task<Dictionary<int, int>?> TryGetDimensionCountsAsync(
         FacetDimension facet, IObservationFilter filter, CancellationToken cancellationToken = default)
     {
-        if (!_options.Enabled)
+        var isCategory = facet.DimensionId == FacetDimensionIds.Category;
+        if (!_options.Enabled || (!isCategory && HasAlienSpeciesFilter(filter)))
             return null;
 
         var lookup = FacetCountCacheDimensions.ResolveDimensionFacet(facet, Kontekst(filter));
@@ -95,7 +107,7 @@ public class FacetCountCacheService : IFacetCountCacheService
         if (lookup.Level == FacetLookupLevel.Level1)
         {
             var nivaa1 = await Level1PerBucketAsync(facet.DimensionId, lookup.Mask, cancellationToken);
-            return await BekreftTilstandAsync(tilstand, cancellationToken) ? nivaa1 : null;
+            return await FinishDimensionCountsAsync(tilstand, nivaa1, isCategory, filter, cancellationToken);
         }
 
         var annen = lookup.Constraints[0];
@@ -116,14 +128,33 @@ public class FacetCountCacheService : IFacetCountCacheService
         var nivaa2 = await Level2PerBucketAsync(
             lookup.PairId!.Value, lookup.GroupByIsBucketA, resolved, lookup.Mask, cancellationToken);
 
-        return await BekreftTilstandAsync(tilstand, cancellationToken) ? nivaa2 : null;
+        return await FinishDimensionCountsAsync(tilstand, nivaa2, isCategory, filter, cancellationToken);
+    }
+
+    private async Task<Dictionary<int, int>?> FinishDimensionCountsAsync(
+        CacheTilstand state, Dictionary<int, int> counts, bool isCategory,
+        IObservationFilter filter, CancellationToken cancellationToken)
+    {
+        if (!await BekreftTilstandAsync(state, cancellationToken))
+            return null;
+        if (!isCategory || _alienSpeciesCategories.Categories.Count == 0)
+            return counts;
+
+        var resolved = await _searchRepository.ResolveFacetFilterAsync(filter, cancellationToken);
+        var alienCounts = await _searchRepository.AggregateAlienSpeciesCategoryCountsAsync(
+            resolved, FilterMask.Select(filter), cancellationToken);
+        foreach (var categoryId in _alienSpeciesCategories.Categories.Keys)
+            counts.Remove(categoryId);
+        foreach (var (categoryId, count) in alienCounts)
+            counts[categoryId] = count;
+        return counts;
     }
 
     /// <inheritdoc />
     public async Task<int?> TryGetMaskCountAsync(
         FacetMaskOption facet, bool value, IObservationFilter filter, CancellationToken cancellationToken = default)
     {
-        if (!_options.Enabled)
+        if (!_options.Enabled || HasAlienSpeciesFilter(filter))
             return null;
 
         var lookup = FacetCountCacheDimensions.ResolveMaskFacet(facet, value, Kontekst(filter));
@@ -212,7 +243,7 @@ public class FacetCountCacheService : IFacetCountCacheService
     private async Task<(IQueryable<FacetCountCacheSpecies> Rader, CacheTilstand Tilstand)?> ArtsraderAsync(
         IObservationFilter filter, byte? perDimensjon, CancellationToken cancellationToken)
     {
-        if (!_options.Enabled)
+        if (!_options.Enabled || HasAlienSpeciesFilter(filter))
             return null;
 
         var lookup = FacetCountCacheDimensions.ResolveSpecies(Kontekst(filter));

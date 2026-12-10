@@ -16,6 +16,9 @@ public class ObservationSummaryPageRequestDto
     /// <summary>Begrenser til disse kategoriene når satt. null i listen betyr funn uten kategori.</summary>
     public IEnumerable<int?>? CategoryIds { get; set; }
 
+    /// <summary>Begrenser til disse fremmedartskategoriene. null i listen betyr funn uten fremmedartskategori.</summary>
+    public IEnumerable<int?>? AlienSpeciesCategoryIds { get; set; }
+
     public int Skip { get; set; }
     public int Take { get; set; }
 }

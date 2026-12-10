@@ -658,7 +658,7 @@ public class CountCacheScriptIntegrationTests : IAsyncLifetime
     private FacetCountCacheService FacetService() =>
         new(_context, new StubTaxonHierarchyService(), new StubAreaHierarchyService(),
             Options.Create(new FacetCountCacheOptions()),
-            NullLogger<FacetCountCacheService>.Instance);
+            NullLogger<FacetCountCacheService>.Instance, WithoutCache());
 
     /// <summary>
     /// Fasett-tallene fra bufferen skal være identiske med en aggregering over
@@ -729,13 +729,32 @@ public class CountCacheScriptIntegrationTests : IAsyncLifetime
             _ => query,
         };
 
+        if (dimensionId == FacetDimensionIds.Category)
+        {
+            var legacyAlienIds = await _context.Categories
+                .Where(c => c.CategoryType.Name == "Fremmedart")
+                .Select(c => c.Id)
+                .ToListAsync();
+            var observations = await query
+                .Select(i => new { i.ObservationId, i.CategoryId, i.AlienSpeciesCategoryId })
+                .ToListAsync();
+            return observations
+                .SelectMany(i => new[]
+                {
+                    (i.ObservationId, CategoryId: i.CategoryId is int id && !legacyAlienIds.Contains(id) ? id : (int?)null),
+                    (i.ObservationId, CategoryId: i.AlienSpeciesCategoryId > 0 ? i.AlienSpeciesCategoryId : null)
+                })
+                .Where(i => i.CategoryId.HasValue)
+                .Distinct()
+                .GroupBy(i => i.CategoryId!.Value)
+                .ToDictionary(g => g.Key, g => g.Count());
+        }
+
         // Bøtta per observasjon. Distinct på paret gir COUNT(DISTINCT ObservationId)
         // per bøtte, siden hver observasjon har én verdi i dimensjonen.
         var par = dimensionId switch
         {
             7 => await query.Select(i => new { i.ObservationId, Bucket = (int?)i.TaxonGroupId })
-                            .Distinct().ToListAsync(),
-            5 => await query.Select(i => new { i.ObservationId, Bucket = i.CategoryId })
                             .Distinct().ToListAsync(),
             _ => throw new NotSupportedException($"Aggregering for dimensjon {dimensionId} er ikke skrevet."),
         };

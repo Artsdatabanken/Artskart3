@@ -92,7 +92,8 @@ public class FacetAggregationRunner : IFacetAggregationRunner
 
                 for (var position = 0; position < plan.SharedDimensions.Count; position++)
                     dimensionCounts[plan.SharedDimensions[position]] =
-                        FacetAggregationPlan.SumDimension(position, combinations);
+                        FacetAggregationPlan.SumDimension(position, combinations,
+                            shared[position].DimensionId == FacetDimensionIds.Category);
 
                 foreach (var index in plan.SharedTotals)
                     totalCounts[index] = plan.SumTotal(index, combinations);

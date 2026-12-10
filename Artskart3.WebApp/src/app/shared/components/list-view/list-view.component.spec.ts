@@ -201,6 +201,8 @@ describe('ListViewComponent', () => {
       { id: 2, name: 'Fremmedart', categories: [{ id: 20, code: 'HI', name: 'Høy risiko' }] },
     ]);
     httpTesting.expectOne('/api/Lookup/TaxonGroups').flush([]);
+    httpTesting.expectOne('/api/Lookup/BasisOfRecords').flush([]);
+    httpTesting.expectOne('/api/Lookup/Behaviors').flush([]);
     httpTesting.expectOne('/api/Lookup/Areas').flush({});
     httpTesting.expectOne('/api/Search/Observation').flush({
       items: [{ id: 1, categoryId: 10, alienSpeciesCategoryId: 20 }],

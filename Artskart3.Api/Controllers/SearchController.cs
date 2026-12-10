@@ -303,6 +303,10 @@ public class SearchController : ControllerBase
         {
             return BadRequest(new { error = $"{nameof(request.CategoryIds)} can contain at most {SearchConstants.MaxFilterArraySize} items" });
         }
+        if (request.AlienSpeciesCategoryIds?.Skip(SearchConstants.MaxFilterArraySize).Any() == true)
+        {
+            return BadRequest(new { error = $"{nameof(request.AlienSpeciesCategoryIds)} can contain at most {SearchConstants.MaxFilterArraySize} items" });
+        }
 
         if (await ObservationSummaryRequestErrorAsync(request.LocationIds, request.Filter, cancellationToken) is { } error)
         {

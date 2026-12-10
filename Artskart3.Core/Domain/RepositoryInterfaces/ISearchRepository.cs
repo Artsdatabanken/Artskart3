@@ -30,6 +30,9 @@ public interface ISearchRepository
         ResolvedFacetFilter filter, FacetDimension facet, FilterMask.Selection mask,
         CancellationToken cancellationToken = default);
 
+    Task<Dictionary<int, int>> AggregateAlienSpeciesCategoryCountsAsync(
+        ResolvedFacetFilter filter, FilterMask.Selection mask, CancellationToken cancellationToken = default);
+
     /// <summary>
     /// Antall observasjoner for filteret med ett bool-alternativ satt. Fall-through for
     /// maskefasettene.

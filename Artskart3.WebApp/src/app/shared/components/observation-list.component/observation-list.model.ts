@@ -28,6 +28,7 @@ export interface SpeciesQuery {
   readonly registrationStatusId: number;
   readonly taxonGroupId?: number;
   readonly categoryIds?: readonly (number | null)[];
+  readonly alienSpeciesCategoryIds?: readonly (number | null)[];
 }
 
 export type PageState = 'idle' | 'loading' | 'error';
@@ -86,7 +87,7 @@ const distinctSorted = <T extends number | null>(values: readonly T[]): T[] =>
   [...new Set(values)].sort((a, b) => (a ?? -Infinity) - (b ?? -Infinity));
 
 function categoryFor(
-  observation: ObservationListInfoDto,
+  observation: ObservationSummaryRowDto,
   mode: ObservationGrouping,
 ): { code: string | null; typeId: number | null } {
   if (mode === 'alienSpecies' && observation.alienSpeciesCategoryCode) {
@@ -109,17 +110,8 @@ export function buildObservationTree(
   const categoryLabel = (code: string) => t(`categories.${code}`);
   const categoryRank = (code: string) => CATEGORY_ORDER.indexOf(code);
   const badges = (records: readonly ObservationSummaryRowDto[]): CategoryBadge[] =>
-    [...new Set(records.map((o) => o.categoryCode).filter((code): code is string => !!code))]
+    [...new Set(records.flatMap((o) => [o.categoryCode, o.alienSpeciesCategoryCode]).filter((code): code is string => !!code))]
       .sort((a, b) => categoryRank(b) - categoryRank(a) || collator.compare(a, b))
-  // const badges = (records: readonly ObservationListInfoDto[]): CategoryBadge[] =>
-  //   [
-  //     ...new Set(
-  //       records
-  //         .flatMap((o) => [o.categoryCode, o.alienSpeciesCategoryCode])
-  //         .filter((code): code is string => !!code),
-  //     ),
-  //   ]
-  //     .sort((a, b) => categoryRank(a) - categoryRank(b) || collator.compare(a, b))
       .map((code) => ({
         code,
         label: CATEGORY_ORDER.includes(code) ? categoryLabel(code) : `${t('unknownCategory')} (${code})`,
@@ -166,7 +158,8 @@ export function buildObservationTree(
     taxonId: records[0].taxonId ?? 0,
     registrationStatusId: STATUS_IDS[status],
     ...(mode === 'taxonGroup' ? { taxonGroupId: records[0].taxonGroupId } : {}),
-    ...(mode === 'redList' || mode === 'alienSpecies' ? { categoryIds: distinctSorted(records.map((o) => o.categoryId ?? null)) } : {}),
+    ...(mode === 'redList' ? { categoryIds: distinctSorted(records.map((o) => o.categoryId ?? null)) } : {}),
+    ...(mode === 'alienSpecies' ? { alienSpeciesCategoryIds: distinctSorted(records.map((o) => o.alienSpeciesCategoryId ?? null)) } : {}),
   });
   const compareNodes = (a: ObservationTreeNode, b: ObservationTreeNode) =>
     collator.compare(a.label, b.label) || collator.compare(a.id, b.id);

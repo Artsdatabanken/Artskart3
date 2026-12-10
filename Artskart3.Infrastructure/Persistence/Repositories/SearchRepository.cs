@@ -86,8 +86,7 @@ public class SearchRepository : ISearchRepository
         IAreaCountCacheService? areaCountCache = null,
         ILocationCountCacheService? locationCountCache = null,
         IPolygonLocationStore? polygonStore = null,
-        IMemoryCache? memoryCache = null)
-        IPolygonLocationStore? polygonStore = null,
+        IMemoryCache? memoryCache = null,
         IAlienSpeciesCategoryLookup? alienSpeciesCategories = null)
     {
         _memoryCache = memoryCache;
@@ -1421,7 +1420,8 @@ public class SearchRepository : ISearchRepository
     }
 
     private IQueryable<ObservationEntityIndex> ApplyListViewFiltersToEntityIndex(
-        IQueryable<ObservationEntityIndex> query, IObservationFilter filter, int[]? customAreaLocationIds)
+        IQueryable<ObservationEntityIndex> query, IObservationFilter filter, int[]? customAreaLocationIds,
+        bool forceAlienSpeciesIndex = false)
     {
         query = WhereInCustomArea(query, customAreaLocationIds);
 
@@ -1782,14 +1782,31 @@ public class SearchRepository : ISearchRepository
     public async Task<List<ObservationSummaryRowDto>> GetObservationSummaryAsync(ObservationSummaryRequestDto request, CancellationToken cancellationToken = default)
     {
         var observations = await FilteredObservationsAtLocationsAsync(request.LocationIds, request.Filter, cancellationToken);
-        var groups = observations
-            .GroupBy(o => new { LocationId = o.LocationId!.Value, o.TaxonId, o.TaxonGroupId, o.CategoryId, o.RegistrationStatusId })
+        var legacyAlienIds = _alienSpeciesCategories.Categories.Keys.ToArray();
+        var locationIds = request.LocationIds.ToArray();
+        var alienCategories = _context.Set<ObservationEntityIndex>().AsNoTracking()
+            .Where(idx => idx.AlienSpeciesCategoryId > 0 && idx.LocationId.HasValue && locationIds.Contains(idx.LocationId.Value))
+            .GroupBy(idx => idx.ObservationId)
+            .Select(g => new { ObservationId = g.Key, AlienSpeciesCategoryId = g.Max(idx => idx.AlienSpeciesCategoryId) });
+        var categorizedObservations =
+            from o in observations
+            join alien in alienCategories on o.Id equals alien.ObservationId into assessments
+            from alien in assessments.DefaultIfEmpty()
+            select new
+            {
+                o.Id, LocationId = o.LocationId!.Value, o.TaxonId, o.TaxonGroupId, o.RegistrationStatusId,
+                CategoryId = o.CategoryId.HasValue && legacyAlienIds.Contains(o.CategoryId.Value) ? null : o.CategoryId,
+                alien.AlienSpeciesCategoryId
+            };
+        var groups = categorizedObservations
+            .GroupBy(o => new { o.LocationId, o.TaxonId, o.TaxonGroupId, o.CategoryId, o.AlienSpeciesCategoryId, o.RegistrationStatusId })
             .Select(g => new
             {
                 g.Key.LocationId,
                 g.Key.TaxonId,
                 g.Key.TaxonGroupId,
                 g.Key.CategoryId,
+                g.Key.AlienSpeciesCategoryId,
                 g.Key.RegistrationStatusId,
                 Count = g.Count(),
                 MinId = g.Min(o => o.Id),
@@ -1813,6 +1830,7 @@ public class SearchRepository : ISearchRepository
                 TaxonGroupId = g.TaxonGroupId,
                 TaxonGroupName = taxonGroup != null ? taxonGroup.Name : null,
                 CategoryId = g.CategoryId,
+                AlienSpeciesCategoryId = g.AlienSpeciesCategoryId,
                 CategoryCode = category != null ? category.Code : null,
                 CategoryTypeId = category != null ? (int?)category.CategoryTypeId : null,
                 RegistrationStatusId = g.RegistrationStatusId,
@@ -1823,6 +1841,11 @@ public class SearchRepository : ISearchRepository
         var namesByLocation = await AreaNamesByLocationAsync(rows.Select(r => r.LocationId).Distinct().ToArray(), cancellationToken);
         foreach (var row in rows)
         {
+            if (row.AlienSpeciesCategoryId is int categoryId &&
+                _alienSpeciesCategories.Categories.TryGetValue(categoryId, out var category))
+            {
+                row.AlienSpeciesCategoryCode = category.Code;
+            }
             row.ScientificName = row.ScientificName?.Replace("<i>", "").Replace("</i>", "");
             if (!namesByLocation.TryGetValue(row.LocationId, out var names)) continue;
             row.MunicipalityName = names.Municipality;
@@ -1843,9 +1866,21 @@ public class SearchRepository : ISearchRepository
         if (request.CategoryIds != null)
         {
             var categoryIds = request.CategoryIds.OfType<int>().ToArray();
+            var legacyAlienIds = _alienSpeciesCategories.Categories.Keys.ToArray();
             query = request.CategoryIds.Contains(null)
-                ? query.Where(o => !o.CategoryId.HasValue || categoryIds.Contains(o.CategoryId.Value))
-                : query.Where(o => o.CategoryId.HasValue && categoryIds.Contains(o.CategoryId.Value));
+                ? query.Where(o => !o.CategoryId.HasValue || legacyAlienIds.Contains(o.CategoryId.Value) || categoryIds.Contains(o.CategoryId.Value))
+                : query.Where(o => o.CategoryId.HasValue && !legacyAlienIds.Contains(o.CategoryId.Value) && categoryIds.Contains(o.CategoryId.Value));
+        }
+        if (request.AlienSpeciesCategoryIds != null)
+        {
+            var categoryIds = request.AlienSpeciesCategoryIds.OfType<int>().ToArray();
+            var includeUnassessed = request.AlienSpeciesCategoryIds.Contains(null);
+            var index = _context.Set<ObservationEntityIndex>();
+            query = from observation in query
+                    let categoryId = index.Where(idx => idx.ObservationId == observation.Id && idx.AlienSpeciesCategoryId > 0)
+                        .Max(idx => idx.AlienSpeciesCategoryId)
+                    where categoryId.HasValue ? categoryIds.Contains(categoryId.Value) : includeUnassessed
+                    select observation;
         }
 
         return await query
@@ -1998,7 +2033,7 @@ public class SearchRepository : ISearchRepository
                 indexQuery = indexQuery.TagWith(QueryHintInterceptor.RecompileTag);
             }
 
-            indexQuery = ApplyListViewFiltersToEntityIndex(indexQuery, filter, customAreaLocationIds);
+            indexQuery = ApplyListViewFiltersToEntityIndex(indexQuery, filter, customAreaLocationIds, forceAlienSpeciesIndex: true);
             indexQuery = ApplyEnvelopeFilterToEntityIndex(indexQuery, filter.Envelope, await HentGeometriSridAsync(cancellationToken));
             indexQuery = ApplyAreaFilterToEntityIndex(indexQuery, areaIds, locationSelection);
 
@@ -2139,7 +2174,7 @@ public class SearchRepository : ISearchRepository
                 .AsNoTracking()
                 .Where(idx => idx.LocationId != null);
 
-            indexQuery = ApplyListViewFiltersToEntityIndex(indexQuery, filter, customAreaLocationIds);
+            indexQuery = ApplyListViewFiltersToEntityIndex(indexQuery, filter, customAreaLocationIds, forceAlienSpeciesIndex: true);
             indexQuery = ApplyEnvelopeFilterToEntityIndex(indexQuery, filter.Envelope, await HentGeometriSridAsync(cancellationToken));
 
             // Kanten av et egendefinert område kommer hit som lokasjonsliste ved siden av
@@ -3049,11 +3084,7 @@ public class SearchRepository : ISearchRepository
                 .Select(g => new FacetBucketCount(g.Key, g.Select(x => x.ObservationId).Distinct().Count()))
                 .ToListAsync(cancellationToken),
 
-            FacetDimensionIds.Category => await query
-                .Where(idx => idx.CategoryId != null)
-                .GroupBy(idx => idx.CategoryId!.Value)
-                .Select(g => new FacetBucketCount(g.Key, g.Select(x => x.ObservationId).Distinct().Count()))
-                .ToListAsync(cancellationToken),
+            FacetDimensionIds.Category => await AggregateCategoryFacetAsync(query, cancellationToken),
 
             FacetDimensionIds.Behavior => await query
                 .Where(idx => idx.BehaviorId != null)
@@ -3142,6 +3173,32 @@ public class SearchRepository : ISearchRepository
         return rows.Select(r => new SpeciesCategoryCount(r.TaxonId, r.CategoryId, r.Count)).ToList();
     }
 
+    private Task<List<FacetBucketCount>> AggregateCategoryFacetAsync(
+        IQueryable<ObservationEntityIndex> query, CancellationToken cancellationToken)
+    {
+        var legacyAlienIds = _alienSpeciesCategories.Categories.Keys.ToArray();
+        var categories = query
+            .Where(idx => idx.CategoryId.HasValue && !legacyAlienIds.Contains(idx.CategoryId.Value))
+            .Select(idx => new { idx.ObservationId, CategoryId = idx.CategoryId!.Value })
+            .Concat(query.Where(idx => idx.AlienSpeciesCategoryId > 0)
+                .Select(idx => new { idx.ObservationId, CategoryId = idx.AlienSpeciesCategoryId!.Value }));
+
+        return categories.GroupBy(row => row.CategoryId)
+            .Select(g => new FacetBucketCount(g.Key, g.Select(row => row.ObservationId).Distinct().Count()))
+            .ToListAsync(cancellationToken);
+    }
+
+    public async Task<Dictionary<int, int>> AggregateAlienSpeciesCategoryCountsAsync(
+        ResolvedFacetFilter filter, FilterMask.Selection mask, CancellationToken cancellationToken = default)
+    {
+        var rows = await FacetBaseQuery(filter, FacetDimensionIds.Category, mask)
+            .Where(idx => idx.AlienSpeciesCategoryId > 0)
+            .GroupBy(idx => idx.AlienSpeciesCategoryId!.Value)
+            .Select(g => new FacetBucketCount(g.Key, g.Select(idx => idx.ObservationId).Distinct().Count()))
+            .ToListAsync(cancellationToken);
+        return rows.ToDictionary(row => row.BucketId, row => row.Count);
+    }
+
     /// <summary>Radene statistikken teller: hele filteret, uten at noen dimensjon utelates.</summary>
     private IQueryable<ObservationEntityIndex> StatisticsBaseQuery(ResolvedFacetFilter filter) =>
         FacetBaseQuery(filter, excludeDimensionId: null, FilterMask.Select(filter.Filter));
@@ -3170,6 +3227,9 @@ public class SearchRepository : ISearchRepository
     {
         var columns = facets.Select(FacetColumn)
             .Concat(FacetBitColumns.Where(c => (bits & c.Bit) != 0).Select(c => c.Column));
+        var hasCategory = facets.Any(f => f.DimensionId == FacetDimensionIds.Category);
+        if (hasCategory)
+            columns = columns.Append(nameof(FacetKey.AlienSpeciesCategoryId));
 
         // RECOMPILE gir en plan for akkurat dette filteret. Kompileringen er billig mot
         // tellingen, og en gjenbrukt plan kunne fått feil minnemengde.
@@ -3180,9 +3240,16 @@ public class SearchRepository : ISearchRepository
             .Select(g => new { g.Key, Count = g.Select(x => x.ObservationId).Distinct().Count() })
             .ToListAsync(cancellationToken);
 
+        var legacyAlienIds = hasCategory ? _alienSpeciesCategories.Categories : null;
         return rows
             .Select(r => new FacetCombination(
-                facets.Select(f => FacetValue(r.Key, f)).ToArray(), FacetMask(r.Key), r.Count))
+                facets.Select(f =>
+                {
+                    var value = FacetValue(r.Key, f);
+                    return f.DimensionId == FacetDimensionIds.Category &&
+                           value is int categoryId && legacyAlienIds!.ContainsKey(categoryId) ? null : value;
+                }).ToArray(),
+                FacetMask(r.Key), r.Count, r.Key.AlienSpeciesCategoryId > 0 ? r.Key.AlienSpeciesCategoryId : null))
             .ToList();
     }
 
@@ -3194,6 +3261,7 @@ public class SearchRepository : ISearchRepository
     {
         public int? TaxonGroupId { get; set; }
         public int? CategoryId { get; set; }
+        public int? AlienSpeciesCategoryId { get; set; }
         public byte? BehaviorId { get; set; }
         public int? BasisOfRecordId { get; set; }
         public int? InstitutionOrgId { get; set; }

@@ -4,7 +4,8 @@ using Artskart3.Core.Application.Services.Implementations;
 using Artskart3.Core.Application.Services.Interfaces;
 using Artskart3.Core.Domain.Entities;
 using Artskart3.Core.Domain.Enums;
-using TaxonAssessmentSource = Artskart3.Core.Domain.Enums.TaxonAssessmentSource;
+using BasisOfRecord = Artskart3.Core.Domain.Entities.BasisOfRecord;
+using Category = Artskart3.Core.Domain.Entities.Category;
 using Artskart3.Core.Domain.RepositoryInterfaces;
 using Artskart3.Infrastructure.Data;
 using Artskart3.Infrastructure.Persistence.Repositories;
@@ -159,12 +160,15 @@ public class ObservationDetailsTests
             TaxonIdHiarchy = "100"
         };
         var basisOfRecord = new BasisOfRecord { Id = 1, Name = "Observation", Variants = "Observation" };
-        context.AddRange(redList, alienSpecies, redCategory, alienCategory, oldAlienCategory, taxon, basisOfRecord);
+        var location = new Location { Id = 1 };
+        context.AddRange(redList, alienSpecies, redCategory, alienCategory, oldAlienCategory, taxon, basisOfRecord, location);
         context.Observations.Add(new Observation
         {
             Id = 42,
             TaxonId = taxon.Id,
             BasisOfRecordId = basisOfRecord.Id,
+            LocationId = location.Id,
+            DatetimeIdentified = new DateTime(2024, 1, 1),
             CategoryId = legacyIsAlien ? oldAlienCategory.Id : redCategory.Id
         });
         context.TaxonAssessments.Add(new TaxonAssessment

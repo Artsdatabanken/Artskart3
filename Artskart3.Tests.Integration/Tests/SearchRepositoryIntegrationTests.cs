@@ -8,6 +8,7 @@ using Artskart3.Core.Application.Services.Interfaces;
 using Artskart3.Core.Domain.Entities;
 using Artskart3.Infrastructure.Data;
 using Artskart3.Infrastructure.Data.Interceptors;
+using Artskart3.Infrastructure.Import.Writing;
 using Artskart3.Infrastructure.Persistence.Repositories;
 using Artskart3.Tests.Integration.Fixtures;
 using FluentAssertions;
@@ -243,6 +244,79 @@ public class SearchRepositoryIntegrationTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task CategoryFacet_CountsBothAssessmentsWithoutCountingTheObservationTwiceInTotals()
+    {
+        await using var transaction = await _context.Database.BeginTransactionAsync();
+        var legacyAlienId = await _context.Categories
+            .Where(c => c.CategoryType.Name == "Fremmedart" && c.Code == "LO")
+            .Select(c => c.Id)
+            .SingleAsync();
+        SeedIndexRow(985001, 981956, TestCategoryOneId, _testAlienCategoryId);
+        SeedIndexRow(985001, 981957, TestCategoryOneId, _testAlienCategoryId);
+        SeedIndexRow(985002, 981956, legacyAlienId, _testAlienCategoryId);
+        SeedIndexRow(985003, 981956, TestCategoryTwoId);
+        await _context.SaveChangesAsync();
+        var filter = new ObservationSearchFilterDto { ObservationIds = [985001, 985002, 985003] };
+        var resolved = await _repository.ResolveFacetFilterAsync(filter);
+        var facet = FacetCountCacheDimensions.FindDimension("category")!;
+        var mask = FilterMask.Select(filter);
+        var counts = await _repository.AggregateFacetCountsAsync(resolved, facet, mask);
+        counts.Should().BeEquivalentTo(new Dictionary<int, int>
+        {
+            [TestCategoryOneId] = 1,
+            [TestCategoryTwoId] = 1,
+            [_testAlienCategoryId] = 2
+        });
+
+        var combinations = await _repository.AggregateFacetCombinationsAsync(resolved, [facet], 0, mask);
+        FacetAggregationPlan.SumDimension(0, combinations, includeAlienSpeciesCategory: true).Should().BeEquivalentTo(counts);
+        combinations.Sum(combination => combination.Count).Should().Be(3);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task ImportIndexRebuild_WritesTheEffectiveRegionalAlienCategory(bool svalbard)
+    {
+        await using var transaction = await _context.Database.BeginTransactionAsync();
+        var area = CreateArea("Repo importområde", svalbard ? 2 : TestAreaTypeMunicipalityId, 0, 2);
+        area.Fid = svalbard ? "21" : "981956";
+        _locationOne.Areas.Add(area);
+        var observation = await _context.Observations
+            .Where(o => o.LocationId == _locationOne.Id && o.CategoryId == TestCategoryOneId)
+            .OrderBy(o => o.Id).FirstAsync();
+        observation.ProxyId = "test/import/alien-category";
+
+        var regionalCategoryId = await _context.Categories
+            .Where(c => c.CategoryType.Name == "Fremmedart" && c.Code == "LO")
+            .Select(c => c.Id)
+            .SingleAsync();
+        _context.TaxonAssessments.Add(new TaxonAssessment
+        {
+            ScientificNameId = TestTaxonNameExactId,
+            TaxonId = TestTaxonExactId,
+            CategoryTypeId = 2,
+            CategoryId = regionalCategoryId,
+            Area = "S",
+            ExternalAssessmentId = "repo-regional-assessment",
+            IsEffective = true,
+            Source = Artskart3.Core.Domain.Enums.TaxonAssessmentSource.Current
+        });
+        await _context.SaveChangesAsync();
+
+        await _context.Database.ExecuteSqlRawAsync("CREATE TABLE #stg_Observation (ProxyId nvarchar(255));");
+        await _context.Database.ExecuteSqlInterpolatedAsync(
+            $"INSERT INTO #stg_Observation (ProxyId) VALUES ({observation.ProxyId});");
+        await _context.Database.ExecuteSqlRawAsync(DerivedTableSql.TaxonomySteps[^1].Sql);
+
+        var rows = await _context.Set<ObservationEntityIndex>().AsNoTracking()
+            .Where(idx => idx.ObservationId == observation.Id).ToListAsync();
+        rows.Should().NotBeEmpty().And.OnlyContain(idx =>
+            idx.CategoryId == TestCategoryOneId &&
+            idx.AlienSpeciesCategoryId == (svalbard ? regionalCategoryId : _testAlienCategoryId));
+    }
+
+    [Fact]
     public async Task GetObservationsAsync_IgnoresLegacyAlienCategoryWithOrWithoutAnAreaFilter()
     {
         var oldCategoryId = await _context.Categories
@@ -264,6 +338,7 @@ public class SearchRepositoryIntegrationTests : IAsyncLifetime
                 EntityTypeId = (int)ObservationIndexEntityType.Municipality,
                 EntityId = areaId,
                 CategoryId = oldCategoryId,
+                LocationId = observation.LocationId,
                 AlienSpeciesCategoryId = _testAlienCategoryId
             });
             await _context.SaveChangesAsync();
@@ -285,18 +360,31 @@ public class SearchRepositoryIntegrationTests : IAsyncLifetime
             withoutArea.CategoryId.Should().BeNull();
             withoutArea.AlienSpeciesCategoryId.Should().Be(_testAlienCategoryId);
 
-            var listInfo = (await _repository.GetObservationListInfo(new ObservationListInfoRequestDto
+            var summary = (await _repository.GetObservationSummaryAsync(new ObservationSummaryRequestDto
             {
-                Ids = [_locationOne.Id],
+                LocationIds = [_locationOne.Id],
                 Filter = filter
             })).Should().ContainSingle().Which;
-            listInfo.Id.Should().Be(observation.Id);
-            listInfo.CategoryId.Should().BeNull();
-            listInfo.CategoryCode.Should().BeNull();
-            listInfo.CategoryTypeId.Should().BeNull();
-            listInfo.CategoryName.Should().BeNull();
-            listInfo.AlienSpeciesCategoryId.Should().Be(_testAlienCategoryId);
-            listInfo.AlienSpeciesCategoryCode.Should().Be("HI");
+            summary.ObservationId.Should().Be(observation.Id);
+            summary.CategoryId.Should().BeNull();
+            summary.CategoryCode.Should().BeNull();
+            summary.CategoryTypeId.Should().BeNull();
+            summary.AlienSpeciesCategoryId.Should().Be(_testAlienCategoryId);
+            summary.AlienSpeciesCategoryCode.Should().Be("HI");
+
+            var page = new ObservationSummaryPageRequestDto
+            {
+                LocationIds = [_locationOne.Id],
+                Filter = filter,
+                TaxonId = observation.TaxonId,
+                RegistrationStatusId = observation.RegistrationStatusId,
+                CategoryIds = [null],
+                AlienSpeciesCategoryIds = [_testAlienCategoryId],
+                Take = 25
+            };
+            (await _repository.GetObservationSummaryPageAsync(page)).Should().ContainSingle().Which.Id.Should().Be(observation.Id);
+            page.AlienSpeciesCategoryIds = [null];
+            (await _repository.GetObservationSummaryPageAsync(page)).Should().BeEmpty();
         }
         finally
         {
