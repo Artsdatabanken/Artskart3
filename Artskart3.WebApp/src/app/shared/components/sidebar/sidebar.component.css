@@ -168,8 +168,9 @@ adb-accordion-item adb-accordion adb-accordion-item::part(summary) {
 }
 
 /* Re-assert counter padding/alignment stripped by the global * { margin: 0; padding: 0 }
-   reset, which overrides adb-checkbox's own ::slotted rules. */
-adb-checkbox [slot='counter'] {
+   reset, which overrides the components' own ::slotted rules. */
+adb-checkbox [slot='counter'],
+adb-radio [slot='counter'] {
   padding: 0 var(--adb-spacing-2xsm);
   margin-inline-start: auto;
 }
