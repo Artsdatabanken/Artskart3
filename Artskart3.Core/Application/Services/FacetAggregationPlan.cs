@@ -9,7 +9,8 @@ namespace Artskart3.Core.Application.Services;
 /// <param name="Values">Verdien i hver dimensjon, i rekkefølgen tellingen ba om.</param>
 /// <param name="Mask">Bool-verdiene som <see cref="FilterMask"/>. Bare bitene tellingen ba om, er satt.</param>
 /// <param name="Count">Antall observasjoner.</param>
-public sealed record FacetCombination(int?[] Values, byte Mask, int Count);
+/// <param name="AlienSpeciesCategoryId">Den andre kategorien når kategorifasetten er med.</param>
+public sealed record FacetCombination(int?[] Values, byte Mask, int Count, int? AlienSpeciesCategoryId = null);
 
 /// <summary>
 /// Fordeler fasett-tellingene på én samlet spørring og egne spørringer.
@@ -90,13 +91,17 @@ public sealed class FacetAggregationPlan
     /// <summary>Antall per verdi for én av <see cref="SharedDimensions"/>. Funn uten verdi utelates.</summary>
     /// <param name="position">Plassen i <see cref="SharedDimensions"/>, altså i <see cref="FacetCombination.Values"/>.</param>
     /// <param name="combinations">Svaret fra den samlede spørringen.</param>
-    public static Dictionary<int, int> SumDimension(int position, IEnumerable<FacetCombination> combinations)
+    /// <param name="includeAlienSpeciesCategory">Tell også fremmedartskategorien i kategorifasetten.</param>
+    public static Dictionary<int, int> SumDimension(
+        int position, IEnumerable<FacetCombination> combinations, bool includeAlienSpeciesCategory = false)
     {
         var counts = new Dictionary<int, int>();
         foreach (var combination in combinations)
         {
             if (combination.Values[position] is { } value)
                 counts[value] = counts.GetValueOrDefault(value) + combination.Count;
+            if (includeAlienSpeciesCategory && combination.AlienSpeciesCategoryId is { } alienCategoryId)
+                counts[alienCategoryId] = counts.GetValueOrDefault(alienCategoryId) + combination.Count;
         }
 
         return counts;

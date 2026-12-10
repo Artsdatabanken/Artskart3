@@ -16,6 +16,8 @@ public class ObservationSummaryRowDto
     public int TaxonGroupId { get; set; }
     public string? TaxonGroupName { get; set; }
     public int? CategoryId { get; set; }
+    public int? AlienSpeciesCategoryId { get; set; }
+    public string? AlienSpeciesCategoryCode { get; set; }
     public string? CategoryCode { get; set; }
     public int? CategoryTypeId { get; set; }
     public int RegistrationStatusId { get; set; }

@@ -191,7 +191,7 @@ public static class DerivedTableSql
 
         INSERT INTO dbo.ObservationEntityIndex (
             ObservationId, EntityTypeId, EntityId,
-            BasisOfRecordId, CategoryId, CoordinatePrecisionInMeters, DateTimeCollected,
+            BasisOfRecordId, CategoryId, AlienSpeciesCategoryId, CoordinatePrecisionInMeters, DateTimeCollected,
             MonthCollected, HasMediaFiles, RegistrationStatusId, TaxonGroupId,
             SpeciesTaxonId, GenusTaxonId, FamilyTaxonId, OrderTaxonId,
             BehaviorId, DatasetOrgId, InstitutionOrgId, LocationId,
@@ -204,6 +204,7 @@ public static class DerivedTableSql
                  ELSE CAST(REPLACE(a.Fid, '_', '') AS INT) END,
             o.BasisOfRecordId,
             o.CategoryId,
+            COALESCE(svalbard.CategoryId, norway.CategoryId, 0),
             o.CoordinatePrecisionInMeters,
             o.DateTimeCollected,
             CAST(MONTH(o.DateTimeCollected) AS TINYINT),
@@ -230,6 +231,19 @@ public static class DerivedTableSql
         INNER JOIN dbo.LocationAreas la ON la.LocationId = l.Id
         INNER JOIN dbo.Area a ON a.Id = la.AreaId
         LEFT JOIN dbo.ObservationTaxonHierarchy h ON h.ObservationId = o.Id
+        LEFT JOIN dbo.TaxonAssessment norway
+            ON norway.TaxonId = o.TaxonId AND norway.CategoryTypeId = 2 AND norway.Area = N'N'
+            AND norway.IsEffective = 1 AND norway.IsDeleted = 0
+        LEFT JOIN dbo.TaxonAssessment svalbard
+            ON svalbard.TaxonId = o.TaxonId AND svalbard.CategoryTypeId = 2 AND svalbard.Area = N'S'
+            AND svalbard.IsEffective = 1 AND svalbard.IsDeleted = 0
+            AND EXISTS (
+                SELECT 1
+                FROM dbo.LocationAreas regionLink
+                INNER JOIN dbo.Area region ON region.Id = regionLink.AreaId
+                WHERE regionLink.LocationId = l.Id AND region.IsCurrent = 1 AND region.IsDeleted = 0
+                  AND (region.AreaTypeId = 6 OR (region.AreaTypeId = 2 AND region.Fid = N'21'))
+            )
         WHERE a.IsCurrent = 1
           AND o.IsDeleted = 0;
         """;

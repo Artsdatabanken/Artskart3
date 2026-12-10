@@ -1,19 +1,8 @@
 import type { components } from './api.generated';
 
-export type ObservationDto = components['schemas']['ObservationDto'] & {
-  alienSpeciesCategoryId?: number | null;
-};
-export interface ObservationAssessmentDto {
-  categoryId: number;
-  categoryCode: string;
-  categoryTypeId: number;
-  assessmentUrl?: string | null;
-}
-
-export type ObservationDetailDto = components['schemas']['ObservationDetailDto'] & {
-  categoryId?: number | null;
-  assessments?: ObservationAssessmentDto[] | null;
-};
+export type ObservationDto = components['schemas']['ObservationDto'];
+export type ObservationAssessmentDto = components['schemas']['ObservationAssessmentDto'];
+export type ObservationDetailDto = components['schemas']['ObservationDetailDto'];
 export type ObservationMediaDto = components['schemas']['ObservationMediaDto'];
 export type ObservationPointDto = components['schemas']['ObservationPointDto'];
 export type ObservationAnnotationDto = components['schemas']['ObservationAnnotationDto'];
@@ -45,11 +34,6 @@ export type NotificationModel = components['schemas']['NotificationDto'];
 export type ObservationSummaryRowDto = components['schemas']['ObservationSummaryRowDto'];
 export type ObservationSummaryItemDto = components['schemas']['ObservationSummaryItemDto'];
 export type ObservationSummaryPageRequestDto = components['schemas']['ObservationSummaryPageRequestDto'];
-export type ObservationListInfoDto = components['schemas']['ObservationListInfoDto'] & {
-  alienSpeciesCategoryId?: number | null;
-  alienSpeciesCategoryName?: string | null;
-  alienSpeciesCategoryCode?: string | null;
-};
 export type LocationCountResult = components['schemas']['LocationCountDto'];
 export type SavedFilterDto = components['schemas']['SavedFilterDto'];
 export type SharedSavedFilterDto = components['schemas']['SharedSavedFilterDto'];

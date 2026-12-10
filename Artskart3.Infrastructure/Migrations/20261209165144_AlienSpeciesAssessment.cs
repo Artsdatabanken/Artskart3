@@ -5,11 +5,17 @@
 namespace Artskart3.Infrastructure.Migrations;
 
 /// <inheritdoc />
-public partial class AddTaxonAssessments : Migration
+public partial class AlienSpeciesAssessment : Migration
 {
     /// <inheritdoc />
     protected override void Up(MigrationBuilder migrationBuilder)
     {
+        migrationBuilder.AddColumn<int>(
+            name: "AlienSpeciesCategoryId",
+            table: "ObservationEntityIndex",
+            type: "int",
+            nullable: true);
+
         migrationBuilder.CreateTable(
             name: "TaxonAssessment",
             columns: table => new
@@ -94,6 +100,21 @@ public partial class AddTaxonAssessments : Migration
             column: "ExternalTaxonId");
 
         migrationBuilder.CreateIndex(
+            name: "IX_OEI_AlienSpeciesUnmaterialized",
+            table: "ObservationEntityIndex",
+            columns: new[] { "ObservationId", "EntityTypeId", "EntityId" },
+            filter: "[AlienSpeciesCategoryId] IS NULL")
+            .Annotation("SqlServer:Online", true);
+
+        migrationBuilder.CreateIndex(
+            name: "IX_OEI_AreaAlienSpeciesCategory",
+            table: "ObservationEntityIndex",
+            columns: new[] { "EntityTypeId", "EntityId", "AlienSpeciesCategoryId" },
+            filter: "[AlienSpeciesCategoryId] > 0")
+            .Annotation("SqlServer:Include", new[] { "HiddenByAnnotation", "LocationId", "ObservationId", "RegistrationStatusId" })
+            .Annotation("SqlServer:Online", true);
+
+        migrationBuilder.CreateIndex(
             name: "UX_Category_CategoryTypeId_Code",
             table: "Category",
             columns: new[] { "CategoryTypeId", "Code" },
@@ -144,7 +165,19 @@ public partial class AddTaxonAssessments : Migration
             table: "Taxon");
 
         migrationBuilder.DropIndex(
+            name: "IX_OEI_AlienSpeciesUnmaterialized",
+            table: "ObservationEntityIndex");
+
+        migrationBuilder.DropIndex(
+            name: "IX_OEI_AreaAlienSpeciesCategory",
+            table: "ObservationEntityIndex");
+
+        migrationBuilder.DropIndex(
             name: "UX_Category_CategoryTypeId_Code",
             table: "Category");
+
+        migrationBuilder.DropColumn(
+            name: "AlienSpeciesCategoryId",
+            table: "ObservationEntityIndex");
     }
 }

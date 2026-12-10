@@ -136,16 +136,16 @@ public class DerivedTableSqlTests
         sql.Should().Contain("INNER JOIN #IndeksObservasjoner x ON x.ObservationId = o.Id");
     }
 
-    /// <summary>Alle 24 kolonnene, også flaggene filtrene leser fra indeksen.</summary>
+    /// <summary>Alle indekskolonnene, også kategoriene og flaggene filtrene leser.</summary>
     [Fact]
-    public void Indeksen_far_alle_tjuefire_kolonnene()
+    public void Indeksen_far_alle_kolonnene()
     {
         var liste = Regex.Match(
             Steg("ObservationEntityIndex"),
             @"INSERT INTO dbo\.ObservationEntityIndex \(([^)]*)\)",
             RegexOptions.Singleline).Groups[1].Value;
 
-        liste.Split(',').Select(x => x.Trim()).Should().HaveCount(24);
+        liste.Split(',').Select(x => x.Trim()).Should().HaveCount(25).And.Contain("AlienSpeciesCategoryId");
     }
 
     /// <summary>
