@@ -373,6 +373,12 @@ void RegisterRecurringJobs(IRecurringJobManager recurringJobManager, IConfigurat
         job => job.ExecuteAsync(CancellationToken.None),
         importCron);
 
+    var alienSpeciesAssessmentCron = schedules["AlienSpeciesAssessment"] ?? "0 2 * * *";
+    recurringJobManager.AddOrUpdate<AlienSpeciesAssessmentSyncJob>(
+        "alien-species-assessment-sync",
+        job => job.ExecuteAsync(CancellationToken.None),
+        alienSpeciesAssessmentCron);
+
     // Fremtidige jobber (harvest, vedlikehold) registreres her
 }
 
@@ -417,11 +423,4 @@ void KjørVerneområderVedOppstartOmNødvendig(IServiceProvider services, ILogge
             "Verneområder: kunne ikke avgjøre om hentingen må kjøres nå. "
             + "Den nattlige kjøringen er uberørt.");
     }
-    var alienSpeciesAssessmentCron = schedules["AlienSpeciesAssessment"] ?? "0 2 * * *";
-    recurringJobManager.AddOrUpdate<AlienSpeciesAssessmentSyncJob>(
-        "alien-species-assessment-sync",
-        job => job.ExecuteAsync(CancellationToken.None),
-        alienSpeciesAssessmentCron);
-
-    // Fremtidige jobber (harvest, import, vedlikehold) registreres her
 }

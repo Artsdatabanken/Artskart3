@@ -2720,6 +2720,14 @@ export interface components {
             comment?: null | string;
             changes?: components["schemas"]["ObservationAnnotationChangeDto"][];
         };
+        ObservationAssessmentDto: {
+            /** Format: int32 */
+            categoryId?: number;
+            categoryCode?: string;
+            /** Format: int32 */
+            categoryTypeId?: number;
+            assessmentUrl?: null | string;
+        };
         ObservationDetailDto: {
             /** Format: int32 */
             id?: number;
@@ -2728,10 +2736,13 @@ export interface components {
             author?: null | string;
             /** Format: int32 */
             externalTaxonId?: number;
+            /** Format: int32 */
+            categoryId?: null | number;
             categoryCode?: null | string;
             /** Format: int32 */
             categoryTypeId?: null | number;
             assessmentUrl?: null | string;
+            assessments?: components["schemas"]["ObservationAssessmentDto"][];
             /** Format: date-time */
             collected?: null | string;
             collectedPeriod?: components["schemas"]["ObservationPeriodDto"];
@@ -2792,6 +2803,8 @@ export interface components {
             registrationStatusId?: number;
             individualCount?: null | string;
             collector?: null | string;
+            /** Format: int32 */
+            alienSpeciesCategoryId?: null | number;
             /** Format: date-time */
             dateTimeCollected?: null | string;
             /** Format: int32 */
@@ -2930,6 +2943,7 @@ export interface components {
             /** Format: int32 */
             taxonGroupId?: null | number;
             categoryIds?: null | (null | number)[];
+            alienSpeciesCategoryIds?: null | (null | number)[];
             /** Format: int32 */
             skip?: number;
             /** Format: int32 */
@@ -2956,6 +2970,9 @@ export interface components {
             taxonGroupName?: null | string;
             /** Format: int32 */
             categoryId?: null | number;
+            /** Format: int32 */
+            alienSpeciesCategoryId?: null | number;
+            alienSpeciesCategoryCode?: null | string;
             categoryCode?: null | string;
             /** Format: int32 */
             categoryTypeId?: null | number;

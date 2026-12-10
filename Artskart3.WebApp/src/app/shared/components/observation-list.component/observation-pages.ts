@@ -68,6 +68,7 @@ export class ObservationPages {
         ...query,
         locationIds: [...query.locationIds],
         categoryIds: query.categoryIds ? [...query.categoryIds] : undefined,
+        alienSpeciesCategoryIds: query.alienSpeciesCategoryIds ? [...query.alienSpeciesCategoryIds] : undefined,
         filter: this.filter,
         skip: page * OBSERVATION_PAGE_SIZE,
         take: OBSERVATION_PAGE_SIZE,
