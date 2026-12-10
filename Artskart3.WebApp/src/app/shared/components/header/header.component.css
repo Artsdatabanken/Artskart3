@@ -146,6 +146,26 @@
   border-radius: var(--adb-border-radius-sm);
 }
 
+.nav-links {
+  display: flex;
+  flex-direction: row;
+  padding: var(--adb-spacing-sm) var(--adb-spacing-lg);
+  gap: var(--adb-spacing-lg);
+
+  > a {
+    color: var(--adb-text-base-primary);
+
+    &:hover {
+      color: var(--adb-text-accent-hover);
+      text-decoration: underline;
+    }
+  }
+
+  .adb-link--external::before {
+    content: none;
+  }
+}
+
 .header-right {
   display: flex;
   align-items: center;
@@ -424,6 +444,7 @@
     display: flex;
   }
 
+  .nav-links,
   .nav-menu {
     display: none;
   }
