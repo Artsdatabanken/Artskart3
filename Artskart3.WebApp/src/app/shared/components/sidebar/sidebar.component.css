@@ -320,8 +320,9 @@ adb-checkbox.select-all {
 
 /* Tallene gjelder et tidligere filter. Ikke bare dempet, for det betyr null treff. */
 .facet-counts-stale .facet-count {
-  font-style: italic;
-  text-decoration: underline dotted;
+  border-color: transparent;
+  background: var(--adb-surface-base-tertiary);
+  color: transparent;
 }
 
 .facet-count-status {
