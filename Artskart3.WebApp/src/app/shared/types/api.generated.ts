@@ -2784,6 +2784,8 @@ export interface components {
             basisOfRecordId?: null | number;
             /** Format: int32 */
             behaviorId?: null | number;
+            /** Format: int32 */
+            registrationStatusId?: number;
             individualCount?: null | string;
             collector?: null | string;
             /** Format: date-time */

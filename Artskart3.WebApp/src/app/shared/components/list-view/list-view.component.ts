@@ -38,7 +38,10 @@ import { LocaleDatePipe } from '../../pipes/locale-date.pipe';
 import { MeterUnitPipe } from '../../pipes/meter-unit.pipe';
 import { LookupNamePipe } from '../../pipes/lookup-name.pipe';
 import { formatCollectors } from '../../helpers/collector/format-collectors';
+import { registrationStatusFromId } from '../../helpers/registration-status/registration-status';
 import { RiskCategoryBadgeComponent } from '../risk-category-badge/risk-category-badge.component';
+import { RegistrationMarkerComponent } from '../registration-marker/registration-marker.component';
+import { TooltipComponent } from '../tooltip/tooltip.component';
 import { ListObservationDetailsComponent } from '../list-observation-details/list-observation-details.component';
 import { LoadingIndicatorComponent } from '../loading-indicator/loading-indicator.component';
 
@@ -52,6 +55,8 @@ import { LoadingIndicatorComponent } from '../loading-indicator/loading-indicato
     MeterUnitPipe,
     LookupNamePipe,
     RiskCategoryBadgeComponent,
+    RegistrationMarkerComponent,
+    TooltipComponent,
     ListObservationDetailsComponent,
     LoadingIndicatorComponent,
   ],
@@ -73,6 +78,7 @@ export class ListViewComponent {
   private readonly injector = inject(Injector);
 
   protected readonly formatCollectors = formatCollectors;
+  protected readonly registrationStatusFromId = registrationStatusFromId;
 
   readonly active = input(true);
 

@@ -28,6 +28,7 @@
           <thead>
             <tr>
               <th class="observation-column">{{ 'listView.showObservation' | translate }}</th>
+              <th class="registration-status-column">{{ 'listView.registrationStatus' | translate }}</th>
               <th>{{ 'listView.name' | translate }}</th>
               <th>{{ 'listView.scientificName' | translate }}</th>
               <th>{{ 'listView.author' | translate }}</th>
@@ -76,6 +77,16 @@
                       /></a>
                     </div>
                   </td>
+                  <td class="registration-status-column" [attr.lang]="translate.currentLang">
+                    @let status = registrationStatusFromId(obs.registrationStatusId);
+                    @let statusName = 'observationList.' + status | translate;
+                    <span #statusMarker class="status-marker">
+                      <app-registration-marker [status]="status" [label]="statusName" />
+                    </span>
+                    <app-tooltip [anchor]="statusMarker">{{
+                      'listView.registrationStatusTooltip' | translate: { status: statusName }
+                    }}</app-tooltip>
+                  </td>
                   <td>{{ obs.preferredPopularName }}</td>
                   <td [innerHTML]="obs.scientificName"></td>
                   <td>{{ obs.author }}</td>
@@ -107,7 +118,7 @@
                 </tr>
               } @empty {
                 <tr>
-                  <td colspan="17" class="empty-message">{{ 'listView.noResults' | translate }}</td>
+                  <td colspan="18" class="empty-message">{{ 'listView.noResults' | translate }}</td>
                 </tr>
               }
             }

@@ -11,6 +11,7 @@ using FluentAssertions;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using ObservationIndexEntityType = Artskart3.Core.Domain.Enums.ObservationIndexEntityType;
+using RegistrationStatus = Artskart3.Core.Domain.Enums.RegistrationStatus;
 
 namespace Artskart3.Tests.Integration.Tests;
 
@@ -198,13 +199,14 @@ public class ObservationEndpointTests : IAsyncLifetime
             ObservationId = observation.Id, EntityTypeId = (int)ObservationIndexEntityType.County, EntityId = 42,
             TaxonGroupId = observation.TaxonGroupId, BasisOfRecordId = observation.BasisOfRecordId,
         };
-        var (datasetOrgId, behaviorId) = (observation.DatasetOrgId, observation.BehaviorId);
+        var (datasetOrgId, behaviorId, registrationStatusId) = (observation.DatasetOrgId, observation.BehaviorId, observation.RegistrationStatusId);
         try
         {
             context.ObservationDetails.Add(detail);
             context.Set<ObservationEntityIndex>().Add(county);
             observation.DatasetOrgId = dataset.Id;
             observation.BehaviorId = 3;
+            observation.RegistrationStatusId = (byte)RegistrationStatus.NotRecovered;
             await context.SaveChangesAsync();
             var filter = new ObservationSearchFilterDto { ObservationIds = [observation.Id], PageNumber = 1, ResultsPerPage = 10 };
 
@@ -216,6 +218,7 @@ public class ObservationEndpointTests : IAsyncLifetime
             item.CountyId.Should().Be("42");
             item.BasisOfRecordId.Should().Be(observation.BasisOfRecordId);
             item.BehaviorId.Should().Be(3);
+            item.RegistrationStatusId.Should().Be((int)RegistrationStatus.NotRecovered);
             item.IndividualCount.Should().Be("3");
             item.Collector.Should().Be("Ola Nordmann|Kari Nordmann");
         }
@@ -225,6 +228,7 @@ public class ObservationEndpointTests : IAsyncLifetime
             context.Set<ObservationEntityIndex>().Remove(county);
             observation.DatasetOrgId = datasetOrgId;
             observation.BehaviorId = behaviorId;
+            observation.RegistrationStatusId = registrationStatusId;
             await context.SaveChangesAsync();
             context.Organizations.Remove(dataset);
             if (addedType)
