@@ -69,7 +69,7 @@ public class StatisticsServiceTests
     {
         _facetCounts.Setup(f => f.GetFacetCountsAsync(
                 It.IsAny<IObservationFilter>(), It.IsAny<IReadOnlyList<string>>(), It.IsAny<IReadOnlyList<string>>(),
-                It.IsAny<bool>(), It.IsAny<CancellationToken>()))
+                It.IsAny<bool>(), It.IsAny<bool>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(new FacetCountsResponseDto
             {
                 Dimensions = [Dimension("taxonGroup", taxonGroups), Dimension("institution", institutions)],
@@ -104,6 +104,7 @@ public class StatisticsServiceTests
             It.IsAny<IObservationFilter>(),
             It.Is<IReadOnlyList<string>>(keys => keys.SequenceEqual(new[] { "taxonGroup", "institution" })),
             It.Is<IReadOnlyList<string>>(keys => keys.Count == 0),
+            false,
             false,
             It.IsAny<CancellationToken>()));
     }

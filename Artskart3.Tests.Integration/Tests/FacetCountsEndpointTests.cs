@@ -120,6 +120,36 @@ public class FacetCountsEndpointTests : IAsyncLifetime
         images.WhenFalse.Should().Be(withoutImages);
     }
 
+    [Theory]
+    [InlineData("none", 2)]
+    [InlineData("customArea", 1)]
+    [InlineData("historicalArea", 1)]
+    [InlineData("hiddenOnly", 1)]
+    [InlineData("hiddenIncluded", 3)]
+    [InlineData("withImages", 1)]
+    public async Task GetFacetCounts_WithOnlyTheTotal_CountsTheWholeFilter(string filterName, int total)
+    {
+        var filter = new ObservationSearchFilterDto { TaxonGroupIds = [TaxonGroupId] };
+        switch (filterName)
+        {
+            case "customArea": filter.CustomAreaWkt = Wkt; break;
+            case "historicalArea": filter.HistoricalAreaIds = [HistoricalAreaId]; break;
+            case "hiddenOnly": filter.HiddenObservations = HiddenObservationFilter.Only; break;
+            case "hiddenIncluded": filter.HiddenObservations = HiddenObservationFilter.Include; break;
+            case "withImages": filter.WithImages = true; break;
+        }
+
+        var response = await _client.PostAsJsonAsync("/api/Search/FacetCounts?includeTotal=true", filter);
+
+        response.StatusCode.Should().Be(HttpStatusCode.OK);
+        var result = (await response.Content.ReadFromJsonAsync<FacetCountsResponseDto>())!;
+
+        result.Total.Should().Be(total);
+        result.Dimensions.Should().BeEmpty();
+        result.BoolFilters.Should().BeEmpty();
+        result.Areas.Should().BeEmpty();
+    }
+
     [Fact]
     public async Task GetFacetCounts_WithTooManyLocationsInTheCustomArea_Returns400()
     {

@@ -422,6 +422,27 @@ public class FacetCountCacheDimensionsTests
         lookup.Mask.Want.Should().Be((byte)(FilterMask.HasMediaFiles | FilterMask.Sensitive));
     }
 
+    [Fact]
+    public void Totalen_bruker_brukerens_egne_bool_valg()
+    {
+        var filter = new ObservationSearchFilterDto { WithImages = true, Sensitive = false };
+
+        var lookup = FacetCountCacheDimensions.ResolveTotal(Ctx(filter));
+
+        lookup.Level.Should().Be(FacetLookupLevel.Level0);
+        lookup.Mask.Should().Be(FilterMask.Select(filter));
+    }
+
+    [Fact]
+    public void Totalen_dekker_to_filtre_men_ikke_tre()
+    {
+        var toFiltre = new ObservationSearchFilterDto { TaxonGroupIds = [8], CategoryIds = [9] };
+        var treFiltre = new ObservationSearchFilterDto { TaxonGroupIds = [8], CategoryIds = [9], BasisOfRecordIds = [1] };
+
+        FacetCountCacheDimensions.ResolveTotal(Ctx(toFiltre)).Level.Should().Be(FacetLookupLevel.Level2);
+        FacetCountCacheDimensions.ResolveTotal(Ctx(treFiltre)).Level.Should().Be(FacetLookupLevel.NotCovered);
+    }
+
     // -----------------------------------------------------------------------
     // FilterMask.WithBit
     // -----------------------------------------------------------------------

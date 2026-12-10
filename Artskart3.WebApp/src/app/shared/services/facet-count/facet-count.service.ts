@@ -47,6 +47,8 @@ export interface FacetCountsResponse {
   dimensions: FacetCounts[];
   boolFilters: FacetBoolCounts[];
   areas: FacetAreaCount[];
+  /** Null when the request didn't ask for it. */
+  total: number | null;
 }
 
 interface FacetCountRequest {

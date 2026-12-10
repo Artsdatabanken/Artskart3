@@ -15,6 +15,27 @@
   padding-bottom: var(--adb-spacing-xsm);
 }
 
+.sidebar-title {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  column-gap: var(--adb-spacing-xsm);
+}
+
+.sidebar-heading {
+  margin: 0;
+}
+
+.filter-total {
+  font-size: var(--adb-font-size-3);
+  color: var(--adb-text-base-secondary);
+  font-variant-numeric: tabular-nums;
+}
+
+.filter-total-stale {
+  font-style: italic;
+}
+
 .sidebar-content {
   display: flex;
   flex-direction: column;

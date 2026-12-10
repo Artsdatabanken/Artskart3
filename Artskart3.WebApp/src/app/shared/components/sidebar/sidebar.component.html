@@ -15,7 +15,15 @@
   <app-species-search />
   <app-filter-chips [showScientificNames]="showScientificNames()" (openFilter)="onOpenFilter($event)" />
   <div class="sidebar-header">
-    <h5 class="sidebar-heading">{{ 'sidebar.heading' | translate }}</h5>
+    <div class="sidebar-title">
+      <h5 class="sidebar-heading">{{ 'sidebar.heading' | translate }}</h5>
+      @let total = filterTotal.total();
+      @if (total !== null) {
+        <span class="filter-total" [class.filter-total-stale]="filterTotal.isStale()">
+          {{ (total === 1 ? 'sidebar.filterTotalOne' : 'sidebar.filterTotal') | translate: { count: total | formatNumber: translate.currentLang } }}
+        </span>
+      }
+    </div>
     @if (showUseDefaultFilter()) {
       <adb-button variant="tertiary" (click)="onUseDefaultFilter()" size="sm">{{ 'savedFilters.useDefault' | translate }}</adb-button>
     } @else {
@@ -25,10 +33,13 @@
 
   <!-- Elementet må finnes i DOM-en før meldingen kommer, ellers leses den ikke opp. -->
   <p class="facet-count-status" role="status" [class.sr-only]="!facetCounts.updateFailed()">
+    @let announcedTotal = filterTotal.totalAfterFilterChange();
     @if (facetCounts.updateFailed()) {
       {{ 'sidebar.facetCounts.updateFailed' | translate }}
     } @else if (facetCounts.isStale()) {
       {{ 'sidebar.facetCounts.updating' | translate }}
+    } @else if (announcedTotal !== null) {
+      {{ (announcedTotal === 1 ? 'sidebar.filterTotalStatusOne' : 'sidebar.filterTotalStatus') | translate: { count: announcedTotal | formatNumber: translate.currentLang } }}
     }
   </p>
 

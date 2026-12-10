@@ -54,6 +54,9 @@ public class FacetCountServiceTests
                 It.IsAny<FacetMaskOption>(), It.IsAny<bool>(), It.IsAny<IObservationFilter>(),
                 It.IsAny<CancellationToken>()))
             .ReturnsAsync((int?)null);
+
+        _cache.Setup(c => c.TryGetTotalAsync(It.IsAny<IObservationFilter>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync((int?)null);
     }
 
     private sealed record Sent(
@@ -421,5 +424,51 @@ public class FacetCountServiceTests
 
         svar.BoolFilters[0].WhenTrue.Should().Be(30);
         svar.BoolFilters[0].WhenFalse.Should().Be(70);
+    }
+
+    // -----------------------------------------------------------------------
+    // Totalen for hele filteret
+    // -----------------------------------------------------------------------
+
+    [Fact]
+    public async Task Totalen_telles_bare_naar_den_er_etterspurt()
+    {
+        CacheAnswers(new Dictionary<int, int> { [8] = 1 });
+
+        var svar = await Sut().GetFacetCountsAsync(Filter(), ["taxonGroup"], []);
+
+        svar.Total.Should().BeNull();
+        _cache.Verify(c => c.TryGetTotalAsync(
+            It.IsAny<IObservationFilter>(), It.IsAny<CancellationToken>()), Times.Never);
+    }
+
+    [Fact]
+    public async Task Totalen_fra_bufferen_aggregeres_ikke()
+    {
+        _cache.Setup(c => c.TryGetTotalAsync(It.IsAny<IObservationFilter>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(123);
+
+        var svar = await Sut().GetFacetCountsAsync(Filter(), [], [], includeTotal: true);
+
+        svar.Total.Should().Be(123);
+        _runner.VerifyNoOtherCalls();
+        _repository.Verify(r => r.ResolveFacetFilterAsync(
+            It.IsAny<IObservationFilter>(), It.IsAny<CancellationToken>()), Times.Never);
+    }
+
+    [Fact]
+    public async Task Totalen_aggregeres_med_hele_filteret_naar_bufferen_bommer()
+    {
+        CacheMisses();
+
+        var sent = RunnerAnswers([], 11, 22, 33);
+        var filter = new ObservationSearchFilterDto { WithImages = true };
+
+        var svar = await Sut().GetFacetCountsAsync(filter, [], ["withImages"], includeTotal: true);
+
+        sent.Single().Totals.Should().HaveCount(3).And.HaveElementAt(2, FilterMask.Select(filter));
+        svar.BoolFilters[0].WhenTrue.Should().Be(11);
+        svar.BoolFilters[0].WhenFalse.Should().Be(22);
+        svar.Total.Should().Be(33);
     }
 }

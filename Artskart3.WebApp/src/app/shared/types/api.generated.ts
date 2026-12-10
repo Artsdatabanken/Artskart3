@@ -1934,6 +1934,7 @@ export interface paths {
                     dimensions?: string;
                     boolFilters?: string;
                     includeAreas?: boolean;
+                    includeTotal?: boolean;
                 };
                 header?: never;
                 path?: never;
@@ -2592,6 +2593,8 @@ export interface components {
             dimensions: components["schemas"]["FacetCountsDto"][];
             boolFilters: components["schemas"]["FacetBoolCountsDto"][];
             areas: components["schemas"]["FacetAreaCountDto"][];
+            /** Format: int32 */
+            total?: null | number;
         };
         /** @enum {string} */
         HiddenObservationFilter: "Exclude" | "Include" | "Only";
