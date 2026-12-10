@@ -52,10 +52,8 @@ public class ArtskartDbContextFactory : IDesignTimeDbContextFactory<ArtskartDbCo
             // 6 timer. Gjelder kun EF-verktøyet og migrasjonsbundtet — aldri
             // applikasjonen, som har sin egen konfigurasjon i Program.cs.
             //
-            // Migrasjonen BackfillAll er én enkelt kommando som fyller hele
-            // datasettet, og hele løkken teller mot dette ene budsjettet. Den
-            // gamle grensen på 1800 s er allerede truffet for ekte, av den
-            // opprinnelige datafyllingen av ObservationTaxonHierarchy.
+            // Migrasjoner kan ta lang tid mot en stor base, og hele løkken
+            // teller mot dette ene budsjettet.
             //
             // 6 timer er satt likt med maksgrensen for en Microsoft-hosted
             // pipeline-jobb (360 min), så det er jobben som setter den reelle

@@ -774,9 +774,9 @@ public class SearchRepositoryTests
     /// aggregeringen da kan gå i batch mode mot columnstore. Uten en indeksrad
     /// per observasjon ville testene her sett en tom database.
     ///
-    /// Kolonnene kopieres fra observasjonen, slik seksjon C, D og E i BackfillAll
-    /// gjør i produksjon. Det gjør seederen til en levende beskrivelse av den
-    /// invarianten: leser repositoriet en kolonne som backfillen ikke fyller,
+    /// Kolonnene kopieres fra observasjonen, slik importen gjør (DerivedTableSql).
+    /// Det gjør seederen til en levende beskrivelse av den
+    /// invarianten: leser repositoriet en kolonne som importen ikke fyller,
     /// feiler testene her.
     ///
     /// Én rad per observasjon, av typen Municipality. Ekte data har én rad per
@@ -810,7 +810,7 @@ public class SearchRepositoryTests
     }
 
     /// <summary>
-    /// Registreringsstatus utledes fra taggene, slik seksjon C i BackfillAll gjør:
+    /// Registreringsstatus utledes fra taggene, slik importen gjør (DerivedTableSql):
     /// ikke gjenfunnet slår ikke funnet, og uten noen av dem står det brukeren
     /// satte på observasjonen (databasens DEFAULT er 1, funnet).
     ///
@@ -995,6 +995,21 @@ public class SearchRepositoryTests
         SearchRepository.FacetNeedsRecompile(filter, mask).Should().BeTrue();
         SearchRepository.FacetNeedsRecompile(new LocationSearchFilterDto(), mask).Should().BeFalse();
     }
+
+    [Theory]
+    [InlineData(255_000, 6_643_000, 270_000, 6_653_000, false)]       // Oslo, 15 × 10 km
+    [InlineData(258_797, 7_041_774, 408_210, 7_158_924, false)]       // Trondheim, 150 × 117 km
+    [InlineData(175_000, 6_575_000, 325_000, 6_725_000, false)]       // 150 × 150 km, grensen
+    [InlineData(175_000, 6_575_000, 325_001, 6_725_000, true)]
+    [InlineData(150_000, 6_550_000, 350_000, 6_750_000, true)]        // 200 × 200 km
+    [InlineData(-1_090_701, 5_863_864, 2_071_015, 8_342_874, true)]   // hele landet
+    public void NeedsRecompileForEnvelope_BareOver150x150Km(double minX, double minY, double maxX, double maxY, bool forventet) =>
+        SearchRepository.NeedsRecompileForEnvelope(new EnvelopeDto { MinX = minX, MinY = minY, MaxX = maxX, MaxY = maxY })
+            .Should().Be(forventet);
+
+    [Fact]
+    public void NeedsRecompileForEnvelope_UtenUtsnitt_Nei() =>
+        SearchRepository.NeedsRecompileForEnvelope(null).Should().BeFalse();
 
     [Fact]
     public void NeedsRecompileWithLocationBasedAreas_EndrerIkkeFilteret()

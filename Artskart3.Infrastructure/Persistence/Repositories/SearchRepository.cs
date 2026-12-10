@@ -14,6 +14,7 @@ using Artskart3.Infrastructure.Persistence.QueryBuilders;
 using Artskart3.Infrastructure.Services;
 using Microsoft.Data.SqlClient;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Caching.Memory;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 using System.Linq.Expressions;
@@ -43,6 +44,24 @@ public class SearchRepository : ISearchRepository
     private readonly IAreaCountCacheService? _areaCountCache;
 
     /// <summary>
+    /// Til SRID-oppslaget for <c>Location.Geometry</c>. Valgfri: er den ikke med, slås
+    /// SRID-en opp én gang per repository i stedet, og den er scoped per forespørsel.
+    /// </summary>
+    private readonly IMemoryCache? _memoryCache;
+
+    /// <summary>
+    /// SRID-en <c>Location.Geometry</c> faktisk er lagret med, memoisert.
+    ///
+    /// DEN LESES OG ANTAS IKKE. <c>SearchConstants.DefaultEpsgCode</c> er 25833, men en
+    /// base kan ha geometriene merket 32633 — og
+    /// <c>STIntersects</c> mellom to ulike SRID-er svarer ikke «nei», den svarer NULL.
+    /// Hardkodet verdi ville derfor gitt null treff for ALLE flatelokaliteter, stille.
+    /// </summary>
+    private int? _geometriSrid;
+
+    private bool _geometriSridLest;
+
+    /// <summary>
     /// Lokasjonsbufferen. Valgfri av samme grunn som områdebufferen: null betyr
     /// «aggreger som før».
     /// </summary>
@@ -64,8 +83,10 @@ public class SearchRepository : ISearchRepository
         ICustomAreaService customAreas,
         IAreaCountCacheService? areaCountCache = null,
         ILocationCountCacheService? locationCountCache = null,
-        IPolygonLocationStore? polygonStore = null)
+        IPolygonLocationStore? polygonStore = null,
+        IMemoryCache? memoryCache = null)
     {
+        _memoryCache = memoryCache;
         _polygonStore = polygonStore;
         _context = context ?? throw new ArgumentNullException(nameof(context));
         _logger = logger ?? throw new ArgumentNullException(nameof(logger));
@@ -755,9 +776,9 @@ public class SearchRepository : ISearchRepository
             //
             // Distinct på paret ville hvilt på at datoen er den samme på alle
             // områderadene til en observasjon. Den er denormalisert per rad, og
-            // ingenting håndhever det: BackfillOceanAndSvalbardAreas.sql skriver
-            // DateTimeCollected bare for type 4 og 6, så to rader for samme
-            // observasjon KAN drifte fra hverandre — det er nettopp hva
+            // ingenting håndhever det: et skript som skriver områderader for bare
+            // noen områdetyper, kan få to rader for samme observasjon til å
+            // drifte fra hverandre — det er nettopp hva
             // CheckAreaIndexDrift.sql finnes for. Da ville paret overlevd
             // dedupliseringen, observasjonen dukket opp to ganger i samme side, og
             // siden inneholdt færre distinkte observasjoner enn den skulle. Grenformen
@@ -1085,6 +1106,17 @@ public class SearchRepository : ISearchRepository
     }
 
     /// <summary>
+    /// Største utsnitt (150 × 150 km) der lokasjonssøket gjenbruker en bufret plan. En plan
+    /// kompilert for et smalt filter i et større utsnitt gjør brede filtre i små utsnitt flere
+    /// ganger tregere.
+    /// </summary>
+    private const double MaxEnvelopeAreaForCachedPlan = 150_000d * 150_000d;
+
+    public static bool NeedsRecompileForEnvelope(EnvelopeDto? envelope) =>
+        envelope != null
+        && (envelope.MaxX - envelope.MinX) * (envelope.MaxY - envelope.MinY) > MaxEnvelopeAreaForCachedPlan;
+
+    /// <summary>
     /// Samme regel for fasett-tellingene. Masken sjekkes også, for en bool-fasett legger til
     /// et filter som ikke står i <paramref name="filter"/>.
     /// </summary>
@@ -1202,8 +1234,8 @@ public class SearchRepository : ISearchRepository
 
     private static bool IsCustomAreaEdge(IObservationFilter filter) => CustomAreaFilters.IsEdge(filter);
 
-    // 308: indeksen finnes ikke. 315: den er deaktivert. BackfillAll.sql gjør begge deler mens det
-    // kjører, og da ville et tvunget indekshint gitt 500 i stedet for en tregere telling.
+    // 308: indeksen finnes ikke. 315: den er deaktivert, f.eks. under vedlikehold. Da ville et
+    // tvunget indekshint gitt 500 i stedet for en tregere telling.
     private static readonly int[] MissingIndexErrors = [308, 315];
 
     /// <summary>
@@ -1321,21 +1353,98 @@ public class SearchRepository : ISearchRepository
     /// utsnittets størrelse.
     /// </summary>
     private IQueryable<ObservationEntityIndex> ApplyEnvelopeFilterToEntityIndex(
-        IQueryable<ObservationEntityIndex> query, EnvelopeDto? envelope)
+        IQueryable<ObservationEntityIndex> query, EnvelopeDto? envelope, int? geometriSrid)
     {
         if (envelope == null) return query;
 
+        var locationIds = LocationIdsInEnvelope(envelope, geometriSrid);
+
+        return query.Where(idx => idx.LocationId.HasValue && locationIds.Contains(idx.LocationId.Value));
+    }
+
+    /// <summary>
+    /// Lokasjonene i kartutsnittet: punktene på East/North, flatene på utstrekning.
+    /// </summary>
+    private IQueryable<int> LocationIdsInEnvelope(EnvelopeDto envelope, int? geometriSrid)
+    {
         var minX = (int)envelope.MinX;
         var maxX = (int)envelope.MaxX;
         var minY = (int)envelope.MinY;
         var maxY = (int)envelope.MaxY;
 
-        var locationIds = _context.Set<Location>()
+        var punktTreff = _context.Set<Location>()
             .Where(l => l.East >= minX && l.East <= maxX &&
-                        l.North >= minY && l.North <= maxY)
+                        l.North >= minY && l.North <= maxY);
+
+        if (geometriSrid is not { } srid)
+        {
+            // Ingen lokasjon har geometri — da finnes det ingen flater å ta hensyn til.
+            return punktTreff.Select(l => l.Id);
+        }
+
+        var utsnitt = NetTopologySuite.NtsGeometryServices.Instance
+            .CreateGeometryFactory(srid)
+            .ToGeometry(new NetTopologySuite.Geometries.Envelope(minX, maxX, minY, maxY));
+
+        // FLATENE MÅ TESTES PÅ UTSTREKNING, IKKE PÅ SENTROIDE. East/North er punktet, og
+        // for en flate er det tyngdepunktet: en kommune, en innsjø eller et transekt som
+        // strekker seg inn i utsnittet, men har tyngdepunkt utenfor, falt før helt ut av
+        // søket. Det er 75 999 av 5 100 794 lokaliteter (1,5 %), men de bærer 3,9
+        // millioner observasjoner.
+        //
+        // Begge grenene søker i IX_Location_GeometryTypeEastNorth. OR-en holder
+        // optimalisereren unna det spatiale indekset: det inneholder også alle punktene,
+        // så et stort utsnitt henter millioner av kandidater derfra.
+        var punkter = punktTreff
+            .Where(l => l.GeometryTypeId == LocationGeometryType.Point)
             .Select(l => l.Id);
 
-        return query.Where(idx => idx.LocationId.HasValue && locationIds.Contains(idx.LocationId.Value));
+        var ikkePunkter = _context.Set<Location>()
+            .Where(l => l.GeometryTypeId != LocationGeometryType.Point
+                        && ((l.Geometry == null
+                             && l.East >= minX && l.East <= maxX
+                             && l.North >= minY && l.North <= maxY)
+                            || (l.Geometry != null && l.Geometry.Intersects(utsnitt))))
+            .Select(l => l.Id);
+
+        return punkter.Concat(ikkePunkter);
+    }
+
+    /// <summary>
+    /// De av lokasjonene som ligger i kartutsnittet. Bare for korte lister: de lange lagres
+    /// i LocationListStore og må sendes uendret for å bli funnet der.
+    /// </summary>
+    private async Task<int[]> NarrowToEnvelopeAsync(
+        int[] locationIds, EnvelopeDto envelope, int? geometriSrid, CancellationToken cancellationToken) =>
+        await LocationIdsInEnvelope(envelope, geometriSrid)
+            .Where(id => EF.Parameter(locationIds).Contains(id))
+            .ToArrayAsync(cancellationToken);
+
+    /// <summary>
+    /// SRID-en <c>Location.Geometry</c> er lagret med, slått opp én gang.
+    /// </summary>
+    private async Task<int?> HentGeometriSridAsync(CancellationToken cancellationToken)
+    {
+        if (_geometriSridLest) return _geometriSrid;
+
+        if (_memoryCache is not null)
+        {
+            _geometriSrid = await LocationIntersection.GetLocationSridAsync(
+                _context, _memoryCache, cancellationToken);
+        }
+        else
+        {
+            // Uten buffer slås den opp per repository. Den er scoped per forespørsel, og
+            // spørringen stopper på første rad med geometri — 98,5 % av radene har en.
+            _geometriSrid = await _context.Set<Location>()
+                .Where(l => l.Geometry != null)
+                .Select(l => (int?)l.Geometry!.SRID)
+                .FirstOrDefaultAsync(cancellationToken);
+        }
+
+        _geometriSridLest = true;
+
+        return _geometriSrid;
     }
 
     private IQueryable<ObservationEntityIndex> ApplyListViewFiltersToEntityIndex(
@@ -1902,17 +2011,40 @@ public class SearchRepository : ISearchRepository
             // men er FEIL: 4 374 852 observasjoner har lokalitet uten
             // kommunerad — de ligger i havet, på Svalbard eller utenfor
             // kommunegrensene — og ville falt stille ut.
+            // En kort lokasjonsliste som avgrenser søket romlig, snevres inn til utsnittet først,
+            // og utsnittet holdes utenfor hovedspørringen. Med det der velger SQL Server en
+            // seriell plan som leser hele columnstore på én tråd.
+            var geometriSrid = await HentGeometriSridAsync(cancellationToken);
+            var utsnitt = filter.Envelope;
+            if (utsnitt != null)
+            {
+                if (customAreaLocationIds is { Length: < LocationListStore.MinStoredLength })
+                {
+                    customAreaLocationIds = await NarrowToEnvelopeAsync(customAreaLocationIds, utsnitt, geometriSrid, cancellationToken);
+                    if (customAreaLocationIds.Length == 0) return [];
+                    utsnitt = null;
+                }
+                else if (locationSelection is { HistoricalAreaIds: null, CadastralLocationIds: { Length: < LocationListStore.MinStoredLength } cadastral }
+                         && (areaIds.IsUnset || areaIds.IsEmptied))
+                {
+                    var iUtsnittet = await NarrowToEnvelopeAsync(cadastral, utsnitt, geometriSrid, cancellationToken);
+                    if (iUtsnittet.Length == 0) return [];
+                    locationSelection = locationSelection with { CadastralLocationIds = iUtsnittet };
+                    utsnitt = null;
+                }
+            }
+
             var indexQuery = _context.Set<ObservationEntityIndex>()
                 .AsNoTracking()
                 .Where(idx => idx.LocationId != null);
 
-            if (NeedsRecompileWithLocationBasedAreas(filter))
+            if (NeedsRecompileForEnvelope(utsnitt) || NeedsRecompileWithLocationBasedAreas(filter))
             {
                 indexQuery = indexQuery.TagWith(QueryHintInterceptor.RecompileTag);
             }
 
             indexQuery = ApplyListViewFiltersToEntityIndex(indexQuery, filter, customAreaLocationIds);
-            indexQuery = ApplyEnvelopeFilterToEntityIndex(indexQuery, filter.Envelope);
+            indexQuery = ApplyEnvelopeFilterToEntityIndex(indexQuery, utsnitt, geometriSrid);
             indexQuery = ApplyAreaFilterToEntityIndex(indexQuery, areaIds, locationSelection);
 
             // ThenBy(LocationId) gjør Take deterministisk. Sortering på antall
@@ -1947,10 +2079,10 @@ public class SearchRepository : ISearchRepository
                         ObservationCount = a.ObservationCount,
                         // STATUS FRA DEN DENORMALISERTE KOLONNEN, IKKE FRA TAGGENE
                         //
-                        // RegistrationStatusId på indekstabellen er backfillet med
+                        // RegistrationStatusId på indekstabellen er satt med
                         // nøyaktig samme regel som en join mot ObservationTags ville
                         // gitt: 3 når funnet har NotRecovered-taggen, ellers 2 ved
-                        // Absent, ellers 1. Se seksjon C i BackfillAll.sql.
+                        // Absent, ellers 1. Se DerivedTableSql.
                         //
                         // MIN og MAX i stedet for å telle: en observasjon har én rad
                         // per område den ligger i, så enhver telling her måtte
@@ -2053,7 +2185,7 @@ public class SearchRepository : ISearchRepository
                 .Where(idx => idx.LocationId != null);
 
             indexQuery = ApplyListViewFiltersToEntityIndex(indexQuery, filter, customAreaLocationIds);
-            indexQuery = ApplyEnvelopeFilterToEntityIndex(indexQuery, filter.Envelope);
+            indexQuery = ApplyEnvelopeFilterToEntityIndex(indexQuery, filter.Envelope, await HentGeometriSridAsync(cancellationToken));
 
             // Kanten av et egendefinert område kommer hit som lokasjonsliste ved siden av
             // områdene helt innenfor. Den tellingen ble tregere med listen lagret enn som
@@ -2180,7 +2312,7 @@ public class SearchRepository : ISearchRepository
         }
 
         // Atferd — denormalisert kolonne i stedet for semi-join mot Behaviors.
-        // Verifisert 1:1 mot ObservationBehaviors i BackfillAll seksjon E4.
+        // Fylles med laveste BehaviorId fra ObservationBehaviors, se DerivedTableSql.
         //
         // Verdiene filtreres til tinyint-området FØR castet, som i
         // ComputeFilteredAreaCounts. C# caster unchecked, så (byte)257 blir 1:
@@ -2210,7 +2342,7 @@ public class SearchRepository : ISearchRepository
         // Registreringsstatus — denormalisert kolonne, ikke lenger utledet av
         // tagger per rad. Verdiene er de samme: 1 = funnet, 2 = ikke påvist
         // (TagId 5), 3 = ikke gjenfunnet (TagId 6), og kolonnen fylles av samme
-        // CASE som seksjon C i BackfillAll bruker på ObservationEntityIndex.
+        // CASE som importen bruker, se DerivedTableSql.
         //
         // Målt på verdi 2 (193 510 observasjoner, 0,32 %): 1548 ms med taggene,
         // 89 ms med kolonnen. Kostnaden lå i oppslagene semi-joinen tvang fram,
@@ -3587,7 +3719,7 @@ public class SearchRepository : ISearchRepository
             // MERK: De denormaliserte kolonnene i ObservationEntityIndex inneholder kun
             // eksakte rangnivåer (22 art, 19 slekt, 15 familie, 11 orden — eller
             // nærmeste høyere takson når ordenen mangler) — se
-            // Scripts/BackfillAll.sql seksjon D. Mellomnivåer (f.eks. underart 23,
+            // DerivedTableSql. Mellomnivåer (f.eks. underart 23,
             // underslekt 20, underfamilie 16, underorden 12) ville gitt null treff via
             // kolonnen og må derfor slås opp i ObservationTaxonHierarchy, som har egen
             // kolonne for alle 26 rangnivåer.

@@ -459,7 +459,7 @@ public class SearchRepositoryIntegrationTests : IAsyncLifetime
 
     /// <summary>
     /// Mellomnivåer har ingen egen kolonne i ObservationEntityIndex (kun eksakt rang
-    /// 11/15/19/22 — se Scripts/BackfillAll.sql seksjon D). De skal derfor matches via
+    /// 11/15/19/22 — se DerivedTableSql). De skal derfor matches via
     /// ObservationTaxonHierarchy, som har en kolonne per rangnivå.
     /// </summary>
     [Theory]
@@ -1827,8 +1827,8 @@ public class SearchRepositoryIntegrationTests : IAsyncLifetime
     }
 
     /// <summary>
-    /// BackfillAll.sql sletter IX_OEI_Columnstore og deaktiverer de andre indeksene mens det kjører,
-    /// og en ny database har den ikke før backfillen. Tellingen som ellers tvinges til columnstore,
+    /// IX_OEI_Columnstore kan mangle eller være deaktivert, f.eks. under vedlikehold.
+    /// Tellingen som ellers tvinges til columnstore,
     /// skal da gå uten hintet i stedet for å feile.
     /// </summary>
     [Fact]
@@ -2618,8 +2618,8 @@ public class SearchRepositoryIntegrationTests : IAsyncLifetime
     }
 
     /// <summary>
-    /// Holder den denormaliserte kolonnen i takt med taggene, slik seksjon C i
-    /// BackfillAll gjør i produksjon: ikke gjenfunnet slår ikke funnet, og uten
+    /// Holder den denormaliserte kolonnen i takt med taggene, slik importen gjør
+    /// (DerivedTableSql): ikke gjenfunnet slår ikke funnet, og uten
     /// noen av dem er svaret funnet.
     ///
     /// Lokasjonssøket leser RegistrationStatusId fra indekstabellen og ikke fra
@@ -3043,7 +3043,7 @@ public class SearchRepositoryIntegrationTests : IAsyncLifetime
 
         await _context.SaveChangesAsync();
 
-        // ObservationEntityIndex speiler BackfillAll seksjon C/D/E: én rad per
+        // ObservationEntityIndex fylles som i DerivedTableSql: én rad per
         // observasjon per område, med filterkolonnene kopiert fra observasjonen.
         //
         // Lokasjonssøket grupperer på ObservationEntityIndex.LocationId og rører ikke

@@ -121,10 +121,8 @@ steps:
 # VIKTIG for deploy-steget:
 # - Sett Database:AutoMigrate = false naar bundtet tas i bruk, ellers kjoerer
 #   API-et migrasjonene om igjen ved oppstart.
-# - Sett timeoutInMinutes hoeyt nok. Migrasjonen BackfillAll fyller hele
-#   datasettet og tar timer i et tomt miljoe. Feiler den paa tid, er det trygt:
-#   den foerer fremdrift i dbo.BackfillProgress og fortsetter der den slapp ved
-#   neste kjoering. Regn med flere forsoek foerste gang.
+# - Sett timeoutInMinutes hoeyt nok. Migrasjoner kan ta lang tid mot en stor
+#   base.
 # ---------------------------
 
 - script: |

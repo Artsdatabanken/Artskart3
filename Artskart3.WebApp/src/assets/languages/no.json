@@ -258,7 +258,7 @@
     "artsdatabankenLinkAriaLabel": "Lenke til Artsdatabanken hjemmeside",
     "logoAriaLabel": "Artsdatabankens logosymbol forenklet visualisering av et fuglehode",
     "cookieSettings": "Informasjonskapsler",
-    "about": "Om Artskart",
+    "about": "Bruk og forstå Artskart",
     "userProfile": "Min brukerprofil",
     "environment": {
       "test": "Test",
@@ -919,11 +919,11 @@
       "institution": "Dataleverandør",
       "speciesCount": "Antall unike arter",
       "taxonGroup": "Artsgruppe",
-      "share": "% av alle registreringer"
+      "share": "Fordeling på artsgrupper"
     },
     "species": { "heading": "Arter", "showing": "Viser {{shown}} av {{total}} arter" },
     "years": { "heading": "Registreringer per år", "showing": "Viser {{shown}} av {{total}} år" },
-    "institutions": { "heading": "Dataleverandør", "showing": "Viser {{shown}} av {{total}} dataleverandører" },
+    "institutions": { "heading": "Dataleverandører", "showing": "Viser {{shown}} av {{total}} dataleverandører" },
     "taxonGroups": { "heading": "Artsgrupper", "showing": "Viser {{shown}} av {{total}} artsgrupper" }
   }
 }

@@ -372,21 +372,9 @@ forutsetning:
 2. **Etterkommerregelen.** Er utdataområdet en kommune i et valgt fylke, er det
    en ANNEN rad som tilfredsstiller leddet. Målt til 0 brudd over 357 kommuner.
 
-   Invarianten kontrolleres to steder, og bare ett av dem stopper noe:
-   `BackfillAll.sql` **advarer** til slutt (den er embeddet i en migrasjon, og en
-   hard feil der ville låst migrasjonsrekka på en fersk database uten at en ny
-   kjøring kunne rydde opp), mens `Scripts/CheckAreaHierarchyInvariant.sql` er
-   samme kontroll som eget, re-kjørbart skript og **avbryter** ved brudd. Det er
-   den som skal kjøres fra pipelinen, og etter hvert skript som skriver til
-   `ObservationEntityIndex` — en anvendt migrasjon kjøres aldri igjen, så i
-   produksjon, der invarianten faktisk kan brytes, kjører ikke `BackfillAll.sql`
-   i det hele tatt.
-
-Sjekken står bevisst UTENFOR `@Kontroller` i backfillen: de kontrollene betyr
-«rader som gjenstår å behandle» og skriptet kjøres om igjen til summen er null.
-Områderadene utledes fra `LocationAreas`, så et brudd kan ikke fikses ved å
-kjøre på nytt — lagt i `@Kontroller` ville migrasjonen aldri blitt registrert
-som anvendt.
+   Invarianten kontrolleres av `Scripts/CheckAreaHierarchyInvariant.sql`, et
+   re-kjørbart skript som **avbryter** ved brudd. Det skal kjøres fra pipelinen,
+   og etter hvert skript som skriver til `ObservationEntityIndex`.
 
 **Opprulling fra kommune til fylke** — `AreaCountRollupRules` +
 `ComputeRolledUpAreaCounts`.

@@ -37,10 +37,7 @@ namespace Artskart3.Core.Application.Services;
 ///    for høye uten noen feilmelding — derfor stopper skriptet med severity 16 i
 ///    stedet for å advare.
 ///
-///    Skriptet er re-kjørbart og hører i deploy-pipelinen. Samme kontroll står
-///    også til slutt i <c>Scripts/BackfillAll.sql</c>, men den er embeddet i en
-///    migrasjon og kjører derfor bare på ferske databaser — ikke i produksjon,
-///    som er nettopp der et manuelt skript kan bryte invarianten.
+///    Skriptet er re-kjørbart og hører i deploy-pipelinen.
 ///
 /// Skal etterkommerregelen rulles tilbake en dag, er det én linje: returner
 /// <c>alleErValgte</c> alene. Ikke slå de to uttrykkene sammen — da forsvinner

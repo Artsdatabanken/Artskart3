@@ -262,8 +262,8 @@ IF @DryRun = 1
 ELSE
 BEGIN
     RAISERROR('', 0, 1) WITH NOWAIT;
-    RAISERROR('NESTE STEG: bygg ObservationEntityIndex med', 0, 1) WITH NOWAIT;
-    RAISERROR('  Scripts/BackfillOceanAndSvalbardAreas.sql med @UtfoerSletting = 0', 0, 1) WITH NOWAIT;
+    RAISERROR('NESTE STEG: legg de berorte postene i dbo.ReprocessQueue og kjor import-nightly,', 0, 1) WITH NOWAIT;
+    RAISERROR('  som bygger ObservationEntityIndex for dem paa nytt.', 0, 1) WITH NOWAIT;
 END
 
 DROP TABLE IF EXISTS #Typer;

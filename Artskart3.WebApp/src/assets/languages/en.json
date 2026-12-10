@@ -258,7 +258,7 @@
     "artsdatabankenLinkAriaLabel": "Link to Artsdatabanken homepage",
     "logoAriaLabel": "Artsdatabanken logo symbol simplified visualization of a bird head",
     "cookieSettings": "Cookie settings",
-    "about": "About Artskart",
+    "about": "How to use and understand Artskart",
     "userProfile": "My user profile",
     "environment": {
       "test": "Test",
@@ -919,7 +919,7 @@
       "institution": "Data supplier",
       "speciesCount": "Number of distinct species",
       "taxonGroup": "Taxon group",
-      "share": "% of all registrations"
+      "share": "Distribution by taxon group"
     },
     "species": { "heading": "Species", "showing": "Showing {{shown}} of {{total}} species" },
     "years": { "heading": "Registrations per year", "showing": "Showing {{shown}} of {{total}} years" },
