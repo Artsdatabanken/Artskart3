@@ -40,8 +40,8 @@ describe('FilterUsageService', () => {
   });
 
   afterEach(() => {
-    httpMock.verify();
     vi.useRealTimers();
+    httpMock.verify();
   });
 
   it('reports the current filter as applied when it starts', () => {
