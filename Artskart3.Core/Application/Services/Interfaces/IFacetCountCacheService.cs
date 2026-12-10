@@ -47,6 +47,14 @@ public interface IFacetCountCacheService
         CancellationToken cancellationToken = default);
 
     /// <summary>
+    /// Antall observasjoner som treffer hele filteret, eller <c>null</c> dersom filteret
+    /// ikke kan besvares fra bufferen. Dekningen er den samme som for maskefasettene.
+    /// </summary>
+    Task<int?> TryGetTotalAsync(
+        IObservationFilter filter,
+        CancellationToken cancellationToken = default);
+
+    /// <summary>
     /// Antall registreringer per art og kategori for hele filteret, eller <c>null</c> når
     /// filteret har mer enn én aktiv dimensjon eller ellers ikke kan besvares herfra.
     /// </summary>

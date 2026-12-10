@@ -120,14 +120,20 @@ public class FacetCountCacheService : IFacetCountCacheService
     }
 
     /// <inheritdoc />
-    public async Task<int?> TryGetMaskCountAsync(
-        FacetMaskOption facet, bool value, IObservationFilter filter, CancellationToken cancellationToken = default)
+    public Task<int?> TryGetMaskCountAsync(
+        FacetMaskOption facet, bool value, IObservationFilter filter, CancellationToken cancellationToken = default) =>
+        _options.Enabled
+            ? TryGetSumAsync(FacetCountCacheDimensions.ResolveMaskFacet(facet, value, Kontekst(filter)), cancellationToken)
+            : Task.FromResult<int?>(null);
+
+    /// <inheritdoc />
+    public Task<int?> TryGetTotalAsync(IObservationFilter filter, CancellationToken cancellationToken = default) =>
+        _options.Enabled
+            ? TryGetSumAsync(FacetCountCacheDimensions.ResolveTotal(Kontekst(filter)), cancellationToken)
+            : Task.FromResult<int?>(null);
+
+    private async Task<int?> TryGetSumAsync(FacetLookup lookup, CancellationToken cancellationToken)
     {
-        if (!_options.Enabled)
-            return null;
-
-        var lookup = FacetCountCacheDimensions.ResolveMaskFacet(facet, value, Kontekst(filter));
-
         if (lookup.Level == FacetLookupLevel.NotCovered)
             return null;
 

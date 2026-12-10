@@ -286,10 +286,14 @@ public static class FacetCountCacheDimensions
     /// Ingen dimensjon brukes opp av fasetten selv, så her er to aktive dimensjoner
     /// fortsatt dekket.
     /// </summary>
-    public static FacetLookup ResolveMaskFacet(FacetMaskOption facet, bool value, CacheDimensionContext context)
-    {
-        var mask = SelectMask(facet, value, context.Filter);
+    public static FacetLookup ResolveMaskFacet(FacetMaskOption facet, bool value, CacheDimensionContext context) =>
+        ResolveSum(SelectMask(facet, value, context.Filter), context);
 
+    public static FacetLookup ResolveTotal(CacheDimensionContext context) =>
+        ResolveSum(FilterMask.Select(context.Filter), context);
+
+    private static FacetLookup ResolveSum(FilterMask.Selection mask, CacheDimensionContext context)
+    {
         if (!TryCollectOthers(context, excludeDimensionId: null, maxOthers: 2, out var others))
             return FacetLookup.NotCovered;
 

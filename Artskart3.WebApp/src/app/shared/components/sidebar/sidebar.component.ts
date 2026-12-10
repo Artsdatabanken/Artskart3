@@ -46,6 +46,7 @@ import { CadastralUnitSearchComponent } from '../cadastral-unit-search/cadastral
 import { CustomAreaControlComponent } from '../custom-area-control/custom-area-control.component';
 import { MapExtent, MapViewService } from '../../services/map-view/map-view.service';
 import { FacetBoolKey, FacetCountService, FacetDimensionKey } from '../../services/facet-count/facet-count.service';
+import { FilterTotalService } from '../../services/filter-total/filter-total.service';
 import { ViewPreferencesService } from '../../services/view-preferences/view-preferences.service';
 import { LoggingService } from '../../logging.service';
 import { MapControlTooltipDirective } from '../map.component/map-control-tooltip/map-control-tooltip.directive';
@@ -159,6 +160,7 @@ export class SidebarComponent {
   private readonly savedFilterService = inject(SavedFilterService);
   private readonly mapView = inject(MapViewService);
   protected readonly facetCounts = inject(FacetCountService);
+  protected readonly filterTotal = inject(FilterTotalService);
   protected readonly authService = inject(AuthService);
   private readonly logger = inject(LoggingService);
   private readonly host = inject<ElementRef<HTMLElement>>(ElementRef);

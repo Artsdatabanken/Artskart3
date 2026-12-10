@@ -466,6 +466,7 @@ public class SearchController : ControllerBase
     /// Tell også fylker, kommuner, havområder og Svalbard. Egen bryter fordi svaret
     /// nøkles på Fid og ikke på en bøtte-id.
     /// </param>
+    /// <param name="includeTotal">Tell også antallet som treffer hele filteret.</param>
     /// <param name="filter">Filteret slik det står i panelet.</param>
     /// <param name="cancellationToken">Avbrytelse.</param>
     [HttpPost("FacetCounts")]
@@ -476,6 +477,7 @@ public class SearchController : ControllerBase
         [FromQuery] string? dimensions = null,
         [FromQuery] string? boolFilters = null,
         [FromQuery] bool includeAreas = false,
+        [FromQuery] bool includeTotal = false,
         [FromBody] ObservationSearchFilterDto? filter = null,
         CancellationToken cancellationToken = default)
     {
@@ -489,9 +491,9 @@ public class SearchController : ControllerBase
         var dimensionKeys = SplitKeys(dimensions);
         var boolKeys = SplitKeys(boolFilters);
 
-        if (dimensionKeys.Count == 0 && boolKeys.Count == 0 && !includeAreas)
+        if (dimensionKeys.Count == 0 && boolKeys.Count == 0 && !includeAreas && !includeTotal)
         {
-            return BadRequest(new { error = "Oppgi minst én verdi i dimensions, boolFilters eller includeAreas." });
+            return BadRequest(new { error = "Oppgi minst én verdi i dimensions, boolFilters, includeAreas eller includeTotal." });
         }
 
         try
@@ -502,7 +504,7 @@ public class SearchController : ControllerBase
             }
 
             var result = await _facetCountService.GetFacetCountsAsync(
-                filter, dimensionKeys, boolKeys, includeAreas, cancellationToken);
+                filter, dimensionKeys, boolKeys, includeAreas, includeTotal, cancellationToken);
 
             return Ok(result);
         }

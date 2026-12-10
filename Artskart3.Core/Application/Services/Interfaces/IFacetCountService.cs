@@ -25,11 +25,13 @@ public interface IFacetCountService
     /// Om områdelistene skal telles. Egen bryter og ikke en dimensjonsnøkkel, fordi
     /// svaret nøkles på Fid og ikke på en bøtte-id.
     /// </param>
+    /// <param name="includeTotal">Om antallet som treffer hele filteret skal telles.</param>
     /// <param name="cancellationToken">Avbrytelse.</param>
     Task<FacetCountsResponseDto> GetFacetCountsAsync(
         IObservationFilter filter,
         IReadOnlyList<string> dimensionKeys,
         IReadOnlyList<string> boolKeys,
         bool includeAreas = false,
+        bool includeTotal = false,
         CancellationToken cancellationToken = default);
 }

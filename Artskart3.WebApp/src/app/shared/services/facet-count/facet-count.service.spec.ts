@@ -21,6 +21,7 @@ describe('FacetCountService', () => {
     dimensions: [{ key: 'taxonGroup', source: 'cache', buckets: [{ id: 8, count: 42 }] }],
     boolFilters: [{ key: 'withImages', whenTrue: 5, whenFalse: 95 }],
     areas: [{ fid: '50', count: 7976997 }],
+    total: null,
   };
 
   const settle = () => new Promise((resolve) => setTimeout(resolve, 300));

@@ -403,6 +403,17 @@ public class CountCacheScriptIntegrationTests : IAsyncLifetime
             (await MaskCountAsync("changedByAnnotation", true, hidden)).Should().Be(1, $"med {hidden}");
         }
 
+        (await TotalAsync(OwnMunicipalities())).Should().Be(5);
+        (await TotalAsync(OwnMunicipalities(HiddenObservationFilter.Include))).Should().Be(6);
+
+        var medBilde = OwnMunicipalities();
+        medBilde.WithImages = true;
+        (await TotalAsync(medBilde)).Should().Be(1);
+
+        var toFiltre = OwnMunicipalities();
+        toFiltre.TaxonGroupIds = [TaksongruppeA];
+        (await TotalAsync(toFiltre)).Should().BePositive();
+
         await AssertFacetCacheFollowsAreaCacheAsync(fasett.BuiltAt!.Value);
     }
 
@@ -480,6 +491,17 @@ public class CountCacheScriptIntegrationTests : IAsyncLifetime
         var live = await WithoutCache().AggregateFacetTotalAsync(
             new ResolvedFacetFilter(filter),
             FacetCountCacheDimensions.SelectMask(facet, value, filter));
+
+        fraBuffer.Should().Be(live);
+        return fraBuffer;
+    }
+
+    /// <summary>Totalen fra bufferen, etter en kontroll av at den ekte tellestien er enig.</summary>
+    private async Task<int?> TotalAsync(LocationSearchFilterDto filter)
+    {
+        var fraBuffer = await FacetService().TryGetTotalAsync(filter);
+        var live = await WithoutCache().AggregateFacetTotalAsync(
+            new ResolvedFacetFilter(filter), FilterMask.Select(filter));
 
         fraBuffer.Should().Be(live);
         return fraBuffer;
