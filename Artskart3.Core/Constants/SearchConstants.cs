@@ -67,8 +67,8 @@ public static class SearchConstants
     // Matrikkelenheter slås opp én og én mot Kartverket.
     public const int MaxCadastralUnitFilterSize = 20;
 
-    // Hvert historisk område er lokasjonene sine i HistoricalAreaLocation. Alle 443 i
-    // ett filter gir en delspørring på 12,6 millioner rader, kompilert på nytt hver gang.
+    // Hvert historisk område er lokasjonene sine i LocationAreas. Alle 443 i ett filter
+    // gir en delspørring på 13,6 millioner rader, kompilert på nytt hver gang.
     public const int MaxHistoricalAreaFilterSize = 20;
 
     // Et håndtegnet polygon har sjelden mer enn noen titalls hjørner. Grensen hindrer

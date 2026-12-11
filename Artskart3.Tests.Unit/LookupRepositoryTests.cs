@@ -247,9 +247,6 @@ public class LookupRepositoryTests
             CreateArea(3, "5401", "Tromsø", AreaType.Municipality, isCurrent: false, new DateTime(2021, 1, 6)),
             CreateArea(4, "55", "Troms", AreaType.County, isCurrent: true, new DateTime(2024, 1, 16)),
             CreateArea(5, "1234", "Vest-Tromsø", AreaType.Municipality, isCurrent: true, new DateTime(2024, 1, 17)));
-        context.Set<HistoricalAreaLocation>().AddRange(
-            new HistoricalAreaLocation { AreaId = 2, LocationId = 100 },
-            new HistoricalAreaLocation { AreaId = 3, LocationId = 100 });
         await context.SaveChangesAsync();
         var sut = new LookupRepository(context, NullLogger<LookupRepository>.Instance);
 
@@ -262,24 +259,6 @@ public class LookupRepositoryTests
             ObservationCount = (int?)null,
         });
         result.Single(a => a.Id == 1).ObservationCount.Should().Be(500);
-    }
-
-    /// <summary>
-    /// Uten koblinger ville et historisk område gitt et tomt søk. Det skal ikke kunne velges.
-    /// </summary>
-    [Fact]
-    public async Task SearchAreasAsync_LeavesOutHistoricalAreasWithoutLocations()
-    {
-        var context = CreateContext();
-        context.Set<Area>().AddRange(
-            CreateArea(1, "1902", "Tromsø", AreaType.Municipality, isCurrent: false, new DateTime(2019, 1, 29)),
-            CreateArea(2, "5501", "Tromsø", AreaType.Municipality, isCurrent: true, new DateTime(2024, 1, 17)));
-        await context.SaveChangesAsync();
-        var sut = new LookupRepository(context, NullLogger<LookupRepository>.Instance);
-
-        var result = await sut.SearchAreasAsync("tromsø", 10);
-
-        result.Select(a => a.Id).Should().Equal(2);
     }
 
     [Fact]

@@ -114,7 +114,8 @@ public class ImportOptions
     ///
     /// SETT DEN TRUE for en kjøring der <c>Area.ObservationCount</c> skal sammenlignes
     /// mot Artskart 2 — men vit at den da avviser poster som bare dekkes av et utgått
-    /// område. Se ForskjellerAK2OgAK3.md kap. 7n.
+    /// område, og at filteret på historiske områder mister de nye lokalitetene, siden det
+    /// leser koblingene i LocationAreas. Se ForskjellerAK2OgAK3.md kap. 7n.
     /// </summary>
     public bool CurrentAreasOnly { get; set; }
 

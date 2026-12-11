@@ -460,7 +460,6 @@ Assert-Perf 'Oppslag for omraadesoek' ($oppslagOmraade.Count -eq 1 -and $oppslag
 # Sjekken foer maalingen, mot et falskt API. Invoke-PerfApi i skriptets scope
 # skygger for modulens, saa Test-PerfHistoricalAreas kaller denne.
 $script:falskeOmraader = @{}
-$script:falskeTreff    = @{}
 function Invoke-PerfApi {
     param([string] $Path, [string] $Method, [object] $Body, [int] $TimeoutSec)
     if ($Path -match '^/api/Lookup/Areas/(\d+)$') {
@@ -468,29 +467,20 @@ function Invoke-PerfApi {
         if (-not $omraade) { throw 'Not Found' }
         return $omraade
     }
-    if ($Path -match '^/api/Lookup/Areas/Search\?search=([^&]+)') {
-        return ,@($script:falskeTreff[[uri]::UnescapeDataString($Matches[1])])
-    }
     throw "uventet sti $Path"
 }
 
 function Set-FalskeOmraader {
-    param([switch] $UtenLokasjoner, [int] $FeilFid)
+    param([int] $FeilFid)
     $script:falskeOmraader = @{}
-    $script:falskeTreff    = @{}
     foreach ($omraade in @($script:PerfHistoricalAreas.Values | ForEach-Object { $_.Areas })) {
         $fid = if ($omraade.Id -eq $FeilFid) { '9999' } else { $omraade.Fid }
-        $svar = [PSCustomObject]@{ id = $omraade.Id; fid = $fid; name = "omraade $($omraade.Id)"; isCurrent = $false }
-        $script:falskeOmraader[$omraade.Id] = $svar
-        $script:falskeTreff[$svar.name] = if ($UtenLokasjoner -and $omraade.Id -eq 244) { @() } else { @($svar) }
+        $script:falskeOmraader[$omraade.Id] = [PSCustomObject]@{ id = $omraade.Id; fid = $fid; name = "omraade $($omraade.Id)"; isCurrent = $false }
     }
 }
 
 Set-FalskeOmraader
 Assert-Perf 'Sjekk: alt paa plass' (Test-PerfHistoricalAreas 6>$null) 'avviste et gyldig oppsett'
-
-Set-FalskeOmraader -UtenLokasjoner
-Assert-Perf 'Sjekk: uten lokasjoner' (-not (Test-PerfHistoricalAreas 6>$null)) 'godtok et omraade uten lokasjoner'
 
 Set-FalskeOmraader -FeilFid 663
 Assert-Perf 'Sjekk: annen Fid' (-not (Test-PerfHistoricalAreas 6>$null)) 'godtok feil omraade'

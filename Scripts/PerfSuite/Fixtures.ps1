@@ -162,10 +162,10 @@ function New-PerfCadastralDimension {
 # omraader lukes ikke mot utsnittet, saa spoerringen kjoeres likevel.
 #
 # Area.Id er ikke garantert lik paa tvers av databaser. Run.ps1 sjekker derfor foer
-# maalingen at hvert omraade har forventet Fid og er historisk, og at det har
-# lokasjoner i HistoricalAreaLocation. Se Test-PerfHistoricalAreas.
+# maalingen at hvert omraade har forventet Fid og er historisk. Se
+# Test-PerfHistoricalAreas.
 #
-# Tallene er lokasjoner i HistoricalAreaLocation og observasjonene paa dem, maalt mot
+# Tallene er lokasjoner i omraadet og observasjonene paa dem, maalt mot
 # Artskart3TestMigrations 09.11.2026. De staar som dokumentasjon - koden bruker dem
 # ikke.
 $script:PerfHistoricalAreas = [ordered]@{
@@ -193,12 +193,7 @@ function New-PerfHistoricalAreaDimension {
 
 function Test-PerfHistoricalAreas {
     <#
-        Sjekker at de historiske omraadene er de $PerfHistoricalAreas mener, og at
-        HistoricalAreaLocation er bygget for dem.
-
-        Uten lokasjoner gir filteret et tomt svar, og laget ville maalt det i
-        stillhet. Omraadesoeket viser bare historiske omraader som har lokasjoner, saa
-        sjekken trenger ingen databasetilkobling.
+        Sjekker at de historiske omraadene er de $PerfHistoricalAreas mener.
     #>
     $omraader = @($script:PerfHistoricalAreas.Values | ForEach-Object { $_.Areas } | Sort-Object { $_.Id } -Unique)
 
@@ -209,19 +204,12 @@ function Test-PerfHistoricalAreas {
         if ($funnet.fid -ne $omraade.Fid -or $funnet.isCurrent) {
             $hva = if ($funnet.isCurrent) { 'gjeldende' } else { 'historisk' }
             "Area $($omraade.Id) er $hva $($funnet.fid) $($funnet.name), ikke historisk $($omraade.Fid)."
-            continue
-        }
-
-        $sok = [uri]::EscapeDataString($funnet.name)
-        $treff = @(Invoke-PerfApi -Path "/api/Lookup/Areas/Search?search=$sok&maxCount=50" -TimeoutSec 30 | ForEach-Object { $_ })
-        if (-not ($treff | Where-Object { $_.id -eq $omraade.Id })) {
-            "Area $($omraade.Id) ($($funnet.name)) har ingen lokasjoner i HistoricalAreaLocation."
         }
     }
 
     if ($feil) {
         $feil | ForEach-Object { Write-Host $_ -ForegroundColor Red }
-        Write-Host 'Kjoer Scripts/BuildHistoricalAreaLocations.sql mot databasen API-et bruker, eller rett omraadene i $PerfHistoricalAreas i Fixtures.ps1.' -ForegroundColor Red
+        Write-Host 'Rett omraadene i $PerfHistoricalAreas i Fixtures.ps1.' -ForegroundColor Red
         return $false
     }
     return $true

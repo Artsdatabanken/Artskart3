@@ -325,7 +325,7 @@ function New-PerfCaseMatrix {
     # Eget lag av samme grunn som matrikkelen - se New-PerfHistoricalAreaDimension.
     #
     # Historiske omraader gaar utenom begge tellebufferne og minnelageret for
-    # polygoner, og slaas opp via lokasjonene i HistoricalAreaLocation. De har alltid
+    # polygoner, og slaas opp via lokasjonene i LocationAreas. De har alltid
     # RECOMPILE, fordi et fylke har flere hundre ganger saa mange lokasjoner som en
     # kommune. Kombinasjonene er valgt etter kodestiene det treffer:
     #   omraade     omraadet blir en egen gren ved siden av de gjeldende omraadene,
