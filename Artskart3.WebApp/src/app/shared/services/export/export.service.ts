@@ -126,7 +126,6 @@ export class ExportService {
         if (job.status === CSV_EXPORT_STATUS.Complete) {
           this.alertService.showSuccess('', {
             heading: this.translate.instant('export.complete'),
-            autoDismissMs: 10000,
             link: {
               text: this.translate.instant('export.goToExport'),
               route: '/mittartskart',

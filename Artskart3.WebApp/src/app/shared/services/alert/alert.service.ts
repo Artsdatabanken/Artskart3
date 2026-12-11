@@ -10,7 +10,7 @@ export interface AlertLink {
 export interface AlertOptions {
   heading?: string;
   closable?: boolean;
-  /** Auto-dismiss delay in milliseconds. Defaults to 5000. Set to 0 to disable. */
+  /** Auto-dismiss delay in milliseconds. Defaults to 0, which keeps the alert open until closed. */
   autoDismissMs?: number;
   /** Optional link rendered below the message, navigates via Angular Router. */
   link?: AlertLink;
@@ -26,7 +26,7 @@ export interface AlertItem {
   link?: AlertLink;
 }
 
-const DEFAULT_AUTO_DISMISS_MS = 5000;
+const DEFAULT_AUTO_DISMISS_MS = 0;
 const MAX_VISIBLE = 3;
 
 @Injectable({
