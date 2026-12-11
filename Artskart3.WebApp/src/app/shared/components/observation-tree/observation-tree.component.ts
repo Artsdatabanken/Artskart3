@@ -18,6 +18,7 @@ import { LoggingService } from '@shared/logging.service';
 import { Tree, TreeItem, TreeItemGroup } from '@angular/aria/tree';
 import { TranslateModule, TranslateService } from '@ngx-translate/core';
 import { MeterUnitPipe } from '@shared/pipes/meter-unit.pipe';
+import { FormatNumberPipe } from '@shared/pipes/format-number.pipe';
 import { ObservationTreeNode, SpeciesQuery } from '../observation-list.component/observation-list.model';
 import { RegistrationMarkerComponent } from '../registration-marker/registration-marker.component';
 import { RiskCategoryBadgeComponent } from '../risk-category-badge/risk-category-badge.component';
@@ -34,6 +35,7 @@ import { TooltipComponent } from '../tooltip/tooltip.component';
     RiskCategoryBadgeComponent,
     TooltipComponent,
     MeterUnitPipe,
+    FormatNumberPipe,
   ],
   schemas: [CUSTOM_ELEMENTS_SCHEMA],
   selector: 'app-observation-tree',

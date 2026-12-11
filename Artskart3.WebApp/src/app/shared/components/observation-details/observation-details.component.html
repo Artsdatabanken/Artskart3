@@ -40,7 +40,7 @@
         <adb-icon class="previous-icon" name="keyboard-arrow-down" aria-hidden="true" />
         <span class="visually-hidden">{{ 'observationDetails.previous' | translate }}</span>
       </adb-icon-button>
-      <span role="status" aria-live="polite">{{ 'observationDetails.counter' | translate: { current: position(), total: count() } }}</span>
+      <span role="status" aria-live="polite">{{ 'observationDetails.counter' | translate: { current: position() | formatNumber: currentLanguage(), total: count() | formatNumber: currentLanguage() } }}</span>
       <adb-icon-button
         variant="tertiary"
         size="sm"

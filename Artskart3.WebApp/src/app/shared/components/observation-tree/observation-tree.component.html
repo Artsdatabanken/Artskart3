@@ -39,7 +39,7 @@
       <span class="label" [class.scientific]="node.scientific">
         {{ node.label }}
         @if (node.kind === 'status' || node.kind === 'species') {
-          ({{ node.count }})
+          ({{ node.count | formatNumber: translate.currentLang }})
         }
       </span>
       @if (node.kind === 'status' || node.kind === 'species') {
@@ -61,7 +61,7 @@
         }
       }
       @if (node.kind === 'group') {
-        <span class="group-detail">{{ 'observationList.registrations' | translate: { number: node.count } }}</span>
+        <span class="group-detail">{{ 'observationList.registrations' | translate: { number: node.count | formatNumber: translate.currentLang } }}</span>
         @if (node.statusSummary) {
           <span class="group-detail group-summary">{{ node.statusSummary }}</span>
         }

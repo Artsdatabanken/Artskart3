@@ -4,6 +4,7 @@ import { TranslateModule, TranslateService } from '@ngx-translate/core';
 import { LoggingService } from '@shared/logging.service';
 import { LocaleDatePipe } from '@shared/pipes/locale-date.pipe';
 import { MeterUnitPipe } from '@shared/pipes/meter-unit.pipe';
+import { FormatNumberPipe } from '@shared/pipes/format-number.pipe';
 import { ViewPreferencesService } from '@shared/services/view-preferences/view-preferences.service';
 import { ObservationSummaryRowDto } from '@shared/types/api.types';
 import { ObservationTreeComponent } from '../observation-tree/observation-tree.component';
@@ -22,7 +23,7 @@ import { ObservationPages } from './observation-pages';
 
 @Component({
   selector: 'app-observation-list',
-  imports: [TranslateModule, MeterUnitPipe, ObservationTreeComponent, LoadingIndicatorComponent],
+  imports: [TranslateModule, MeterUnitPipe, FormatNumberPipe, ObservationTreeComponent, LoadingIndicatorComponent],
   schemas: [CUSTOM_ELEMENTS_SCHEMA],
   templateUrl: './observation-list.component.html',
   styleUrl: './observation-list.component.css',
