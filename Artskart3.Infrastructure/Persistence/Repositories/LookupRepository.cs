@@ -352,9 +352,6 @@ public class LookupRepository : ILookupRepository
     /// Typeahead for fylker, kommuner og havområder, gjeldende og historiske. Treffer navnet
     /// hvor som helst, eller nummeret (Fid) fra starten, slik at «1902» finner Tromsø 1902.
     ///
-    /// Historiske områder tas bare med når de har lokasjoner i HistoricalAreaLocation. Er
-    /// tabellen ikke bygget, ville et valg ellers gitt et tomt søk uten forklaring.
-    ///
     /// Treff som begynner med søketeksten kommer først, deretter gjeldende før historiske.
     ///
     /// Historiske områder får ikke antall: Area.ObservationCount står fast fra da de var
@@ -379,7 +376,6 @@ public class LookupRepository : ILookupRepository
                 .AsNoTracking()
                 .Where(a => !a.IsDeleted
                     && SearchableAreaTypeIds.Contains(a.AreaTypeId)
-                    && (a.IsCurrent || _context.Set<HistoricalAreaLocation>().Any(h => h.AreaId == a.Id))
                     && (EF.Functions.Like(a.Name, contains) || EF.Functions.Like(a.Fid, startsWith)))
                 .OrderBy(a => EF.Functions.Like(a.Name, startsWith) ? 0 : 1)
                 .ThenBy(a => a.IsCurrent ? 0 : 1)

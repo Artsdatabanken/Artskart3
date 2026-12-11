@@ -50,11 +50,6 @@ namespace Artskart3.Workers.Import;
 /// hierarkiet, <c>ObservationEntityIndex</c> og de tre utledede kolonnene på
 /// <c>Observation</c> per runde. Migrasjon 20260702113806 var førstegangsbygget.
 ///
-/// HistoricalAreaLocation hører derimot ikke der — den bygges av
-/// Scripts/BuildHistoricalAreaLocations.sql, og kjøres fra <c>KjørEtterarbeid</c>
-/// nedenfor. Nye lokasjoner må kobles til de historiske områdene de ligger i, ellers
-/// mangler de i filteret på historiske områder.
-///
 /// DE DENORMALISERTE KOLONNENE MÅ OGSÅ TØMMES, IKKE BARE FYLLES
 /// ObservationEntityIndex bærer kopier av verdier fra Observation — LocationId,
 /// MonthCollected, RegistrationStatusId, HasMediaFiles, de fem bool-flaggene,
@@ -623,19 +618,6 @@ public class ImportJob
         catch (Exception feil)
         {
             _logger.LogError(feil, "Tellingene ble ikke oppdatert. Importen er uberørt.");
-        }
-
-        // Uavhengig av bufferne — ingen av byggeskriptene deres leser tabellen — så
-        // rekkefølgen mot dem er fri.
-        try
-        {
-            await _buffere.ByggHistoriskeOmrådekoblingerAsync(cancellationToken);
-        }
-        catch (Exception feil)
-        {
-            _logger.LogError(feil,
-                "HistoricalAreaLocation ble ikke bygget. Filteret pa historiske omrader "
-                + "mangler da de nye lokalitetene.");
         }
 
         // SIST, OG DET TAR TID: målt 827 s + 632 s over 134,7 mill. indeksrader.

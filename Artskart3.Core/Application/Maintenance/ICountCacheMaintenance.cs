@@ -48,13 +48,4 @@ public interface ICountCacheMaintenance
     /// altså omtrent 24 minutter.
     /// </summary>
     Task ByggOmAsync(CancellationToken cancellationToken);
-
-    /// <summary>
-    /// Bygger <c>HistoricalAreaLocation</c> på nytt.
-    ///
-    /// Nye lokaliteter må kobles til de historiske områdene de ligger i, ellers mangler
-    /// de i filteret på historiske områder. Uavhengig av tellebufferne — ingen av
-    /// byggeskriptene deres leser tabellen — så rekkefølgen mot dem er fri.
-    /// </summary>
-    Task ByggHistoriskeOmrådekoblingerAsync(CancellationToken cancellationToken);
 }

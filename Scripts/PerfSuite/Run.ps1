@@ -284,14 +284,14 @@ if ($brukerKartverket) {
     Write-Host "Kartverket-stubben svarer paa port $KartverketPort." -ForegroundColor DarkGray
 }
 
-# Uten HistoricalAreaLocation ville casene med historiske omraader maalt et tomt svar.
+# Area.Id varierer mellom databaser, og et feil omraade ville maalt noe annet enn casen sier.
 $brukerHistoriske = @($cases | Where-Object { $_.Filter -and $_.Filter.ContainsKey('historicalAreaIds') }).Count -gt 0
 if ($brukerHistoriske) {
     if (-not (Test-PerfHistoricalAreas)) {
         if ($brukerKartverket) { Stop-PerfKartverketStub }
         exit 1
     }
-    Write-Host 'De historiske omraadene har lokasjoner i HistoricalAreaLocation.' -ForegroundColor DarkGray
+    Write-Host 'De historiske omraadene er de Fixtures.ps1 forventer.' -ForegroundColor DarkGray
 }
 
 $results   = [System.Collections.Generic.List[object]]::new()

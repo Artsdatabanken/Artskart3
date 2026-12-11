@@ -10,7 +10,8 @@ namespace Artskart3.Infrastructure.Persistence.QueryBuilders;
 /// <summary>
 /// Områdevalgene som slås opp via lokasjonene i stedet for ObservationEntityIndex:
 /// matrikkelenheter, som er lokasjons-ID-er utledet av Kartverkets geometri, og
-/// historiske områder, som er koblet til lokasjonene i HistoricalAreaLocation.
+/// historiske områder, som indekstabellen ikke har, men som er koblet til lokasjonene i
+/// LocationAreas.
 ///
 /// Matrikkelenhetene sendes som én JSON-parameter. Det samme gjør kanten til et oppdelt
 /// egendefinert område, som bæres som matrikkelenhetene, med mindre den er lagret: da blir
@@ -106,6 +107,6 @@ public sealed record LocationSelection(int[]? CadastralLocationIds, int[]? Histo
         var areaIds = HistoricalAreaIds;
         return areaIds == null
             ? null
-            : context.Set<HistoricalAreaLocation>().Where(h => areaIds.Contains(h.AreaId)).Select(h => h.LocationId);
+            : LocationAreaLinks.LocationIdsIn(context, areaIds);
     }
 }
