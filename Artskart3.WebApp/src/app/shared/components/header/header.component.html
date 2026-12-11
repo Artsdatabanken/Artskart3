@@ -38,6 +38,22 @@
             {{ 'header.environment.' + runtimeEnvironment.environmentName | translate }}
           </span>
         }
+        <div class="nav-links">
+          <a routerLink="/mittartskart" role="menuitem" (click)="closeUserMenu()">
+            {{ 'mittArtskart.title' | translate }}
+          </a>
+          <a
+            [href]="aboutUrl"
+            class="adb-link adb-link--external"
+            role="menuitem"
+            target="_blank"
+            rel="noopener noreferrer"
+            (click)="onExternalLinkClick()"
+          >
+            {{ 'header.about' | translate }}
+            <span class="adb-sr-only">{{ 'feedback.opensInNewTab' | translate }}</span>
+          </a>
+        </div>
       </div>
       <nav class="nav-menu" [class.open]="isMenuOpen" [attr.aria-label]="'header.mainNavigationAriaLabel' | translate">
         @for (item of menuItems(); track item.label) {
@@ -117,40 +133,10 @@
       @if (!isMenuOpen) {
         @if (authService.sessionResolved() && authService.isAnonymous()) {
           <div class="user-control">
-            <button
-              #userMenuButton
-              type="button"
-              class="header-btn language-btn"
-              [attr.aria-label]="'header.userMenuAriaLabel' | translate"
-              [attr.aria-haspopup]="'menu'"
-              [attr.aria-expanded]="isUserMenuOpen"
-              (click)="toggleUserMenu()"
-            >
+            <button type="button" class="header-btn" (click)="authService.login()">
               <adb-icon name="person" aria-hidden="true" />
               {{ 'header.login' | translate }}
-              <adb-icon class="dropdown-icon" name="keyboard-arrow-down" aria-hidden="true" [class.dropdown-open]="isUserMenuOpen" />
             </button>
-            @if (isUserMenuOpen) {
-              <div class="user-dropdown" role="menu">
-                <a
-                  [href]="aboutUrl"
-                  class="user-dropdown-item"
-                  role="menuitem"
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  (click)="onExternalLinkClick()"
-                >
-                  <span class="adb-link adb-link--external">{{ 'header.about' | translate }}</span>
-                  <span class="adb-sr-only">{{ 'feedback.opensInNewTab' | translate }}</span>
-                </a>
-                <a routerLink="/mittartskart" class="user-dropdown-item" role="menuitem" (click)="closeUserMenu()">
-                  {{ 'mittArtskart.title' | translate }}
-                </a>
-                <adb-button variant="tertiary" size="sm" (click)="authService.login(); closeUserMenu()" role="menuitem">
-                  {{ 'header.login' | translate }}
-                </adb-button>
-              </div>
-            }
           </div>
         }
         @if (authService.isAuthenticated()) {
@@ -160,6 +146,7 @@
               class="header-btn language-btn"
               (click)="toggleUserMenu()"
               [attr.aria-label]="'header.userMenuAriaLabel' | translate"
+              aria-haspopup="menu"
               [attr.aria-expanded]="isUserMenuOpen"
             >
               <adb-icon name="person" aria-hidden="true" />
@@ -169,20 +156,6 @@
 
             @if (isUserMenuOpen) {
               <div class="user-dropdown" role="menu">
-                <a
-                  [href]="aboutUrl"
-                  class="user-dropdown-item"
-                  role="menuitem"
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  (click)="onExternalLinkClick()"
-                >
-                  <span class="adb-link adb-link--external">{{ 'header.about' | translate }}</span>
-                  <span class="adb-sr-only">{{ 'feedback.opensInNewTab' | translate }}</span>
-                </a>
-                <a routerLink="/mittartskart" class="user-dropdown-item" role="menuitem" (click)="closeUserMenu()">
-                  {{ 'mittArtskart.title' | translate }}
-                </a>
                 <a
                   [href]="userProfileUrl"
                   class="user-dropdown-item"
@@ -270,6 +243,10 @@
             <div class="mobile-menu-divider" role="separator"></div>
           </ng-container>
         }
+        <a routerLink="/mittartskart" class="mobile-menu-item" (click)="onMenuItemClick()">
+          {{ 'mittArtskart.title' | translate }}
+        </a>
+        <div class="mobile-menu-divider" role="separator"></div>
         <a [href]="aboutUrl" class="mobile-menu-item" target="_blank" rel="noopener noreferrer" (click)="onExternalLinkClick()">
           <span class="adb-link adb-link--external">{{ 'header.about' | translate }}</span>
           <span class="adb-sr-only">{{ 'feedback.opensInNewTab' | translate }}</span>
@@ -278,10 +255,6 @@
         <button type="button" class="mobile-menu-item mobile-menu-item-button" (click)="openCookieSettings()">
           {{ 'header.cookieSettings' | translate }}
         </button>
-        <div class="mobile-menu-divider" role="separator"></div>
-        <a routerLink="/mittartskart" class="mobile-menu-item" (click)="onMenuItemClick()">
-          {{ 'mittArtskart.title' | translate }}
-        </a>
         <div class="mobile-menu-divider" role="separator"></div>
         @if (authService.isAuthenticated()) {
           <a [href]="userProfileUrl" class="mobile-menu-item" target="_blank" rel="noopener noreferrer" (click)="onExternalLinkClick()">
