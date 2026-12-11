@@ -460,13 +460,13 @@ export class AreasService {
   /**
    * Bygger GeoJSON-features med kun polygon-omriss for valgte områder (ingen centroid-markører).
    */
-  buildOverlayFeatures(areas: AreaMarkerDto[], selectedFids: string[]): unknown[] {
+  buildOverlayFeatures(areas: AreaMarkerDto[], selectedFids: string[], strokeWidth = 4): unknown[] {
     if (!selectedFids.length || !areas.length) return [];
 
     const fidSet = new Set(selectedFids);
     return areas
       .filter((area) => area.fid && fidSet.has(area.fid))
-      .flatMap((area) => this.buildOutlineFeature(area.wktsPolygon, { id: area.id, name: area.name, fid: area.fid }, 4) ?? []);
+      .flatMap((area) => this.buildOutlineFeature(area.wktsPolygon, { id: area.id, name: area.name, fid: area.fid }, strokeWidth) ?? []);
   }
 
   buildCadastralUnitOverlayFeatures(cadastralUnits: CadastralUnitDto[]): unknown[] {

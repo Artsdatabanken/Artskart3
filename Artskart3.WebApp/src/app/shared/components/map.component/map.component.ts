@@ -31,6 +31,7 @@ import { catchError, debounceTime, map as rxMap, finalize, switchMap, takeUntil,
 import { AreasService, LocationPoint, LocationSearchFilter } from '@core/services/areas/areas.service';
 import { LocationCountResult } from '@shared/types/api.types';
 import { AreaMarkerDto } from '@shared/types/api.types'
+import { AreaTypeId } from '@shared/models/area/area-marker.model';
 import { MapLayerDto } from '@shared/types/api.types';
 import { ZoomConfig } from '@shared/helpers/zoom/zoom-config';
 import { registrationStatusFromTags } from '@shared/helpers/registration-status/registration-status';
@@ -1966,6 +1967,15 @@ export class MapComponent implements AfterViewInit, OnDestroy {
 
     const countyAreas = this.geometryCacheByApiZoom.get(ApiZoomLevel.Counties) ?? [];
     const municipalityAreas = this.geometryCacheByApiZoom.get(ApiZoomLevel.Municipalities) ?? [];
+    const zoom = this.map.getCamera().zoom ?? ZoomConfig.DEFAULT_ZOOM_LEVEL;
+    const showLocations = this.locationsAtAllZooms() || ZoomConfig.getApiZoomLevel(zoom) === ApiZoomLevel.LocationPoints;
+    const havetAreas = showLocations
+      ? [...new Map(
+          [...countyAreas, ...municipalityAreas]
+            .filter((area) => area.areaTypeId === AreaTypeId.OceanArea && area.fid != null)
+            .map((area) => [area.fid!, area]),
+        ).values()]
+      : [];
 
     const parentCountyFids =
       municipalityIds.length > 0
@@ -1982,9 +1992,14 @@ export class MapComponent implements AfterViewInit, OnDestroy {
     const countyLevelFids = [...new Set([...countyIds, ...selectedOceanAreaFids, ...parentCountyFids])];
     const countyFeatures = this.areasService.buildOverlayFeatures(countyAreas, countyLevelFids);
     const municipalityFeatures = this.areasService.buildOverlayFeatures(municipalityAreas, municipalityIds);
+    const havetBoundaryFeatures = this.areasService.buildOverlayFeatures(
+      havetAreas,
+      havetAreas.map((area) => area.fid!),
+      1.5,
+    );
     const combined = JSON.stringify({
       type: 'FeatureCollection',
-      features: [...countyFeatures, ...municipalityFeatures, ...this.cadastralUnitFeatures(), ...this.restrictedAreaFeatures()],
+      features: [...countyFeatures, ...municipalityFeatures, ...havetBoundaryFeatures, ...this.cadastralUnitFeatures(), ...this.restrictedAreaFeatures()],
     });
 
     // Runs on every camera move, and redrawing a large protected area is slow.
