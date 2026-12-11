@@ -251,6 +251,7 @@ public class SearchRepository : ISearchRepository
                 o.Id,
                 o.BasisOfRecordId,
                 o.BehaviorId,
+                o.RegistrationStatusId,
                 Dataset = _context.Set<Organization>()
                     .Where(org => org.Id == o.DatasetOrgId && !org.IsDeleted)
                     .Select(org => org.Name)
@@ -273,6 +274,7 @@ public class SearchRepository : ISearchRepository
 
             observation.BasisOfRecordId = c.BasisOfRecordId;
             observation.BehaviorId = c.BehaviorId;
+            observation.RegistrationStatusId = c.RegistrationStatusId;
             observation.Dataset = c.Dataset;
             observation.CountyId = c.CountyId;
             observation.IndividualCount = c.IndividualCount;

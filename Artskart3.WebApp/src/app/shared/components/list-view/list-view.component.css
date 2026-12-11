@@ -147,9 +147,15 @@
   }
 }
 
-/* The table fills its container; 1% makes this column only as wide as its content. */
-.observation-column {
+/* The table fills its container; 1% makes these columns only as wide as their content. */
+.observation-column,
+.registration-status-column {
   width: 1%;
+}
+
+.status-marker {
+  display: flex;
+  width: fit-content;
 }
 
 .observation-actions {

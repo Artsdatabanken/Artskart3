@@ -344,6 +344,8 @@
   },
   "listView": {
     "showObservation": "Show observation",
+    "registrationStatus": "Type",
+    "registrationStatusTooltip": "Registration type: {{status}}",
     "showDetails": "View details",
     "showOnMap": "Show on map",
     "name": "Species name",

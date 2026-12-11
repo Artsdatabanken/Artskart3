@@ -344,6 +344,8 @@
   },
   "listView": {
     "showObservation": "Vis funn",
+    "registrationStatus": "Type",
+    "registrationStatusTooltip": "Registreringstype: {{status}}",
     "showDetails": "Se funn",
     "showOnMap": "Vis i kart",
     "name": "Populærnavn (nb)",

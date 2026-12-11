@@ -28,6 +28,8 @@ public record ObservationDto
 
     public int? BehaviorId { get; set; }
 
+    public int RegistrationStatusId { get; set; }
+
     public string? IndividualCount { get; set; }
 
     public string? Collector { get; set; }

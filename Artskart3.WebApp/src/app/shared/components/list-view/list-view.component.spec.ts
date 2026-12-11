@@ -9,6 +9,7 @@ import { provideRouter, Router } from '@angular/router';
 import { ListViewComponent } from './list-view.component';
 import { FilterStateService } from '../../services/filter-state/filter-state.service';
 import { RiskCategoryBadgeComponent } from '../risk-category-badge/risk-category-badge.component';
+import { RegistrationMarkerComponent } from '../registration-marker/registration-marker.component';
 import { MapViewService } from '../../services/map-view/map-view.service';
 import { ObservationDto } from '../../types/api.types';
 import { ListObservationDetailsComponent } from '../list-observation-details/list-observation-details.component';
@@ -138,6 +139,7 @@ describe('ListViewComponent', () => {
       Array.from(fixture.nativeElement.querySelectorAll(selector) as NodeListOf<HTMLElement>, (cell) => cell.textContent?.trim());
     expect(texts('thead th')).toEqual([
       'listView.showObservation',
+      'listView.registrationStatus',
       'listView.name',
       'listView.scientificName',
       'listView.author',
@@ -155,7 +157,7 @@ describe('ListViewComponent', () => {
       'listView.institution',
       'listView.dataset',
     ]);
-    expect(texts('tbody td').slice(6)).toEqual([
+    expect(texts('tbody td').slice(7)).toEqual([
       'Menneskelig observasjon',
       '3',
       'Død',
@@ -190,8 +192,33 @@ describe('ListViewComponent', () => {
     const cells = Array.from(fixture.nativeElement.querySelectorAll('tbody td') as NodeListOf<HTMLElement>, (cell) =>
       cell.textContent?.trim(),
     );
-    expect(cells[1]).toBe('munk');
-    expect([cells[4], cells[5], cells[6], cells[8]]).toEqual(['', '', '', '']);
+    expect(cells[2]).toBe('munk');
+    expect([cells[5], cells[6], cells[7], cells[9]]).toEqual(['', '', '', '']);
+  });
+
+  it('shows the registration status as a marker named in the interface language, with a tooltip', async () => {
+    const translate = TestBed.inject(TranslateService);
+    translate.setTranslation('en', {
+      observationList: { found: 'Found', absent: 'Not found', notRecovered: 'Not recovered' },
+      listView: { registrationStatusTooltip: 'Registration type: {{status}}' },
+    });
+    translate.use('en');
+    await respond([
+      { id: 1, registrationStatusId: 2 },
+      { id: 2, registrationStatusId: 3 },
+      { id: 3, registrationStatusId: 1 },
+    ]);
+
+    const markers = fixture.debugElement.queryAll(By.directive(RegistrationMarkerComponent));
+    expect(markers.map((marker) => marker.injector.get(RegistrationMarkerComponent).status())).toEqual([
+      'absent',
+      'notRecovered',
+      'found',
+    ]);
+    expect(markers.map((marker) => marker.nativeElement.getAttribute('aria-label'))).toEqual(['Not found', 'Not recovered', 'Found']);
+    const cell = markers[0].nativeElement.closest('td') as HTMLElement;
+    expect(cell.lang).toBe('en');
+    expect(cell.querySelector('app-tooltip')?.textContent?.trim()).toBe('Registration type: Not found');
   });
 
   describe('show on map link', () => {
