@@ -7,6 +7,18 @@ import { LanguageService } from '../../services/languages/language.service';
 import { HeaderComponent } from './header.component';
 
 describe('HeaderComponent', () => {
+  beforeEach(() => {
+    const root = document.documentElement;
+    const theme = root.getAttribute('data-theme');
+    vi.stubGlobal('matchMedia', () => ({ matches: false }));
+
+    onTestFinished(() => {
+      vi.unstubAllGlobals();
+      if (theme === null) root.removeAttribute('data-theme');
+      else root.setAttribute('data-theme', theme);
+    });
+  });
+
   function renderHeader(authenticated: boolean) {
     const authService = {
       sessionResolved: () => true,
