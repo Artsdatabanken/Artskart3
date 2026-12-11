@@ -429,7 +429,8 @@
       "moving": "Forflytning",
       "possiblereproductive": "Mulig Reproduksjon",
       "reproductive": "Reproduksjon",
-      "stationary": "Stasjonær"
+      "stationary": "Stasjonær",
+      "unrecognised": "Ukjent"
     },
     "basisOfRecords": "Funntyper",
     "basisOfRecordName": {

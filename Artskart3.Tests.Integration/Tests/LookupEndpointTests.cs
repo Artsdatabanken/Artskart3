@@ -138,6 +138,38 @@ public class LookupEndpointTests : IAsyncLifetime
         doc.RootElement.ValueKind.Should().Be(JsonValueKind.Array);
     }
 
+    [Fact]
+    public async Task GetBehaviors_OmitsBehaviorsWithoutObservations()
+    {
+        int[] ids = [930201, 930202, 930203];
+        using (var scope = _factory.Services.CreateScope())
+        {
+            var context = scope.ServiceProvider.GetRequiredService<ArtskartDbContext>();
+            context.Set<Behavior>().AddRange(
+                new Behavior { Id = ids[0], Name = "TestMedFunn", Variants = "TestMedFunn", ObservationCount = 5 },
+                new Behavior { Id = ids[1], Name = "TestNullFunn", Variants = "TestNullFunn", ObservationCount = null },
+                new Behavior { Id = ids[2], Name = "TestNullteFunn", Variants = "TestNullteFunn", ObservationCount = 0 });
+            await context.SaveChangesAsync();
+        }
+
+        try
+        {
+            var response = await _client.GetAsync("/api/Lookup/Behaviors");
+
+            response.StatusCode.Should().Be(HttpStatusCode.OK);
+            var returnedIds = (await response.Content.ReadFromJsonAsync<JsonElement>())
+                .EnumerateArray().Select(e => e.GetProperty("id").GetInt32()).ToList();
+            returnedIds.Should().Contain(ids[0]);
+            returnedIds.Should().NotContain([ids[1], ids[2]]);
+        }
+        finally
+        {
+            using var scope = _factory.Services.CreateScope();
+            var context = scope.ServiceProvider.GetRequiredService<ArtskartDbContext>();
+            await context.Set<Behavior>().Where(b => ids.Contains(b.Id)).ExecuteDeleteAsync();
+        }
+    }
+
     // -----------------------------------------------------------------------
     // GET /api/Lookup/Institutions
     // -----------------------------------------------------------------------

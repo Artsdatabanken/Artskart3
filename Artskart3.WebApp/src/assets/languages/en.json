@@ -429,7 +429,8 @@
       "moving": "In transit",
       "possiblereproductive": "Possible Reproductive",
       "reproductive": "Reproductive",
-      "stationary": "Stationary"
+      "stationary": "Stationary",
+      "unrecognised": "Unrecognised"
     },
     "basisOfRecords": "Basis of Records",
     "basisOfRecordName": {
