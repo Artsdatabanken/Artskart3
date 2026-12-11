@@ -2,6 +2,7 @@ import { TestBed } from '@angular/core/testing';
 import { provideRouter } from '@angular/router';
 import { provideTranslateService } from '@ngx-translate/core';
 import { of } from 'rxjs';
+import '@artsdatabanken/components';
 import { AuthService } from '../../services/auth/auth.service';
 import { LanguageService } from '../../services/languages/language.service';
 import { HeaderComponent } from './header.component';
