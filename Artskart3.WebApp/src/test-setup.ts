@@ -29,6 +29,16 @@ beforeEach(() => {
   });
 });
 
+// jsdom keeps focus on an element inside a removed shadow host, which leaves document.activeElement null for every
+// later test. Focusing and removing a light-DOM element clears it.
+beforeEach(() => {
+  if (typeof document === 'undefined' || document.activeElement !== null || !document.body) return;
+  const focusReset = document.createElement('input');
+  document.body.append(focusReset);
+  focusReset.focus();
+  focusReset.remove();
+});
+
 // Newer Node versions ship a global localStorage that shadows jsdom's and is undefined without --localstorage-file
 // Required if running Node version 26
 if (typeof globalThis.localStorage === 'undefined') {
