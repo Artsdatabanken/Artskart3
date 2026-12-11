@@ -8,7 +8,7 @@ using Microsoft.Extensions.Logging;
 namespace Artskart3.Infrastructure.Maintenance;
 
 /// <summary>
-/// Kjører byggeskriptene for tellebufferne og <c>HistoricalAreaLocation</c>.
+/// Kjører byggeskriptene for tellebufferne.
 ///
 /// SAMME SKRIPT SOM MIGRASJONENE, lest som innebygde ressurser. Kopieres SQL-en inn
 /// her i stedet, driver de to fra hverandre ved første rettelse — og da bygger
@@ -28,7 +28,6 @@ public class CountCacheMaintenance : ICountCacheMaintenance
     private const string OmrådeSkript = "Artskart3.Infrastructure.Scripts.BuildAreaCountCache.sql";
     private const string LokasjonSkript = "Artskart3.Infrastructure.Scripts.BuildLocationCountCache.sql";
     private const string FasettSkript = "Artskart3.Infrastructure.Scripts.BuildFacetCountCache.sql";
-    private const string HistoriskSkript = "Artskart3.Infrastructure.Scripts.BuildHistoricalAreaLocations.sql";
 
     private const string OmrådeTilstand = "dbo.AreaCountCacheState";
     private const string LokasjonTilstand = "dbo.LocationCountCacheState";
@@ -132,9 +131,6 @@ public class CountCacheMaintenance : ICountCacheMaintenance
         await KjørSkriptAsync("lokasjonsbufferen", LokasjonSkript, cancellationToken);
         await KjørSkriptAsync("fasettbufferen", FasettSkript, cancellationToken);
     }
-
-    public Task ByggHistoriskeOmrådekoblingerAsync(CancellationToken cancellationToken) =>
-        KjørSkriptAsync("historiske omradekoblinger", HistoriskSkript, cancellationToken);
 
     /// <returns>Om markøren sto urørt og bufferen ble satt til Ready.</returns>
     private async Task<bool> SettReadyAsync(string tilstandstabell, CancellationToken cancellationToken)

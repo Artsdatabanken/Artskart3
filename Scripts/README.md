@@ -1,8 +1,8 @@
 # Scripts
 
 Operative skript som kjøres for hånd. Ingenting her er del av release-pipelinen.
-Byggeskriptene for tellebufferne og `BuildHistoricalAreaLocations.sql` kjøres i
-tillegg av workeren etter importen, som innebygde ressurser.
+Byggeskriptene for tellebufferne kjøres i tillegg av workeren etter importen, som
+innebygde ressurser.
 
 Kolonnen **Skriver** er det viktigste i tabellen. Alt som bare leser er trygt å
 kjøre når som helst; alt som skriver skal avklares først, og mot hvilken instans.

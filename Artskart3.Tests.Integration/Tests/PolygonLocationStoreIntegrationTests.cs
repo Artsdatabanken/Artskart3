@@ -187,8 +187,7 @@ public class PolygonLocationStoreIntegrationTests : IAsyncLifetime
     [Fact]
     public async Task Historisk_omraade_gir_begge_stier_samme_polygoner()
     {
-        const int historiskOmraade = 986110;
-        await LeggTilHistoriskOmraadeAsync(historiskOmraade, _myr.Id);
+        var historiskOmraade = await HistoricalAreaSeed.AddAsync(_context, "986110", _myr.Id);
 
         try
         {
@@ -198,7 +197,7 @@ public class PolygonLocationStoreIntegrationTests : IAsyncLifetime
         }
         finally
         {
-            await _context.Set<HistoricalAreaLocation>().Where(h => h.AreaId == historiskOmraade).ExecuteDeleteAsync();
+            await HistoricalAreaSeed.RemoveAsync(_context, historiskOmraade);
         }
     }
 
@@ -209,8 +208,7 @@ public class PolygonLocationStoreIntegrationTests : IAsyncLifetime
     [Fact]
     public async Task Historisk_omraade_og_matrikkelenhet_gir_begge_stier_samme_polygoner()
     {
-        const int historiskOmraade = 986111;
-        await LeggTilHistoriskOmraadeAsync(historiskOmraade, _sensitivRute.Id);
+        var historiskOmraade = await HistoricalAreaSeed.AddAsync(_context, "986111", _sensitivRute.Id);
 
         try
         {
@@ -222,20 +220,19 @@ public class PolygonLocationStoreIntegrationTests : IAsyncLifetime
         }
         finally
         {
-            await _context.Set<HistoricalAreaLocation>().Where(h => h.AreaId == historiskOmraade).ExecuteDeleteAsync();
+            await HistoricalAreaSeed.RemoveAsync(_context, historiskOmraade);
         }
     }
 
     /// <summary>
-    /// Fylles HistoricalAreaLocation etter oppstart, har bare databasen lokasjonene. Et
+    /// Et område som blir historisk etter oppstart, har bare databasen lokasjonene for. Et
     /// tomt svar her ville gitt et område som kan velges, men ingen polygoner på kartet.
     /// </summary>
     [Fact]
     public async Task Historisk_omraade_lagt_til_etter_byggingen_gir_null()
     {
-        const int historiskOmraade = 986119;
         var minnelager = await MinnelagerAsync();
-        await LeggTilHistoriskOmraadeAsync(historiskOmraade, _myr.Id);
+        var historiskOmraade = await HistoricalAreaSeed.AddAsync(_context, "986119", _myr.Id);
 
         try
         {
@@ -244,15 +241,8 @@ public class PolygonLocationStoreIntegrationTests : IAsyncLifetime
         }
         finally
         {
-            await _context.Set<HistoricalAreaLocation>().Where(h => h.AreaId == historiskOmraade).ExecuteDeleteAsync();
+            await HistoricalAreaSeed.RemoveAsync(_context, historiskOmraade);
         }
-    }
-
-    private async Task LeggTilHistoriskOmraadeAsync(int areaId, int locationId)
-    {
-        await _context.Set<HistoricalAreaLocation>().Where(h => h.AreaId == areaId).ExecuteDeleteAsync();
-        _context.Set<HistoricalAreaLocation>().Add(new HistoricalAreaLocation { AreaId = areaId, LocationId = locationId });
-        await _context.SaveChangesAsync();
     }
 
     [Fact]

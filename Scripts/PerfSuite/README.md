@@ -91,9 +91,6 @@ database gir misvisende tall. Vi bruker `Artskart3IndexProdLikeTestMigrations`:
 API-et må også startes mot Kartverket-stubben, ellers stopper kjøringen før den
 måler noe. Se [Matrikkelenheter og Kartverket-stubben](#matrikkelenheter-og-kartverket-stubben).
 
-Databasen må dessuten ha `HistoricalAreaLocation` bygget med
-`Scripts/BuildHistoricalAreaLocations.sql`. Se [Historiske områder](#historiske-områder).
-
 ```powershell
 # Se hva matrisen dekker uten å måle noe
 ./Scripts/PerfSuite/Run.ps1 -ListOnly
@@ -435,7 +432,7 @@ case-nøklene til de andre lagene og gamle baselinjer står.
 | `x2` | Bærum + Asker før 2020 (241, 366) | | |
 | `utenfor` | Troms og Finnmark (669), ingen lokasjoner i `oslo` | 366 098 | 3 122 475 |
 
-Tallene er lokasjoner i `HistoricalAreaLocation` og observasjonene på dem, målt mot
+Tallene er lokasjoner i området og observasjonene på dem, målt mot
 `Artskart3TestMigrations` 09.11.2026. Alle unntatt `utenfor` ligger helt innenfor
 `oslo`-utsnittet. `utenfor` måler at et historisk område ikke lukes mot
 kartutsnittet: spørringen kjøres selv om svaret blir tomt.
@@ -449,13 +446,11 @@ alene. `Locations` og `LocationPolygons` kjører laget bare på `oslo`. Polygone
 går til databasen, siden minnelageret ikke dekker historiske områder.
 `oppslag:omraadesoek` måler typeahead-søket med to tegn.
 
-### Tabellen må være bygget
+### Områdene sjekkes først
 
-Area.Id er ikke garantert lik på tvers av databaser, og uten rader i
-`HistoricalAreaLocation` gir filteret et tomt svar. Før noe måles, slår `Run.ps1`
-derfor opp hvert område i API-et og stopper hvis det har feil Fid, er gjeldende,
-eller ikke vises i områdesøket. Søket viser bare historiske områder med
-lokasjoner, så sjekken trenger ingen databasetilkobling.
+Area.Id er ikke garantert lik på tvers av databaser. Før noe måles, slår `Run.ps1`
+derfor opp hvert område i API-et og stopper hvis det har feil Fid eller er
+gjeldende.
 
 ## Egendefinerte områder
 

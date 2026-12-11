@@ -25,7 +25,7 @@ public class AreaSearchResultDto
     public int? EndYear { get; set; }
 
     /// <summary>
-    /// Null for historiske områder, der Area.ObservationCount ikke er oppdatert.
+    /// Forhåndsberegnet ved import. Null uten observasjoner.
     /// </summary>
     public int? ObservationCount { get; set; }
 }
