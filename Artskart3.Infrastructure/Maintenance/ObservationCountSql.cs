@@ -96,12 +96,36 @@ public static class ObservationCountSql
         """;
 
     private static string Category => """
+        DECLARE @CategoryTypeId int = (SELECT Id FROM dbo.CategoryType WHERE Name = N'Fremmedart' AND IsDeleted = 0);
+
         UPDATE c SET c.ObservationCount = t.Antall
         FROM dbo.Category c
         LEFT JOIN (
             SELECT CategoryId, COUNT_BIG(1) AS Antall
             FROM dbo.Observation WHERE CategoryId IS NOT NULL GROUP BY CategoryId
-        ) t ON t.CategoryId = c.Id;
+        ) t ON t.CategoryId = c.Id
+        WHERE @CategoryTypeId IS NULL OR c.CategoryTypeId <> @CategoryTypeId;
+        """ + "\n" + AlienSpeciesCategory;
+
+    internal const string AlienSpeciesCategory = """
+        ;WITH CategoryCount AS
+        (
+            SELECT idx.AlienSpeciesCategoryId AS CategoryId,
+                   COUNT_BIG(DISTINCT idx.ObservationId) AS ObservationCount
+            FROM dbo.ObservationEntityIndex idx
+            INNER JOIN dbo.Observation observation ON observation.Id = idx.ObservationId
+            WHERE idx.AlienSpeciesCategoryId > 0
+              AND idx.HiddenByAnnotation = 0
+              AND observation.IsDeleted = 0
+            GROUP BY idx.AlienSpeciesCategoryId
+        )
+        UPDATE category
+        SET category.ObservationCount = COALESCE(counts.ObservationCount, 0),
+            category.UpdatedAt = SYSUTCDATETIME()
+        FROM dbo.Category category
+        LEFT JOIN CategoryCount counts ON counts.CategoryId = category.Id
+        WHERE category.CategoryTypeId = @CategoryTypeId
+          AND category.IsDeleted = 0;
         """;
 
     /// <summary>

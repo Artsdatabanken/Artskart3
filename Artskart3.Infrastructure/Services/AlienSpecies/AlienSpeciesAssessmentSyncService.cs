@@ -3,6 +3,7 @@ using System.Text.Json;
 using Artskart3.Core.Application.Persistence;
 using Artskart3.Core.Domain.Entities;
 using Artskart3.Core.Domain.Enums;
+using Artskart3.Infrastructure.Maintenance;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Data.SqlClient;
 using Microsoft.Extensions.Logging;
@@ -417,21 +418,21 @@ public sealed class AlienSpeciesAssessmentSyncService(
             cancellationToken.ThrowIfCancellationRequested();
         } while (rows > 0);
 
-        do
+        foreach (var taxonBatch in effectiveTaxonIds.Chunk(64))
         {
-            rows = await ZeroNextIndexBatchAsync(categoryTypeId, cancellationToken);
-            cancellationToken.ThrowIfCancellationRequested();
-        } while (rows > 0);
-
-        if (effectiveTaxonIds.Count > 0)
-        {
-            var effectiveTaxonJson = JsonSerializer.Serialize(effectiveTaxonIds);
+            var effectiveTaxonJson = JsonSerializer.Serialize(taxonBatch);
             do
             {
                 rows = await ProjectNextIndexBatchAsync(categoryTypeId, effectiveTaxonJson, cancellationToken);
                 cancellationToken.ThrowIfCancellationRequested();
             } while (rows > 0);
         }
+
+        do
+        {
+            rows = await ZeroNextIndexBatchAsync(categoryTypeId, cancellationToken);
+            cancellationToken.ThrowIfCancellationRequested();
+        } while (rows > 0);
     }
 
     private Task<int> ZeroNextIndexBatchAsync(
@@ -467,27 +468,7 @@ public sealed class AlienSpeciesAssessmentSyncService(
         CancellationToken cancellationToken)
     {
         return ExecuteIndexSqlAsync(
-            """
-            ;WITH CategoryCount AS
-            (
-                SELECT idx.AlienSpeciesCategoryId AS CategoryId,
-                       COUNT_BIG(DISTINCT idx.ObservationId) AS ObservationCount
-                FROM dbo.ObservationEntityIndex idx
-                INNER JOIN dbo.Observation observation
-                  ON observation.Id = idx.ObservationId
-                WHERE idx.AlienSpeciesCategoryId > 0
-                  AND idx.HiddenByAnnotation = 0
-                  AND observation.IsDeleted = 0
-                GROUP BY idx.AlienSpeciesCategoryId
-            )
-            UPDATE category
-            SET category.ObservationCount = COALESCE(counts.ObservationCount, 0),
-                category.UpdatedAt = SYSUTCDATETIME()
-            FROM dbo.Category category
-            LEFT JOIN CategoryCount counts ON counts.CategoryId = category.Id
-            WHERE category.CategoryTypeId = @CategoryTypeId
-              AND category.IsDeleted = 0;
-            """,
+            ObservationCountSql.AlienSpeciesCategory,
             categoryTypeId,
             "[]",
             cancellationToken);
@@ -499,13 +480,18 @@ public sealed class AlienSpeciesAssessmentSyncService(
         CancellationToken cancellationToken)
     {
         var candidates = effectiveTaxonJson is null
-            ? "idx.AlienSpeciesCategoryId > 0"
-            : "idx.AlienSpeciesCategoryId = 0";
-        var taxonJoin = effectiveTaxonJson is null
-            ? ""
+            ? "idx.AlienSpeciesCategoryId > 0 AND idx.AlienSpeciesCategoryId <> expected.CategoryId"
+            : "(idx.AlienSpeciesCategoryId IS NULL OR idx.AlienSpeciesCategoryId = 0) AND expected.CategoryId > 0";
+        // Søk fra små taksonpuljer inn i indeksene i stedet for å skanne alle områderadene.
+        var source = effectiveTaxonJson is null
+            ? """
+              FROM dbo.ObservationEntityIndex idx
+              INNER JOIN dbo.Observation observation ON observation.Id = idx.ObservationId
+              """
             : """
-              INNER JOIN OPENJSON(@TaxonIds) assessedTaxon
-                ON TRY_CONVERT(int, assessedTaxon.value) = observation.TaxonId
+              FROM OPENJSON(@TaxonIds) WITH (TaxonId int '$') assessedTaxon
+              INNER LOOP JOIN dbo.Observation observation WITH (FORCESEEK) ON observation.TaxonId = assessedTaxon.TaxonId
+              INNER LOOP JOIN dbo.ObservationEntityIndex idx WITH (FORCESEEK) ON idx.ObservationId = observation.Id
               """;
 
         return ExecuteIndexSqlAsync(
@@ -517,9 +503,7 @@ public sealed class AlienSpeciesAssessmentSyncService(
                        idx.EntityTypeId,
                        idx.EntityId,
                        expected.CategoryId
-                FROM dbo.ObservationEntityIndex idx
-                INNER JOIN dbo.Observation observation ON observation.Id = idx.ObservationId
-                {{taxonJoin}}
+                {{source}}
                 CROSS APPLY
                 (
                     SELECT CASE WHEN EXISTS
@@ -556,7 +540,6 @@ public sealed class AlienSpeciesAssessmentSyncService(
                           0))
                   ) expected(CategoryId)
                 WHERE {{candidates}}
-                  AND idx.AlienSpeciesCategoryId <> expected.CategoryId
                 ORDER BY idx.ObservationId, idx.EntityTypeId, idx.EntityId
             )
             UPDATE idx

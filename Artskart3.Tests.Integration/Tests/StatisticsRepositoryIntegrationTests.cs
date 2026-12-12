@@ -98,21 +98,44 @@ public class StatisticsRepositoryIntegrationTests : IAsyncLifetime
         species.Select(s => (s.TaxonId, s.Count)).Should().BeEquivalentTo([(SpeciesA, 1), (SpeciesB, 1)]);
     }
 
+    [Fact]
+    public async Task SpeciesAlienCategory_UsesDistinctObservationsWithinTheSelectedAreas()
+    {
+        var index = _context.Set<ObservationEntityIndex>();
+        await index.Where(i => i.ObservationId == 965401)
+            .ExecuteUpdateAsync(set => set.SetProperty(i => i.AlienSpeciesCategoryId, 8));
+        await index.Where(i => i.ObservationId == 965402)
+            .ExecuteUpdateAsync(set => set.SetProperty(i => i.AlienSpeciesCategoryId, 7));
+
+        var repository = CreateRepository();
+        var filter = new ObservationSearchFilterDto { TaxonGroupIds = [TaxonGroupId] };
+        var allAreas = await repository.ResolveFacetFilterAsync(filter);
+        (await repository.GetSpeciesAlienCategoryIdsAsync(allAreas, [SpeciesA, SpeciesB]))
+            .Should().Equal(new Dictionary<int, int> { [SpeciesA] = 7 });
+
+        filter.MunicipalityIds = [MunicipalityA.ToString()];
+        var municipality = await repository.ResolveFacetFilterAsync(filter);
+        (await repository.GetSpeciesAlienCategoryIdsAsync(municipality, [SpeciesA, SpeciesB]))
+            .Should().Equal(new Dictionary<int, int> { [SpeciesA] = 8 });
+    }
+
     private async Task<(Dictionary<int, int> Years, IReadOnlyList<SpeciesCategoryCount> Species, Dictionary<int, int> SpeciesPerInstitution)>
         CountAsync(ObservationSearchFilterDto filter)
     {
         // Artsgruppen skiller testens funn fra resten av databasen.
         filter.TaxonGroupIds = [TaxonGroupId];
 
-        var repository = new SearchRepository(_context, NullLogger<SearchRepository>.Instance,
-            Options.Create(new PaginationOptions()), new StubAreaHierarchyService(), new StubTaxonHierarchyService(),
-            new StubCadastralUnitService(), new StubCustomAreaService());
+        var repository = CreateRepository();
         var resolved = await repository.ResolveFacetFilterAsync(filter);
 
         return (await repository.AggregateYearCountsAsync(resolved),
             await repository.AggregateSpeciesCountsAsync(resolved),
             await repository.AggregateSpeciesPerInstitutionAsync(resolved));
     }
+
+    private SearchRepository CreateRepository() => new(_context, NullLogger<SearchRepository>.Instance,
+        Options.Create(new PaginationOptions()), new StubAreaHierarchyService(), new StubTaxonHierarchyService(),
+        new StubCadastralUnitService(), new StubCustomAreaService());
 
     private static ObservationEntityIndex Row(
         int observationId, ObservationIndexEntityType type, int entityId, int speciesTaxonId, int year) => new()

@@ -252,7 +252,7 @@ builder.Services.AddHttpClient<IAlienSpeciesAssessmentClient, AlienSpeciesAssess
 {
     var options = serviceProvider.GetRequiredService<IOptions<AlienSpeciesAssessmentOptions>>().Value;
     client.BaseAddress = new Uri(options.BaseUrl, UriKind.Absolute);
-    client.Timeout = TimeSpan.FromSeconds(options.TimeoutSeconds);
+    client.Timeout = Timeout.InfiniteTimeSpan;
 })
 .ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler
 {

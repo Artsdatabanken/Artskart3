@@ -45,6 +45,8 @@ public class StatisticsServiceTests
             .ReturnsAsync(new Dictionary<int, int>());
         _repository.Setup(r => r.GetSpeciesNamesAsync(It.IsAny<IReadOnlyCollection<int>>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(new Dictionary<int, SpeciesNames>());
+        _repository.Setup(r => r.GetSpeciesAlienCategoryIdsAsync(It.IsAny<ResolvedFacetFilter>(), It.IsAny<int[]>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new Dictionary<int, int>());
 
         FacetCountsAre(taxonGroups: [], institutions: []);
         PeriodsAre(null);
@@ -296,10 +298,13 @@ public class StatisticsServiceTests
     {
         _facetCache.Setup(c => c.TryGetSpeciesCountsAsync(It.IsAny<IObservationFilter>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync([new SpeciesCategoryCount(100, 5, 3), new SpeciesCategoryCount(200, null, 9)]);
+        _repository.Setup(r => r.GetSpeciesAlienCategoryIdsAsync(It.IsAny<ResolvedFacetFilter>(), It.IsAny<int[]>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new Dictionary<int, int> { [100] = 7 });
 
         var result = await Sut().GetSpeciesAsync(new ObservationSearchFilterDto(), 0, 50);
 
-        result.Species.Select(s => (s.TaxonId, s.Count, s.CategoryId)).Should().Equal((200, 9, null), (100, 3, 5));
+        result.Species.Select(s => (s.TaxonId, s.Count, s.CategoryId, s.AlienSpeciesCategoryId))
+            .Should().Equal((200, 9, null, null), (100, 3, 5, 7));
         _repository.Verify(r => r.AggregateSpeciesCountsAsync(
             It.IsAny<ResolvedFacetFilter>(), It.IsAny<CancellationToken>()), Times.Never);
     }

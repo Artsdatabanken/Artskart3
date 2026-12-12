@@ -185,14 +185,44 @@ public class AlienSpeciesAssessmentTests
         snapshot.IsEffective.Should().BeFalse();
     }
 
-    private static AlienSpeciesAssessmentClient CreateClient(HttpMessageHandler handler) =>
+    [Fact]
+    public async Task Client_RetriesWhenTheResponseBodyStalls()
+    {
+        var handler = new StubHttpMessageHandler(StalledResponse(new StalledStream()), JsonResponse("""{"value":[]}"""));
+        var client = CreateClient(handler, new() { TimeoutSeconds = 1, RetryCount = 1, MaxRetryDelaySeconds = 0 });
+
+        var result = await client.GetCurrentAsync().WaitAsync(TimeSpan.FromSeconds(5));
+
+        result.PageCount.Should().Be(1);
+        handler.RequestUris.Should().HaveCount(2);
+    }
+
+    [Fact]
+    public async Task Client_DoesNotRetryWhenTheJobCancelsTheBodyRead()
+    {
+        using var cancellation = new CancellationTokenSource();
+        var stream = new StalledStream();
+        var handler = new StubHttpMessageHandler(StalledResponse(stream));
+        var client = CreateClient(handler);
+
+        var fetch = client.GetCurrentAsync(cancellation.Token);
+        await stream.ReadStarted.Task.WaitAsync(TimeSpan.FromSeconds(5));
+        await cancellation.CancelAsync();
+
+        var act = () => fetch;
+        await act.Should().ThrowAsync<OperationCanceledException>();
+        handler.RequestUris.Should().ContainSingle();
+    }
+
+    private static AlienSpeciesAssessmentClient CreateClient(
+        HttpMessageHandler handler, AlienSpeciesAssessmentOptions? options = null) =>
         new(
             new HttpClient(handler)
             {
                 BaseAddress = new Uri("https://lister.artsdatabanken.no/odata/v1/"),
                 Timeout = TimeSpan.FromSeconds(10)
             },
-            Options.Create(new AlienSpeciesAssessmentOptions()),
+            Options.Create(options ?? new AlienSpeciesAssessmentOptions()),
             NullLogger<AlienSpeciesAssessmentClient>.Instance);
 
     private static TaxonAssessment Assessment(
@@ -212,6 +242,21 @@ public class AlienSpeciesAssessmentTests
         {
             Content = new StringContent(json, Encoding.UTF8, "application/json")
         };
+
+    private static HttpResponseMessage StalledResponse(Stream stream) =>
+        new(HttpStatusCode.OK) { Content = new StreamContent(stream) };
+
+    private sealed class StalledStream : MemoryStream
+    {
+        public TaskCompletionSource ReadStarted { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        public override async ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken cancellationToken = default)
+        {
+            ReadStarted.TrySetResult();
+            await Task.Delay(Timeout.InfiniteTimeSpan, cancellationToken);
+            return 0;
+        }
+    }
 
     private sealed class StubHttpMessageHandler(params HttpResponseMessage[] responses) : HttpMessageHandler
     {

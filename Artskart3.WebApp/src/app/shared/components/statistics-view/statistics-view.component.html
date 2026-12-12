@@ -27,16 +27,18 @@
                   <td [innerHTML]="row.scientificName"></td>
                   <td>{{ row.author }}</td>
                   <td>
-                    @let category = categoryFor(row.categoryId);
-                    @if (category) {
-                      <span class="risk-category-cell" [attr.lang]="lang">
-                        @if (category.code) {
-                          <app-risk-category-badge [code]="category.code" aria-hidden="true" />
-                          {{ 'observationList.categories.' + category.code | translate }}
-                        } @else {
-                          {{ category.name }}
-                        }
-                      </span>
+                    @for (categoryId of [row.categoryId, row.alienSpeciesCategoryId]; track $index) {
+                      @let category = categoryFor(categoryId);
+                      @if (category) {
+                        <span class="risk-category-cell" [attr.lang]="lang">
+                          @if (category.code) {
+                            <app-risk-category-badge [code]="category.code" aria-hidden="true" />
+                            {{ 'observationList.categories.' + category.code | translate }}
+                          } @else {
+                            {{ category.name }}
+                          }
+                        </span>
+                      }
                     }
                   </td>
                   <td class="number">{{ row.count | formatNumber: lang }}</td>

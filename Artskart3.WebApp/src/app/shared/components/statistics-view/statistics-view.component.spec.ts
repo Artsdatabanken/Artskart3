@@ -65,7 +65,10 @@ describe('StatisticsViewComponent', () => {
 
     fixture.detectChanges();
     httpTesting.match('/api/Lookup/Categories').forEach((r) =>
-      r.flush([{ id: 1, name: 'Rødliste', categories: [{ id: 5, code: 'NT', name: 'Nær truet' }] }]),
+      r.flush([
+        { id: 1, name: 'Rødliste', categories: [{ id: 5, code: 'NT', name: 'Nær truet' }] },
+        { id: 2, name: 'Fremmedart', categories: [{ id: 7, code: 'HI', name: 'Høy risiko' }] },
+      ]),
     );
     httpTesting.match('/api/Lookup/Institutions').forEach((r) => r.flush([{ id: 7, name: 'Birdlife Norge' }]));
     httpTesting.match('/api/Lookup/TaxonGroups').forEach((r) =>
@@ -86,16 +89,22 @@ describe('StatisticsViewComponent', () => {
     expect(species.request.params.get('take')).toBe(String(STATISTICS_PAGE_SIZE));
   });
 
-  it('shows each species with its names, category and count', async () => {
+  it('shows both assessments without changing the observation count', async () => {
     await respond(overview(), {
       total: 1,
-      species: [{ taxonId: 1, scientificName: '<i>Salmo salar</i>', author: 'Linnaeus, 1758', popularName: 'laks', categoryId: 5, count: 3518 }],
+      species: [{
+        taxonId: 1, scientificName: '<i>Salmo salar</i>', author: 'Linnaeus, 1758', popularName: 'laks',
+        categoryId: 5, alienSpeciesCategoryId: 7, count: 3518,
+      }],
     });
 
     const [species] = tables();
-    expect(bodyRows(species)).toEqual([['laks', 'Salmo salar', 'Linnaeus, 1758', 'NT observationList.categories.NT', '3 518']]);
+    const [[popularName, scientificName, author, categories, count]] = bodyRows(species);
+    expect([popularName, scientificName, author, count]).toEqual(['laks', 'Salmo salar', 'Linnaeus, 1758', '3 518']);
+    expect(categories).toContain('observationList.categories.NT');
+    expect(categories).toContain('observationList.categories.HI');
     expect(species.querySelector('i')?.textContent).toBe('Salmo salar');
-    expect(species.querySelector('app-risk-category-badge')).not.toBeNull();
+    expect(species.querySelectorAll('app-risk-category-badge')).toHaveLength(2);
   });
 
   it('appends the next page of species and announces how many are shown', async () => {

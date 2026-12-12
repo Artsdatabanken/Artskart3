@@ -1632,7 +1632,9 @@ public class SearchRepository : ISearchRepository
         // er allerede begrenset via Take(), så dette er effektivt nok. Batch-lasting med ekstra
         // round-trip ville vært tregere.
         var alienSpeciesCategoryIds = _alienSpeciesCategories.Categories.Keys.ToArray();
-        return await query.Select(o => new ObservationDto
+        return await (from row in ObservationQueryBuilder.WithAlienSpeciesCategory(_context, query)
+            let o = row.Observation
+            select new ObservationDto
         {
             Id = o.Id,
             PreferredPopularName = o.Taxon.PreferredPopularName,
@@ -1654,10 +1656,7 @@ public class SearchRepository : ISearchRepository
                 .FirstOrDefault(),
             TaxonGroupId = o.TaxonGroupId,
             CategoryId = o.CategoryId.HasValue && alienSpeciesCategoryIds.Contains(o.CategoryId.Value) ? null : o.CategoryId,
-            AlienSpeciesCategoryId = _context.Set<ObservationEntityIndex>()
-                .Where(idx => idx.ObservationId == o.Id && idx.AlienSpeciesCategoryId > 0)
-                .Select(idx => idx.AlienSpeciesCategoryId)
-                .FirstOrDefault(),
+            AlienSpeciesCategoryId = row.CategoryId > 0 ? row.CategoryId : null,
             DateTimeCollected = o.DateTimeCollected,
             CoordinatePrecisionInMeters = o.CoordinatePrecisionInMeters,
             Point = new ObservationPointDto(o.Latitude, o.Longitude, o.East, o.North)
@@ -1783,20 +1782,14 @@ public class SearchRepository : ISearchRepository
     {
         var observations = await FilteredObservationsAtLocationsAsync(request.LocationIds, request.Filter, cancellationToken);
         var legacyAlienIds = _alienSpeciesCategories.Categories.Keys.ToArray();
-        var locationIds = request.LocationIds.ToArray();
-        var alienCategories = _context.Set<ObservationEntityIndex>().AsNoTracking()
-            .Where(idx => idx.AlienSpeciesCategoryId > 0 && idx.LocationId.HasValue && locationIds.Contains(idx.LocationId.Value))
-            .GroupBy(idx => idx.ObservationId)
-            .Select(g => new { ObservationId = g.Key, AlienSpeciesCategoryId = g.Max(idx => idx.AlienSpeciesCategoryId) });
         var categorizedObservations =
-            from o in observations
-            join alien in alienCategories on o.Id equals alien.ObservationId into assessments
-            from alien in assessments.DefaultIfEmpty()
+            from row in ObservationQueryBuilder.WithAlienSpeciesCategory(_context, observations)
+            let o = row.Observation
             select new
             {
                 o.Id, LocationId = o.LocationId!.Value, o.TaxonId, o.TaxonGroupId, o.RegistrationStatusId,
                 CategoryId = o.CategoryId.HasValue && legacyAlienIds.Contains(o.CategoryId.Value) ? null : o.CategoryId,
-                alien.AlienSpeciesCategoryId
+                AlienSpeciesCategoryId = row.CategoryId > 0 ? row.CategoryId : null
             };
         var groups = categorizedObservations
             .GroupBy(o => new { o.LocationId, o.TaxonId, o.TaxonGroupId, o.CategoryId, o.AlienSpeciesCategoryId, o.RegistrationStatusId })
@@ -1865,22 +1858,35 @@ public class SearchRepository : ISearchRepository
         }
         if (request.CategoryIds != null)
         {
-            var categoryIds = request.CategoryIds.OfType<int>().ToArray();
             var legacyAlienIds = _alienSpeciesCategories.Categories.Keys.ToArray();
-            query = request.CategoryIds.Contains(null)
-                ? query.Where(o => !o.CategoryId.HasValue || legacyAlienIds.Contains(o.CategoryId.Value) || categoryIds.Contains(o.CategoryId.Value))
-                : query.Where(o => o.CategoryId.HasValue && !legacyAlienIds.Contains(o.CategoryId.Value) && categoryIds.Contains(o.CategoryId.Value));
+            var categoryIds = request.CategoryIds.OfType<int>().ToArray();
+            var redListIds = categoryIds.Except(legacyAlienIds).ToArray();
+            var alienIds = categoryIds.Intersect(legacyAlienIds).ToArray();
+            var includeWithoutRedList = request.CategoryIds.Contains(null);
+            if (alienIds.Length == 0)
+            {
+                query = query.Where(o =>
+                    (o.CategoryId.HasValue && redListIds.Contains(o.CategoryId.Value)) ||
+                    (includeWithoutRedList && (!o.CategoryId.HasValue || legacyAlienIds.Contains(o.CategoryId.Value))));
+            }
+            else
+            {
+                query = ObservationQueryBuilder.WithAlienSpeciesCategory(_context, query)
+                    .Where(row =>
+                        (row.Observation.CategoryId.HasValue && redListIds.Contains(row.Observation.CategoryId.Value)) ||
+                        (includeWithoutRedList && (!row.Observation.CategoryId.HasValue ||
+                            legacyAlienIds.Contains(row.Observation.CategoryId.Value))) ||
+                        (row.CategoryId > 0 && alienIds.Contains(row.CategoryId.Value)))
+                    .Select(row => row.Observation);
+            }
         }
         if (request.AlienSpeciesCategoryIds != null)
         {
             var categoryIds = request.AlienSpeciesCategoryIds.OfType<int>().ToArray();
             var includeUnassessed = request.AlienSpeciesCategoryIds.Contains(null);
-            var index = _context.Set<ObservationEntityIndex>();
-            query = from observation in query
-                    let categoryId = index.Where(idx => idx.ObservationId == observation.Id && idx.AlienSpeciesCategoryId > 0)
-                        .Max(idx => idx.AlienSpeciesCategoryId)
-                    where categoryId.HasValue ? categoryIds.Contains(categoryId.Value) : includeUnassessed
-                    select observation;
+            query = ObservationQueryBuilder.WithAlienSpeciesCategory(_context, query)
+                .Where(row => row.CategoryId > 0 ? categoryIds.Contains(row.CategoryId.Value) : includeUnassessed)
+                .Select(row => row.Observation);
         }
 
         return await query
@@ -3164,13 +3170,34 @@ public class SearchRepository : ISearchRepository
     public async Task<IReadOnlyList<SpeciesCategoryCount>> AggregateSpeciesCountsAsync(
         ResolvedFacetFilter filter, CancellationToken cancellationToken = default)
     {
+        var legacyAlienIds = _alienSpeciesCategories.Categories.Keys.ToArray();
         var rows = await StatisticsBaseQuery(filter)
             .Where(idx => idx.SpeciesTaxonId != null)
-            .GroupBy(idx => new { TaxonId = idx.SpeciesTaxonId!.Value, idx.CategoryId })
+            .GroupBy(idx => new
+            {
+                TaxonId = idx.SpeciesTaxonId!.Value,
+                CategoryId = idx.CategoryId.HasValue && legacyAlienIds.Contains(idx.CategoryId.Value) ? null : idx.CategoryId
+            })
             .Select(g => new { g.Key.TaxonId, g.Key.CategoryId, Count = g.Select(x => x.ObservationId).Distinct().Count() })
             .ToListAsync(cancellationToken);
 
         return rows.Select(r => new SpeciesCategoryCount(r.TaxonId, r.CategoryId, r.Count)).ToList();
+    }
+
+    public async Task<Dictionary<int, int>> GetSpeciesAlienCategoryIdsAsync(
+        ResolvedFacetFilter filter, int[] taxonIds, CancellationToken cancellationToken = default)
+    {
+        if (taxonIds.Length == 0) return [];
+
+        var rows = await StatisticsBaseQuery(filter)
+            .Where(idx => idx.AlienSpeciesCategoryId > 0 && idx.SpeciesTaxonId.HasValue &&
+                taxonIds.Contains(idx.SpeciesTaxonId.Value))
+            .GroupBy(idx => new { TaxonId = idx.SpeciesTaxonId!.Value, CategoryId = idx.AlienSpeciesCategoryId!.Value })
+            .Select(g => new { g.Key.TaxonId, g.Key.CategoryId, Count = g.Select(x => x.ObservationId).Distinct().Count() })
+            .ToListAsync(cancellationToken);
+
+        return rows.GroupBy(r => r.TaxonId).ToDictionary(
+            g => g.Key, g => g.OrderByDescending(r => r.Count).ThenBy(r => r.CategoryId).First().CategoryId);
     }
 
     private Task<List<FacetBucketCount>> AggregateCategoryFacetAsync(

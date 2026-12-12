@@ -6,6 +6,7 @@ using Artskart3.Core.Domain.Entities;
 using Artskart3.Core.Domain.Enums;
 using Artskart3.Infrastructure.Services;
 using Microsoft.EntityFrameworkCore;
+using AreaType = Artskart3.Core.Domain.Enums.AreaType;
 
 namespace Artskart3.Infrastructure.Persistence.QueryBuilders;
 
@@ -223,22 +224,46 @@ public static class ObservationQueryBuilder
         var alienSpeciesTaxonIds = context.Set<TaxonAssessment>()
             .Where(a => !a.IsDeleted && a.IsEffective && alienSpeciesCategoryIds.Contains(a.CategoryId))
             .Select(a => a.TaxonId);
-        var entityIndex = context.Set<ObservationEntityIndex>();
         if (observationCategoryIds.Length == 0)
-            return query.Where(o =>
-                alienSpeciesTaxonIds.Contains(o.TaxonId) &&
-                entityIndex.Any(idx =>
-                    idx.ObservationId == o.Id &&
-                    idx.AlienSpeciesCategoryId > 0 &&
-                    alienSpeciesCategoryIds.Contains(idx.AlienSpeciesCategoryId.Value)));
+            query = query.Where(o => alienSpeciesTaxonIds.Contains(o.TaxonId));
 
-        return query.Where(o =>
-            (o.CategoryId.HasValue && observationCategoryIds.Contains(o.CategoryId.Value)) ||
-            (alienSpeciesTaxonIds.Contains(o.TaxonId) &&
-             entityIndex.Any(idx =>
-                 idx.ObservationId == o.Id &&
-                 idx.AlienSpeciesCategoryId > 0 &&
-                 alienSpeciesCategoryIds.Contains(idx.AlienSpeciesCategoryId.Value))));
+        return WithAlienSpeciesCategory(context, query)
+            .Where(row =>
+                (row.Observation.CategoryId.HasValue && observationCategoryIds.Contains(row.Observation.CategoryId.Value)) ||
+                (alienSpeciesTaxonIds.Contains(row.Observation.TaxonId) &&
+                 row.CategoryId > 0 && alienSpeciesCategoryIds.Contains(row.CategoryId.Value)))
+            .Select(row => row.Observation);
+    }
+
+    internal sealed class ObservationWithAlienSpeciesCategory
+    {
+        public required Observation Observation { get; init; }
+        public int? CategoryId { get; init; }
+    }
+
+    internal static IQueryable<ObservationWithAlienSpeciesCategory> WithAlienSpeciesCategory(
+        IArtsKartDbContext context, IQueryable<Observation> observations)
+    {
+        var index = context.Set<ObservationEntityIndex>();
+        var assessments = context.Set<TaxonAssessment>()
+            .Where(a => a.IsEffective && !a.IsDeleted && a.CategoryType.Name == "Fremmedart");
+
+        return from observation in observations
+               let indexed = index.Where(i => i.ObservationId == observation.Id)
+                   .Max(i => (int?)(i.AlienSpeciesCategoryId ?? 0))
+               let svalbard = observation.Location != null && observation.Location.Areas.Any(a =>
+                   a.IsCurrent && !a.IsDeleted &&
+                   (a.AreaTypeId == (int)AreaType.SvalbardBjørnøyaAndJanMayen ||
+                    (a.AreaTypeId == (int)AreaType.County && a.Fid == "21")))
+               select new ObservationWithAlienSpeciesCategory
+               {
+                   Observation = observation,
+                   CategoryId = indexed ?? assessments
+                       .Where(a => a.TaxonId == observation.TaxonId && (a.Area == "N" || (svalbard && a.Area == "S")))
+                       .OrderByDescending(a => a.Area)
+                       .Select(a => (int?)a.CategoryId)
+                       .FirstOrDefault()
+               };
     }
 
     private static IQueryable<Observation> ApplyDirectFilters(

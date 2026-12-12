@@ -204,8 +204,13 @@ public class FacetCountCacheService : IFacetCountCacheService
         if (await ArtsraderAsync(filter, perDimensjon: null, cancellationToken) is not { } lest)
             return null;
 
+        var legacyAlienIds = _alienSpeciesCategories.Categories.Keys.ToArray();
         var rader = await lest.Rader
-            .GroupBy(r => new { r.SpeciesTaxonId, r.CategoryId })
+            .GroupBy(r => new
+            {
+                r.SpeciesTaxonId,
+                CategoryId = legacyAlienIds.Contains(r.CategoryId) ? AreaCountCacheDimensions.NullBucket : r.CategoryId
+            })
             .Select(g => new { g.Key.SpeciesTaxonId, g.Key.CategoryId, Count = g.Sum(r => r.ObservationCount) })
             .ToListAsync(cancellationToken);
 
