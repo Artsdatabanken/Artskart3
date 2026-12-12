@@ -317,6 +317,63 @@ public class SearchRepositoryIntegrationTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task AlienCategoryWithoutAreaIndex_UsesTheRegionalAssessmentForSearchAndPaging()
+    {
+        await using var transaction = await _context.Database.BeginTransactionAsync();
+        var svalbardCategoryId = await _context.Categories
+            .Where(c => c.CategoryType.Name == "Fremmedart" && c.Code == "LO")
+            .Select(c => c.Id)
+            .SingleAsync();
+        _context.TaxonAssessments.Add(new TaxonAssessment
+        {
+            ScientificNameId = TestTaxonNameExactId,
+            TaxonId = TestTaxonExactId,
+            CategoryTypeId = 2,
+            CategoryId = svalbardCategoryId,
+            Area = "S",
+            ExternalAssessmentId = "repo-unindexed-assessment",
+            Source = Artskart3.Core.Domain.Enums.TaxonAssessmentSource.Current,
+            IsEffective = true
+        });
+        var area = CreateArea("Repo Svalbard uten indeks", 2, 0, 2);
+        area.Fid = "21";
+        _locationOne.Areas.Add(area);
+        await _context.SaveChangesAsync();
+
+        var observations = await _context.Observations.Where(o => o.LocationId == _locationOne.Id)
+            .OrderBy(o => o.Id).Take(2).AsNoTracking().ToListAsync();
+        var unindexed = observations[0];
+        var zero = observations[1];
+        var index = _context.Set<ObservationEntityIndex>();
+        await index.Where(i => i.ObservationId == unindexed.Id).ExecuteDeleteAsync();
+        await index.Where(i => i.ObservationId == zero.Id)
+            .ExecuteUpdateAsync(set => set.SetProperty(i => i.AlienSpeciesCategoryId, 0));
+
+        var filter = new ObservationSearchFilterDto { ObservationIds = [unindexed.Id, zero.Id], CategoryIds = [svalbardCategoryId] };
+        var result = (await _repository.GetObservationsAsync(filter)).Should().ContainSingle().Which;
+        result.Id.Should().Be(unindexed.Id);
+        result.AlienSpeciesCategoryId.Should().Be(svalbardCategoryId);
+        filter.CategoryIds = [_testAlienCategoryId];
+        (await _repository.GetObservationsAsync(filter)).Should().BeEmpty();
+
+        filter.CategoryIds = null;
+        var rows = await _repository.GetObservationSummaryAsync(new() { LocationIds = [_locationOne.Id], Filter = filter });
+        rows.Should().Contain(r => r.ObservationId == unindexed.Id && r.AlienSpeciesCategoryId == svalbardCategoryId);
+        rows.Should().Contain(r => r.ObservationId == zero.Id && r.AlienSpeciesCategoryId == null);
+
+        var page = new ObservationSummaryPageRequestDto
+        {
+            Filter = filter, LocationIds = [_locationOne.Id], TaxonId = unindexed.TaxonId,
+            RegistrationStatusId = unindexed.RegistrationStatusId, CategoryIds = [svalbardCategoryId], Take = 25
+        };
+        (await _repository.GetObservationSummaryPageAsync(page)).Should().ContainSingle().Which.Id.Should().Be(unindexed.Id);
+        page.CategoryIds = [svalbardCategoryId, TestCategoryOneId];
+        (await _repository.GetObservationSummaryPageAsync(page)).Select(o => o.Id).Should().BeEquivalentTo([unindexed.Id, zero.Id]);
+        page.AlienSpeciesCategoryIds = [null];
+        (await _repository.GetObservationSummaryPageAsync(page)).Should().ContainSingle().Which.Id.Should().Be(zero.Id);
+    }
+
+    [Fact]
     public async Task GetObservationsAsync_IgnoresLegacyAlienCategoryWithOrWithoutAnAreaFilter()
     {
         var oldCategoryId = await _context.Categories
