@@ -65,6 +65,10 @@
   gap: var(--adb-spacing-xsm);
 }
 
+.risk-category-cell + .risk-category-cell {
+  margin-inline-start: var(--adb-spacing-xsm);
+}
+
 /* The 26px badge is taller than the text line; -3px each side keeps the row the same height as rows without a badge. */
 .risk-category-cell app-risk-category-badge {
   margin-block: -3px;

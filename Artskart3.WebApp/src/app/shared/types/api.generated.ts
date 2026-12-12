@@ -3056,6 +3056,8 @@ export interface components {
             /** Format: int32 */
             categoryId?: null | number;
             /** Format: int32 */
+            alienSpeciesCategoryId?: null | number;
+            /** Format: int32 */
             count?: number;
         };
         StatisticsSpeciesPageDto: {

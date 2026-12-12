@@ -93,6 +93,9 @@ public interface ISearchRepository
     Task<IReadOnlyList<SpeciesCategoryCount>> AggregateSpeciesCountsAsync(
         ResolvedFacetFilter filter, CancellationToken cancellationToken = default);
 
+    Task<Dictionary<int, int>> GetSpeciesAlienCategoryIdsAsync(
+        ResolvedFacetFilter filter, int[] taxonIds, CancellationToken cancellationToken = default);
+
     /// <summary>Navnene til taksonene. Taksa som ikke finnes, er ikke med.</summary>
     Task<Dictionary<int, SpeciesNames>> GetSpeciesNamesAsync(
         IReadOnlyCollection<int> taxonIds, CancellationToken cancellationToken = default);

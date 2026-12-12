@@ -2,6 +2,7 @@ using System.Data.Common;
 using Artskart3.Core.Domain.Entities;
 using Artskart3.Core.Domain.Enums;
 using Artskart3.Infrastructure.Data;
+using Artskart3.Infrastructure.Maintenance;
 using Artskart3.Infrastructure.Services.AlienSpecies;
 using Artskart3.Tests.Integration.Fixtures;
 using FluentAssertions;
@@ -142,6 +143,8 @@ public class AlienSpeciesAssessmentSyncIntegrationTests : IAsyncLifetime
         var observationId = await SeedObservationIndexAsync(taxon, sourceTaxonName.Id, redCategory.Id, null, 1);
         var unassessedObservationId = await SeedObservationIndexAsync(
             duplicateTaxon, sourceTaxonName.Id, redCategory.Id, alienCategory.Id, 2);
+        var previouslyUnassessedObservationId = await SeedObservationIndexAsync(
+            taxon, sourceTaxonName.Id, redCategory.Id, 0, 3);
 
         var client = new StubAlienSpeciesAssessmentClient(
             [new CurrentAlienSpeciesAssessment(
@@ -188,6 +191,7 @@ public class AlienSpeciesAssessmentSyncIntegrationTests : IAsyncLifetime
         observation.CategoryId.Should().Be(redCategory.Id);
         (await ReadProjectedCategoryAsync(observationId)).Should().Be(alienCategory.Id);
         (await ReadProjectedCategoryAsync(unassessedObservationId)).Should().Be(0);
+        (await ReadProjectedCategoryAsync(previouslyUnassessedObservationId)).Should().Be(alienCategory.Id);
         assessments.Should().HaveCount(3);
         var currentAssessment = assessments.Single(item => item.Source == TaxonAssessmentSource.Current);
         currentAssessment.TaxonId.Should().Be(taxon.Id);
@@ -198,6 +202,13 @@ public class AlienSpeciesAssessmentSyncIntegrationTests : IAsyncLifetime
         var updatedCategory = await _context.Categories.AsNoTracking()
             .SingleAsync(category => category.Id == alienCategory.Id);
         updatedCategory.ObservationCount.Should().BeGreaterThanOrEqualTo(1);
+        await using (var importCountRefresh = await _context.Database.BeginTransactionAsync())
+        {
+            await _context.Database.ExecuteSqlRawAsync(ObservationCountSql.Targets.Single(t => t.Table == "Category").Sql);
+            var afterImport = await _context.Categories.AsNoTracking().SingleAsync(c => c.Id == alienCategory.Id);
+            afterImport.ObservationCount.Should().Be(updatedCategory.ObservationCount);
+            await importCountRefresh.RollbackAsync();
+        }
         assessments.Where(item => item.IsEffective).Should().HaveCount(2);
         var snapshotAssessment = assessments.Single(
             item =>

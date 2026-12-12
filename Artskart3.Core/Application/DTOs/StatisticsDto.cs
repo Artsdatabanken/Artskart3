@@ -53,6 +53,7 @@ public class StatisticsSpeciesDto
 
     /// <summary>Den vanligste kategorien blant artens registreringer i utvalget.</summary>
     public int? CategoryId { get; set; }
+    public int? AlienSpeciesCategoryId { get; set; }
 
     public int Count { get; set; }
 }

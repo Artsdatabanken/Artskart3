@@ -53,26 +53,15 @@ public sealed class AlienSpeciesAssessmentClient(
     {
         for (var attempt = 0; ; attempt++)
         {
-            HttpResponseMessage response;
+            TimeSpan delay;
+            using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+            timeout.CancelAfter(TimeSpan.FromSeconds(_options.TimeoutSeconds));
             try
             {
-                response = await SendAsync(uri, cancellationToken);
-            }
-            catch (HttpRequestException ex) when (attempt < _options.RetryCount)
-            {
-                var delay = TimeSpan.FromSeconds(Math.Min(
-                    _options.MaxRetryDelaySeconds,
-                    Math.Pow(2, attempt)));
-                logger.LogWarning(ex, "Lister-kallet feilet. Forsøker side på nytt etter {DelayMs} ms.", delay.TotalMilliseconds);
-                await Task.Delay(delay, cancellationToken);
-                continue;
-            }
-
-            using (response)
-            {
+                using var response = await httpClient.GetAsync(uri, HttpCompletionOption.ResponseHeadersRead, timeout.Token);
                 if (response.IsSuccessStatusCode)
                 {
-                    var page = await response.Content.ReadFromJsonAsync<ODataPage<T>>(cancellationToken);
+                    var page = await response.Content.ReadFromJsonAsync<ODataPage<T>>(timeout.Token);
                     if (page?.Value is null)
                         throw new InvalidDataException($"Lister returned an invalid OData page from '{uri}'.");
                     return page;
@@ -81,31 +70,21 @@ public sealed class AlienSpeciesAssessmentClient(
                 if (!IsTransient(response.StatusCode) || attempt >= _options.RetryCount)
                     response.EnsureSuccessStatusCode();
 
-                var delay = GetRetryDelay(response, attempt);
-                await LogAndDelayAsync(response.StatusCode, delay, cancellationToken);
+                delay = GetRetryDelay(response, attempt);
+                logger.LogWarning("Lister-svaret var {StatusCode}. Forsøker side på nytt etter {DelayMs} ms.",
+                    (int)response.StatusCode, delay.TotalMilliseconds);
             }
-        }
-    }
+            catch (Exception ex) when (!cancellationToken.IsCancellationRequested &&
+                                       (ex is OperationCanceledException or IOException ||
+                                        ex is HttpRequestException { StatusCode: null }))
+            {
+                if (attempt >= _options.RetryCount)
+                    throw new HttpRequestException($"Could not retrieve assessment page '{uri}'.", ex);
 
-    private async Task LogAndDelayAsync(
-        HttpStatusCode statusCode, TimeSpan delay, CancellationToken cancellationToken)
-    {
-        logger.LogWarning(
-            "Lister-svaret var {StatusCode}. Forsøker side på nytt etter {DelayMs} ms.",
-            (int)statusCode, delay.TotalMilliseconds);
-        await Task.Delay(delay, cancellationToken);
-    }
-
-    private async Task<HttpResponseMessage> SendAsync(Uri uri, CancellationToken cancellationToken)
-    {
-        try
-        {
-            return await httpClient.GetAsync(uri, HttpCompletionOption.ResponseHeadersRead, cancellationToken);
-        }
-        catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException &&
-                                    !cancellationToken.IsCancellationRequested)
-        {
-            throw new HttpRequestException($"Could not retrieve assessment page '{uri}'.", ex);
+                delay = GetBackoff(attempt);
+                logger.LogWarning(ex, "Lister-kallet feilet. Forsøker side på nytt etter {DelayMs} ms.", delay.TotalMilliseconds);
+            }
+            await Task.Delay(delay, cancellationToken);
         }
     }
 
@@ -149,11 +128,11 @@ public sealed class AlienSpeciesAssessmentClient(
                     : TimeSpan.FromSeconds(_options.MaxRetryDelaySeconds);
         }
 
-        var seconds = Math.Min(
-            _options.MaxRetryDelaySeconds,
-            Math.Pow(2, attempt));
-        return TimeSpan.FromSeconds(seconds);
+        return GetBackoff(attempt);
     }
+
+    private TimeSpan GetBackoff(int attempt) =>
+        TimeSpan.FromSeconds(Math.Min(_options.MaxRetryDelaySeconds, Math.Pow(2, attempt)));
 
     private static bool IsTransient(HttpStatusCode statusCode) =>
         statusCode is HttpStatusCode.RequestTimeout or
