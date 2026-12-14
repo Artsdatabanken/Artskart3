@@ -369,7 +369,8 @@
   },
   "galleryView": {
     "showObservation": "Vis funn",
-    "noResults": "Valgt filter har ingen bilder"
+    "noResults": "Valgt filter har ingen bilder",
+    "resultCount": "{{observationsWithImages}} funn av {{observations}} har bilder. Totalt {{images}} bilder."
   },
   "autocomplete": {
     "resultCount": "Treff: {{count}}",

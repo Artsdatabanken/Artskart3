@@ -369,7 +369,8 @@
   },
   "galleryView": {
     "showObservation": "Show observation",
-    "noResults": "The selected filter has no images"
+    "noResults": "The selected filter has no images",
+    "resultCount": "{{observationsWithImages}} of {{observations}} observations have images. {{images}} images total."
   },
   "autocomplete": {
     "resultCount": "Results: {{count}}",

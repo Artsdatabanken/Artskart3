@@ -229,6 +229,7 @@ public class SearchController : ControllerBase
         try
         {
             var allItems = await _searchService.GetObservationImagesAsync(filter, cancellationToken);
+            var counts = await _searchService.GetObservationImageCountsAsync(filter, cancellationToken);
             var resultsPerPage = filter.ResultsPerPage!.Value;
             var (lookaheadCount, hasMorePages) = Lookahead(allItems.Count, resultsPerPage);
             return Ok(new PagedObservationImageResponseDto
@@ -237,7 +238,10 @@ public class SearchController : ControllerBase
                 PageNumber = filter.PageNumber!.Value,
                 ResultsPerPage = resultsPerPage,
                 LookaheadCount = lookaheadCount,
-                HasMorePages = hasMorePages
+                HasMorePages = hasMorePages,
+                ObservationCount = counts.ObservationCount,
+                ObservationsWithImagesCount = counts.ObservationsWithImagesCount,
+                ImageCount = counts.ImageCount
             });
         }
         catch (Exception ex) when (!cancellationToken.IsCancellationRequested)

@@ -1761,6 +1761,40 @@ public class SearchRepository : ISearchRepository
         return await ImagesPageAsync(funn, skip, take, cancellationToken);
     }
 
+    public async Task<ObservationImageCountsDto> GetObservationImageCountsAsync(ObservationSearchFilterDto filter, CancellationToken cancellationToken = default)
+    {
+        filter = filter.WithoutImageFilter();
+        filter = await SplitCustomAreaAsync(filter, cancellationToken);
+        var locationSelection = await ResolveLocationsAsync(filter, cancellationToken);
+        var customAreaLocationIds = await ResolveCustomAreaLocationIdsAsync(filter, cancellationToken);
+        var observations = ApplyCommonFilters(
+            _context.Set<Observation>().AsNoTracking().TagWith(QueryHintInterceptor.RecompileTag),
+            filter,
+            locationSelection,
+            customAreaLocationIds);
+
+        var observationCount = await observations.CountAsync(cancellationToken);
+        var imagesByObservation = from observation in observations
+                                  join media in _context.Set<MediaFile>().AsNoTracking().Where(MediaFileQueries.IsViewableImage)
+                                      on observation.Id equals media.ObservationId
+                                  where !observation.IsDeleted
+                                  group media by observation.Id into imageGroup
+                                  select new { ImageCount = imageGroup.Count() };
+        var imageStats = await imagesByObservation
+            .GroupBy(_ => 1)
+            .Select(imageGroups => new
+            {
+                ObservationsWithImagesCount = imageGroups.Count(),
+                ImageCount = imageGroups.Sum(item => item.ImageCount),
+            })
+            .SingleOrDefaultAsync(cancellationToken);
+
+        return new ObservationImageCountsDto(
+            observationCount,
+            imageStats?.ObservationsWithImagesCount ?? 0,
+            imageStats?.ImageCount ?? 0);
+    }
+
     private static int SelectedAreaCount(IObservationFilter filter) =>
         (filter.MunicipalityIds?.Length ?? 0) +
         (filter.CountyIds?.Length ?? 0) +

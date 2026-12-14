@@ -328,6 +328,9 @@ public class SearchControllerObservationTests
             .ReturnsAsync(Enumerable.Range(1, totalItems)
                 .Select(i => new ObservationImageDto { ObservationId = i, Image = new ObservationMediaDto { Id = i } })
                 .ToList());
+        _serviceMock
+            .Setup(s => s.GetObservationImageCountsAsync(It.IsAny<ObservationSearchFilterDto>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new ObservationImageCountsDto(42, 17, 23));
 
         var result = await sut.GetObservationImages(new ObservationSearchFilterDto { PageNumber = 3, ResultsPerPage = resultsPerPage });
 
@@ -338,6 +341,9 @@ public class SearchControllerObservationTests
         pagedResult.ResultsPerPage.Should().Be(resultsPerPage);
         pagedResult.LookaheadCount.Should().Be(expectedLookahead);
         pagedResult.HasMorePages.Should().Be(expectedHasMore);
+        pagedResult.ObservationCount.Should().Be(42);
+        pagedResult.ObservationsWithImagesCount.Should().Be(17);
+        pagedResult.ImageCount.Should().Be(23);
     }
 
     // -----------------------------------------------------------------------

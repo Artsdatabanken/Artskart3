@@ -3,7 +3,7 @@ import { CUSTOM_ELEMENTS_SCHEMA } from '@angular/core';
 import { provideHttpClient } from '@angular/common/http';
 import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
 import { provideRouter, Router } from '@angular/router';
-import { TranslateModule } from '@ngx-translate/core';
+import { TranslateModule, TranslateService } from '@ngx-translate/core';
 import { GalleryViewComponent } from './gallery-view.component';
 import { FilterStateService } from '../../services/filter-state/filter-state.service';
 import { MapViewService } from '../../services/map-view/map-view.service';
@@ -65,6 +65,24 @@ describe('GalleryViewComponent', () => {
     expect(cards[0].querySelector('img').getAttribute('src')).toBe('https://example.org/10.jpg');
     expect(cards[0].querySelector('.species').textContent).toBe('Brunbjørn Ursus arctos');
     expect(cards[0].textContent).toContain('Fotograf');
+  });
+
+  it('shows localized finding and image totals above the gallery', async () => {
+    const translate = TestBed.inject(TranslateService);
+    translate.setTranslation('no', {
+      galleryView: { resultCount: '{{observationsWithImages}} funn av {{observations}} har bilder. Totalt {{images}} bilder.' },
+    });
+    translate.use('no').subscribe();
+
+    await respond({
+      ...page([image(1, 10)]),
+      observationCount: 2638,
+      observationsWithImagesCount: 1814,
+      imageCount: 2132,
+    });
+
+    expect(fixture.nativeElement.querySelector('.result-count').textContent.replace(/\s+/g, ' ').trim())
+      .toBe('1 814 funn av 2 638 har bilder. Totalt 2 132 bilder.');
   });
 
   it('expands the species name to the image info, without repeating the photographer', async () => {

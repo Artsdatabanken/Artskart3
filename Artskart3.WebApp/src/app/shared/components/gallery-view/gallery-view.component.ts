@@ -7,13 +7,14 @@ import { MapViewService } from '../../services/map-view/map-view.service';
 import { ObservationService } from '../../services/observation/observation.service';
 import { SearchFilterService } from '../../services/search-filter/search-filter.service';
 import { ObservationImageDto, ObservationSearchFilter, PagedObservationImageResponse } from '../../types/api.types';
+import { FormatNumberPipe } from '../../pipes/format-number.pipe';
 import { ImageInfoComponent } from '../image-info/image-info.component';
 import { ImageViewerComponent } from '../image-viewer/image-viewer.component';
 import { imageSource, neighbour, ViewerImage, webUrl } from '../image-viewer/image-source';
 
 @Component({
   selector: 'app-gallery-view',
-  imports: [TranslateModule, ImageViewerComponent, ImageInfoComponent],
+  imports: [TranslateModule, FormatNumberPipe, ImageViewerComponent, ImageInfoComponent],
   schemas: [CUSTOM_ELEMENTS_SCHEMA],
   templateUrl: './gallery-view.component.html',
   styleUrl: './gallery-view.component.css',

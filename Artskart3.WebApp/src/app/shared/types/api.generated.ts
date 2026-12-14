@@ -2931,6 +2931,12 @@ export interface components {
             /** Format: int32 */
             lookaheadCount?: number;
             hasMorePages?: boolean;
+            /** Format: int32 */
+            observationCount?: number;
+            /** Format: int32 */
+            observationsWithImagesCount?: number;
+            /** Format: int32 */
+            imageCount?: number;
         };
         PagedObservationResponseDto: {
             items?: null | components["schemas"]["ObservationDto"][];

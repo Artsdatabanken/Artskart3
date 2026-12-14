@@ -11,4 +11,10 @@ public class PagedObservationImageResponseDto
     public int LookaheadCount { get; set; }
 
     public bool HasMorePages { get; set; }
+
+    public int ObservationCount { get; set; }
+
+    public int ObservationsWithImagesCount { get; set; }
+
+    public int ImageCount { get; set; }
 }

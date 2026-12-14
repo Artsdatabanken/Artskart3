@@ -27,6 +27,11 @@
   padding-bottom: calc(var(--adb-spacing-lg) * 3);
 }
 
+.result-count {
+  margin: 0 0 var(--adb-spacing-md);
+  color: var(--adb-text-base-primary);
+}
+
 .gallery {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(min(14rem, 100%), 1fr));

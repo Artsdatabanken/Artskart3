@@ -93,6 +93,9 @@ public class SearchService : ISearchService
         return images;
     }
 
+    public Task<ObservationImageCountsDto> GetObservationImageCountsAsync(ObservationSearchFilterDto filter, CancellationToken cancellationToken = default) =>
+        _searchRepository.GetObservationImageCountsAsync(filter, cancellationToken);
+
     public Task<List<ObservationSummaryRowDto>> GetObservationSummaryAsync(ObservationSummaryRequestDto request, CancellationToken cancellationToken = default) =>
         _searchRepository.GetObservationSummaryAsync(request, cancellationToken);
 

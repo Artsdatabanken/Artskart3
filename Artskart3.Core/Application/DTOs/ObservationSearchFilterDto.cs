@@ -66,6 +66,13 @@ public class ObservationSearchFilterDto : PaginatedRequestDto, IObservationFilte
         return copy;
     }
 
+    public ObservationSearchFilterDto WithoutImageFilter()
+    {
+        var copy = (ObservationSearchFilterDto)MemberwiseClone();
+        copy.WithImages = null;
+        return copy;
+    }
+
     /// <summary>
     /// Samme filter med det egendefinerte området delt opp, se <see cref="IAreaSelection.ReplaceCustomAreaWithAreas"/>.
     /// </summary>
