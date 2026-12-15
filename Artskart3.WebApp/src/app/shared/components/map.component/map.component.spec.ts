@@ -510,24 +510,36 @@ describe('MapComponent', () => {
     );
   });
 
-  it('keeps havet area boundaries in the overlay when zoomed into locations', () => {
-    const area: AreaMarkerDto = {
-      id: 1,
-      documentId: 'havet-1',
-      fid: 'havet-1',
-      name: 'Havet area',
-      areaTypeId: 4,
-      parentFid: '',
-      observationCount: 2200000,
-      wktsPolygon: 'POLYGON ((0 0,10 0,10 10,0 10,0 0))',
-    };
+  it('keeps ocean and Svalbard boundaries in the overlay when zoomed into locations', () => {
+    const areas: AreaMarkerDto[] = [
+      {
+        id: 1,
+        documentId: 'havet-1',
+        fid: 'havet-1',
+        name: 'Havet area',
+        areaTypeId: 4,
+        parentFid: '',
+        observationCount: 2200000,
+        wktsPolygon: 'POLYGON ((0 0,10 0,10 10,0 10,0 0))',
+      },
+      {
+        id: 2,
+        documentId: 'svalbard-1',
+        fid: 'svalbard-1',
+        name: 'Svalbard',
+        areaTypeId: 6,
+        parentFid: '',
+        observationCount: 0,
+        wktsPolygon: 'POLYGON ((20 20,30 20,30 30,20 30,20 20))',
+      },
+    ];
     const updateGeoJSONLayer = vi.fn();
     Object.assign(component, {
       map: { getCamera: () => ({ zoom: 12 }), updateGeoJSONLayer },
       mapVisible: true,
       geometryCacheByApiZoom: new Map([
-        [ApiZoomLevel.Counties, [area]],
-        [ApiZoomLevel.Municipalities, [area]],
+        [ApiZoomLevel.Counties, areas],
+        [ApiZoomLevel.Municipalities, areas],
       ]),
     });
 
@@ -535,10 +547,10 @@ describe('MapComponent', () => {
 
     const [, geojson] = updateGeoJSONLayer.mock.calls[0];
     const collection = JSON.parse(geojson) as { features: { geometry: { type: string }; properties: { fid: string; 'nbic:style': { strokeWidth: number } } }[] };
-    expect(collection.features).toHaveLength(1);
-    expect(collection.features[0].geometry.type).toBe('Polygon');
-    expect(collection.features[0].properties.fid).toBe('havet-1');
-    expect(collection.features[0].properties['nbic:style'].strokeWidth).toBe(1.5);
+    expect(collection.features).toHaveLength(2);
+    expect(collection.features.map((feature) => feature.properties.fid)).toEqual(['havet-1', 'svalbard-1']);
+    expect(collection.features.every((feature) => feature.geometry.type === 'Polygon')).toBe(true);
+    expect(collection.features.every((feature) => feature.properties['nbic:style'].strokeWidth === 1.5)).toBe(true);
   });
 
   describe('linked feature styling', () => {

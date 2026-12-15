@@ -1969,10 +1969,14 @@ export class MapComponent implements AfterViewInit, OnDestroy {
     const municipalityAreas = this.geometryCacheByApiZoom.get(ApiZoomLevel.Municipalities) ?? [];
     const zoom = this.map.getCamera().zoom ?? ZoomConfig.DEFAULT_ZOOM_LEVEL;
     const showLocations = this.locationsAtAllZooms() || ZoomConfig.getApiZoomLevel(zoom) === ApiZoomLevel.LocationPoints;
-    const havetAreas = showLocations
+    const boundaryAreas = showLocations
       ? [...new Map(
           [...countyAreas, ...municipalityAreas]
-            .filter((area) => area.areaTypeId === AreaTypeId.OceanArea && area.fid != null)
+            .filter(
+              (area) =>
+                (area.areaTypeId === AreaTypeId.OceanArea || area.areaTypeId === AreaTypeId.SvalbardBjørnøyaAndJanMayen) &&
+                area.fid != null,
+            )
             .map((area) => [area.fid!, area]),
         ).values()]
       : [];
@@ -1992,14 +1996,14 @@ export class MapComponent implements AfterViewInit, OnDestroy {
     const countyLevelFids = [...new Set([...countyIds, ...selectedOceanAreaFids, ...parentCountyFids])];
     const countyFeatures = this.areasService.buildOverlayFeatures(countyAreas, countyLevelFids);
     const municipalityFeatures = this.areasService.buildOverlayFeatures(municipalityAreas, municipalityIds);
-    const havetBoundaryFeatures = this.areasService.buildOverlayFeatures(
-      havetAreas,
-      havetAreas.map((area) => area.fid!),
+    const boundaryFeatures = this.areasService.buildOverlayFeatures(
+      boundaryAreas,
+      boundaryAreas.map((area) => area.fid!),
       1.5,
     );
     const combined = JSON.stringify({
       type: 'FeatureCollection',
-      features: [...countyFeatures, ...municipalityFeatures, ...havetBoundaryFeatures, ...this.cadastralUnitFeatures(), ...this.restrictedAreaFeatures()],
+      features: [...countyFeatures, ...municipalityFeatures, ...boundaryFeatures, ...this.cadastralUnitFeatures(), ...this.restrictedAreaFeatures()],
     });
 
     // Runs on every camera move, and redrawing a large protected area is slow.
