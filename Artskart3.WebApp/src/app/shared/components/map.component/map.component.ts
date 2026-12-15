@@ -297,6 +297,7 @@ export class MapComponent implements AfterViewInit, OnDestroy {
         periodFrom,
         periodTo,
         datasetOrgIds: datasetOrgIds.length ? datasetOrgIds : undefined,
+        excludeDatasets: this.filterState.excludesSelectedDatasets() ? true : undefined,
         projectOrgIds: projectOrgIds.length ? projectOrgIds : undefined,
         observationIds: catalogObservationIds.length ? catalogObservationIds : undefined,
         // Ikke et attributt, men matrikkelenheter er ikke forhåndstalt, så antallene må hentes fra API-et.

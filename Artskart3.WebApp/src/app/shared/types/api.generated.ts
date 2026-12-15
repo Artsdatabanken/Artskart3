@@ -2640,6 +2640,7 @@ export interface components {
             coordinatePrecision?: components["schemas"]["CoordinatePrecisionDto"];
             period?: components["schemas"]["PeriodDto"];
             datasetOrgIds?: null | number[];
+            excludeDatasets?: boolean;
             projectOrgIds?: null | number[];
             observationIds?: null | number[];
             withImages?: null | boolean;
@@ -2854,6 +2855,7 @@ export interface components {
             coordinatePrecision?: components["schemas"]["CoordinatePrecisionDto"];
             period?: components["schemas"]["PeriodDto"];
             datasetOrgIds?: null | number[];
+            excludeDatasets?: boolean;
             projectOrgIds?: null | number[];
             observationIds?: null | number[];
             withImages?: null | boolean;

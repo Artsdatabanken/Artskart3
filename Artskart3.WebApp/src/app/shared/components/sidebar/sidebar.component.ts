@@ -94,6 +94,7 @@ const FILTER_SECTION: Record<keyof ObservationSearchFilter, FilterSection | null
   organizationIds: 'institutions',
   projectOrgIds: 'otherProperties',
   datasetOrgIds: 'otherProperties',
+  excludeDatasets: 'otherProperties',
   observationIds: 'otherProperties',
   withImages: 'otherProperties',
   changedByAnnotation: 'otherProperties',

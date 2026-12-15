@@ -1932,6 +1932,18 @@ describe('MapComponent', () => {
     });
   });
 
+  it('should pass excluded datasets on to the map requests', () => {
+    const filterState = TestBed.inject(FilterStateService);
+    const priv = component as unknown as { locationFilter: () => LocationSearchFilter };
+    filterState.selectedDatasets.set([{ id: 7, name: '' }]);
+    expect(priv.locationFilter().excludeDatasets).toBeUndefined();
+
+    filterState.setExcludeDatasets(true);
+
+    expect(priv.locationFilter()).toMatchObject({ datasetOrgIds: [7], excludeDatasets: true });
+    filterState.clearAll();
+  });
+
   describe('location count pipeline', () => {
     it('should ignore a stale count response from a previous filter', () => {
       vi.useFakeTimers();

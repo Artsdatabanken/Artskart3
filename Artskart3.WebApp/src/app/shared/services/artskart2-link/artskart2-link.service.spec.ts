@@ -125,6 +125,22 @@ describe('Artskart2LinkService', () => {
       expect(await translate({ NodeIds: [34, 1] })).toEqual({ filter: { datasetOrgIds: [441, 2] }, dropped: [] });
     });
 
+    it('excludes the datasets of import sources given as "not from"', async () => {
+      expect(await translate({ NodeIds: [-34, -1] })).toEqual({
+        filter: { datasetOrgIds: [441, 2], excludeDatasets: true },
+        dropped: [],
+      });
+    });
+
+    it('lets the first import source decide for the whole list, like Artskart 2', async () => {
+      expect(await translate({ NodeIds: [-34, 1] })).toEqual({ filter: { datasetOrgIds: [441, 2], excludeDatasets: true }, dropped: [] });
+      expect(await translate({ NodeIds: [34, -1] })).toEqual({ filter: { datasetOrgIds: [441, 2] }, dropped: [] });
+    });
+
+    it('drops an exclusion when an import source shares its dataset with others', async () => {
+      expect(await translate({ TaxonIds: [1], NodeIds: [-34, -454] })).toEqual({ filter: { taxonIds: [1] }, dropped: ['NodeIds'] });
+    });
+
     it('drops the filter when an import source shares its dataset with others', async () => {
       // Node 454 has 7 observations in a dataset of 1.36 million.
       expect(await translate({ TaxonIds: [1], NodeIds: [34, 454] })).toEqual({ filter: { taxonIds: [1] }, dropped: ['NodeIds'] });

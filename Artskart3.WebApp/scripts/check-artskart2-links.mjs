@@ -162,9 +162,13 @@ async function translate(source) {
     if (distinct.size === 1 && !filter[field]) filter[field] = found.map((f) => f.id);
   }
   if (nodeIds.length) {
-    const datasets = nodeIds.map((id) => nodeTable[id]);
-    if (filter.datasetOrgIds || datasets.some((d) => !d)) dropped.push('NodeIds');
-    else filter.datasetOrgIds = [...new Set(datasets.flat())];
+    const datasets = nodeIds.map((id) => nodeTable[Math.abs(id)]);
+    if (filter.datasetOrgIds || datasets.some((d) => !d)) {
+      dropped.push('NodeIds');
+    } else {
+      filter.datasetOrgIds = [...new Set(datasets.flat())];
+      if (nodeIds[0] < 0) filter.excludeDatasets = true;
+    }
   }
   return { filter, dropped: [...new Set(dropped)] };
 }
@@ -227,6 +231,7 @@ async function compareCounts() {
     ['Collection 441 (AK3 dataset)', { CollectionIds: [441] }],
     ['Dataset 17216 (AK3 project)', { CollectionIds: [17216] }],
     ['Import source 34', { NodeIds: [34] }],
+    ['All import sources but 34', { NodeIds: [-34] }],
     ['Brugde taxon-page link', { TaxonIds: [26016], IncludeSubTaxonIds: true, Found: [2], NotRecovered: [2], Blocked: [2], Style: 1 }],
   ];
 

@@ -836,6 +836,34 @@ public class SearchRepositoryIntegrationTests : IAsyncLifetime
         result.Where(a => a.Fid == areaFid).Sum(a => a.ObservationCount).Should().Be(2);
     }
 
+    [Fact]
+    public async Task GetAreaCountsAsync_ExcludedDatasets_CountsTheOthersAndThoseWithoutDataset()
+    {
+        const int excludedObservationId = 981820;
+        const int otherObservationId = 981821;
+        const int noDatasetObservationId = 981822;
+        const string areaFid = "981830";
+        const int areaEntityId = 981830;
+
+        var repository = CreateCompleteFilterRepository();
+        await RemoveSyntheticRowsAsync(excludedObservationId, areaFid);
+        await RemoveSyntheticRowsAsync(otherObservationId, areaFid);
+        await RemoveSyntheticRowsAsync(noDatasetObservationId, areaFid);
+        SeedArea(areaFid, "Utelatt datasett kommune");
+        SeedIndexRow(excludedObservationId, areaEntityId, datasetOrgId: 26435);
+        SeedIndexRow(otherObservationId, areaEntityId, datasetOrgId: 26436);
+        SeedIndexRow(noDatasetObservationId, areaEntityId);
+        await _context.SaveChangesAsync();
+
+        var result = await repository.GetAreaCountsAsync(2, new LocationSearchFilterDto
+        {
+            DatasetOrgIds = [26435],
+            ExcludeDatasets = true,
+        });
+
+        result.Where(a => a.Fid == areaFid).Sum(a => a.ObservationCount).Should().Be(2);
+    }
+
     /// <summary>
     /// En observasjon i to av de valgte prosjektene skal fortsatt telles én gang.
     /// </summary>
@@ -1026,6 +1054,65 @@ public class SearchRepositoryIntegrationTests : IAsyncLifetime
         });
 
         antall.Count.Should().Be(1);
+    }
+
+    [Fact]
+    public async Task GetObservationsAsync_ExcludedDataset_ReturnsOnlyTheOthers()
+    {
+        var seeded = await _context.Set<Observation>()
+            .Where(o => o.LocationId == _locationOne.Id || o.LocationId == _locationTwo.Id)
+            .Select(o => new { o.Id, o.DatasetOrgId })
+            .ToListAsync();
+
+        var result = await CreateCompleteFilterRepository().GetObservationsAsync(new ObservationSearchFilterDto
+        {
+            ObservationIds = seeded.Select(o => o.Id).ToArray(),
+            DatasetOrgIds = [CollectionOne],
+            ExcludeDatasets = true,
+        });
+
+        var expected = seeded.Where(o => o.DatasetOrgId != CollectionOne).Select(o => o.Id).ToList();
+        expected.Should().NotBeEmpty().And.HaveCountLessThan(seeded.Count);
+        result.Select(o => o.Id).Should().BeEquivalentTo(expected);
+    }
+
+    /// <summary>
+    /// Områdestien leser indekstabellen og går utenom Observation-filtrene.
+    /// </summary>
+    [Fact]
+    public async Task GetObservationsAsync_ExcludedDatasetInArea_ReturnsTheOthersAndThoseWithoutDataset()
+    {
+        const int areaEntityId = 986120;
+        var ids = await _context.Set<Observation>().OrderBy(o => o.Id).Select(o => o.Id).Take(3).ToListAsync();
+
+        _context.Set<ObservationEntityIndex>().AddRange(ids.Zip(new int?[] { 26435, 26436, null }, (id, datasetOrgId) =>
+            new ObservationEntityIndex
+            {
+                ObservationId = id,
+                EntityTypeId = (int)ObservationIndexEntityType.Municipality,
+                EntityId = areaEntityId,
+                TaxonGroupId = TestObservationTaxonGroupOneId,
+                BasisOfRecordId = TestBasisOfRecordOneId,
+                DatasetOrgId = datasetOrgId,
+            }));
+        await _context.SaveChangesAsync();
+        try
+        {
+            var result = await CreateCompleteFilterRepository().GetObservationsAsync(new ObservationSearchFilterDto
+            {
+                MunicipalityIds = [areaEntityId.ToString()],
+                DatasetOrgIds = [26435],
+                ExcludeDatasets = true,
+            });
+
+            result.Select(o => o.Id).Should().BeEquivalentTo([ids[1], ids[2]]);
+        }
+        finally
+        {
+            await _context.Set<ObservationEntityIndex>()
+                .Where(i => i.EntityId == areaEntityId)
+                .ExecuteDeleteAsync();
+        }
     }
 
     [Theory]

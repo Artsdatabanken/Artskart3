@@ -63,6 +63,9 @@ public class PolygonLocationStoreIntegrationTests : IAsyncLifetime
     /// <summary>Forfaderen hierarkiraden peker paa.</summary>
     private const int TaksonForfader = 986104;
 
+    /// <summary>Datasettet til det ene synlige funnet av TaksonA på den sensitive ruta.</summary>
+    private const int Datasett = 986105;
+
     private const int Rutenett = 25833;
 
     private const string Matrikkelnummer = "1101-1/2";
@@ -155,6 +158,25 @@ public class PolygonLocationStoreIntegrationTests : IAsyncLifetime
         // TaksonB finnes bare på myra, så den sensitive ruta skal ikke være med.
         baresTaksonB.Select(p => p.LocationId).Should().Contain(_myr.Id);
         baresTaksonB.Select(p => p.LocationId).Should().NotContain(_sensitivRute.Id);
+    }
+
+    /// <summary>
+    /// Alle funnene på myra mangler datasett, og skal være med når datasettet utelates.
+    /// </summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Datasett_gir_begge_stier_samme_polygoner(bool utelat)
+    {
+        var treff = await AssertSammeSomDatabasenAsync(new LocationSearchFilterDto
+        {
+            TaxonIds = [TaksonA],
+            IncludeDescendantTaxa = false,
+            DatasetOrgIds = [Datasett],
+            ExcludeDatasets = utelat,
+        });
+
+        treff.Should().Equal(utelat ? _myr.Id : _sensitivRute.Id);
     }
 
     [Fact]
@@ -539,6 +561,7 @@ public class PolygonLocationStoreIntegrationTests : IAsyncLifetime
         // rutenettregelen skjulte den.
         var paaRuten = NyObservasjon(_rute, TaksonA, taxon, taxonName);
         var paaSensitiv = NyObservasjon(_sensitivRute, TaksonA, taxon, taxonName);
+        paaSensitiv.DatasetOrgId = Datasett;
         var paaMyraA = NyObservasjon(_myr, TaksonA, taxon, taxonName);
         var paaMyraB = NyObservasjon(_myr, TaksonB, taxon, taxonName);
         var utenHierarki = NyObservasjon(_myr, TaksonUtenHierarki, taxon, taxonName);

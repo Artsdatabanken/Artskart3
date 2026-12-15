@@ -60,7 +60,7 @@ export interface Artskart2FilterTranslation {
   catalogNumbers: string[];
   /** Collections and datasets, which Artskart 3 filters in different fields depending on the organisation type. */
   collectionIds: number[];
-  /** Import sources, which Artskart 3 can only filter through their datasets. */
+  /** Import sources, which Artskart 3 can only filter through their datasets. Negative when they are left out. */
   nodeIds: number[];
 }
 
@@ -161,9 +161,8 @@ export function translateArtskart2Filter(source: Record<string, unknown>, curren
   const collectionIds = toIntegers(take('CollectionIds'));
   if (collectionIds === null) dropped.push('CollectionIds');
 
-  // A negative ID meant "not from these sources", which no Artskart 3 filter can express.
   const nodeIds = toIntegers(take('NodeIds'));
-  if (nodeIds === null || nodeIds.some((id) => id < 0)) dropped.push('NodeIds');
+  if (nodeIds === null) dropped.push('NodeIds');
 
   const catalogNumbers = take('CatalogNumbers');
   const validCatalogNumbers = Array.isArray(catalogNumbers) && catalogNumbers.every((n) => typeof n === 'string' || typeof n === 'number');
@@ -179,7 +178,7 @@ export function translateArtskart2Filter(source: Record<string, unknown>, curren
     areaIds: areaIds ?? [],
     catalogNumbers: validCatalogNumbers ? catalogNumbers.map(String).filter(Boolean) : [],
     collectionIds: collectionIds ?? [],
-    nodeIds: nodeIds && !nodeIds.some((id) => id < 0) ? nodeIds : [],
+    nodeIds: nodeIds ?? [],
   };
 }
 
