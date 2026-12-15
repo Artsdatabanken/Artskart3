@@ -1,9 +1,9 @@
 <app-modal
   [open]="open()"
   [title]="'shareFilter.title' | translate"
-  variant="prompt"
+  [variant]="step() === 'link' ? 'info' : 'prompt'"
   [confirmLabel]="confirmLabel() | translate"
-  [cancelLabel]="(step() === 'link' ? 'common.close' : 'common.cancel') | translate"
+  [cancelLabel]="'common.cancel' | translate"
   [confirmDisabled]="step() === 'save' && !name().trim()"
   [loading]="saving()"
   (modalConfirm)="onConfirm()"
