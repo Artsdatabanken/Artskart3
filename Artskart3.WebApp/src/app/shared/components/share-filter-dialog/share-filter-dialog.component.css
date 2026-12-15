@@ -24,8 +24,3 @@
 .copy-failed {
   color: var(--adb-text-brand-1);
 }
-
-.native-share {
-  display: inline-block;
-  margin-top: var(--adb-spacing-sm);
-}

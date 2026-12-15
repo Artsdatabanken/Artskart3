@@ -71,6 +71,7 @@
 .modal-footer {
   display: flex;
   justify-content: flex-end;
+  align-items: center;
   gap: var(--adb-spacing-sm);
 }
 
