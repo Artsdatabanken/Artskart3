@@ -2,7 +2,11 @@
 
 <div class="statistics-view">
   <adb-accordion>
-    <adb-accordion-item [attr.heading]="'statistics.species.heading' | translate" open>
+    <adb-accordion-item
+      [attr.heading]="'statistics.species.heading' | translate"
+      [open]="openStatisticsSections().has('species')"
+      (toggle)="setStatisticsSection('species', $event)"
+    >
       <div class="section">
         @if (species.isLoading()) {
           <app-loading-indicator [active]="true" variant="inline" />
@@ -67,7 +71,11 @@
       </div>
     </adb-accordion-item>
 
-    <adb-accordion-item [attr.heading]="'statistics.years.heading' | translate" open>
+    <adb-accordion-item
+      [attr.heading]="'statistics.years.heading' | translate"
+      [open]="openStatisticsSections().has('years')"
+      (toggle)="setStatisticsSection('years', $event)"
+    >
       <div class="section">
         <ng-container [ngTemplateOutlet]="overviewState" />
         @if (overview.hasValue() && !overview.isLoading()) {
@@ -96,7 +104,11 @@
       </div>
     </adb-accordion-item>
 
-    <adb-accordion-item [attr.heading]="'statistics.institutions.heading' | translate" open>
+    <adb-accordion-item
+      [attr.heading]="'statistics.institutions.heading' | translate"
+      [open]="openStatisticsSections().has('institutions')"
+      (toggle)="setStatisticsSection('institutions', $event)"
+    >
       <div class="section">
         <ng-container [ngTemplateOutlet]="overviewState" />
         @if (overview.hasValue() && !overview.isLoading()) {
@@ -127,7 +139,11 @@
       </div>
     </adb-accordion-item>
 
-    <adb-accordion-item [attr.heading]="'statistics.taxonGroups.heading' | translate" open>
+    <adb-accordion-item
+      [attr.heading]="'statistics.taxonGroups.heading' | translate"
+      [open]="openStatisticsSections().has('taxonGroups')"
+      (toggle)="setStatisticsSection('taxonGroups', $event)"
+    >
       <div class="section">
         <ng-container [ngTemplateOutlet]="overviewState" />
         @if (overview.hasValue() && !overview.isLoading()) {
