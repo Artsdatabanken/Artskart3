@@ -11,6 +11,7 @@ describe('ViewPreferencesService', () => {
     expect(service.observationGrouping()).toBe('taxonGroup');
     expect([...service.openDetailSections()]).toEqual(['observation']);
     expect([...service.openFilterSections()]).toEqual([]);
+    expect([...service.openStatisticsSections()]).toEqual(['species']);
   });
 
   it('restores the choices saved in an earlier session', () => {
@@ -21,6 +22,8 @@ describe('ViewPreferencesService', () => {
     first.setFilterSectionOpen('period', true);
     first.setFilterSectionOpen('areas', true);
     first.setFilterSectionOpen('period', false);
+    first.setStatisticsSectionOpen('species', false);
+    first.setStatisticsSectionOpen('years', true);
 
     TestBed.resetTestingModule();
     const restored = TestBed.inject(ViewPreferencesService);
@@ -28,6 +31,7 @@ describe('ViewPreferencesService', () => {
     expect(restored.observationGrouping()).toBe('redList');
     expect([...restored.openDetailSections()]).toEqual(['dataset']);
     expect([...restored.openFilterSections()]).toEqual(['areas']);
+    expect([...restored.openStatisticsSections()]).toEqual(['years']);
   });
 
   it('falls back to the defaults when the saved values are unusable', () => {
