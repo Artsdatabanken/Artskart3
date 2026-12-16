@@ -99,7 +99,7 @@ produksjon, og filterkolonnene som fylles fra taggene. Etter en ny kopi:
    ```
 
    Skriptet sjekker områdetabellen (`artskart2-areas.json`) mot områdene i
-   Artskart 3, at observasjoner, organisasjoner og bokmerker har samme Id som i
+   Artskart 3, at organisasjoner og bokmerker har samme Id som i
    Artskart 2 produksjon, og sammenligner antall treff for rundt 40 oversatte
    filtre med Artskart 2 produksjon. Det sender omtrent 40 telleforespørsler til
    hver av dem og tar et par minutter. Kjente avvik, som koordinatpresisjon uten
