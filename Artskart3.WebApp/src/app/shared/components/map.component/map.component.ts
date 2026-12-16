@@ -5,6 +5,7 @@ import {
   NbicMapComponent,
   nbicMapPresets,
   type LayerDef,
+  type PointerClickFeature,
 } from '@artsdatabanken/nbic-map-component';
 import type { Style } from 'ol/style';
 import type { FeatureLike } from 'ol/Feature';
@@ -46,13 +47,11 @@ import type OlMap from 'ol/Map';
 import type { Pixel } from 'ol/pixel';
 import type { Coordinate } from 'ol/coordinate';
 import Point from 'ol/geom/Point';
-import DragRotate from 'ol/interaction/DragRotate';
-import PinchRotate from 'ol/interaction/PinchRotate';
 import WKT from 'ol/format/WKT';
 import { getTransform, transform } from 'ol/proj';
 import { unByKey } from 'ol/Observable';
 import type { EventsKey } from 'ol/events';
-import { ApiZoomLevel, LocationFeatureProperties, PointerClickFeature } from './map.types';
+import { ApiZoomLevel, LocationFeatureProperties } from './map.types';
 import {
   annotationFilterToChangedByAnnotation,
   annotationFilterToHiddenObservations,
@@ -504,6 +503,7 @@ export class MapComponent implements AfterViewInit, OnDestroy {
         zoom: ZoomConfig.DEFAULT_ZOOM_LEVEL,
         minZoom: MAP_CONFIG.minZoom,
         maxZoom: MAP_CONFIG.maxZoom,
+        enableRotation: false,
         controls: {
           scaleLine: true,
           fullscreen: false,
@@ -521,7 +521,7 @@ export class MapComponent implements AfterViewInit, OnDestroy {
         // Clicks place corners while drawing.
         if (this.customAreaDrawing.isDrawing()) return;
         this.handleLocationClick(payload);
-        this.handleAreaMarkerClick(payload.features as PointerClickFeature[] | null);
+        this.handleAreaMarkerClick(payload.features);
       });
       this.setupObservationRequests();
     } catch (error: unknown) {
@@ -730,16 +730,6 @@ export class MapComponent implements AfterViewInit, OnDestroy {
     this.adoptZoomControl();
   }
 
-  /** nbic-map-component has no rotation option, so alt+shift-drag and pinch rotation are toggled on the underlying OL interaction. */
-  private setRotationEnabled(enabled: boolean): void {
-    this.zoomControl
-      ?.getMap()
-      ?.getInteractions()
-      .forEach((interaction) => {
-        if (interaction instanceof DragRotate || interaction instanceof PinchRotate) interaction.setActive(enabled);
-      });
-  }
-
   private adoptZoomControl(): void {
     if (!this.map) return;
     this.zoomControl = new ArtskartZoomControl(this.zoomControlLabels(), this.mapControls().nativeElement);
@@ -817,7 +807,6 @@ export class MapComponent implements AfterViewInit, OnDestroy {
     if (!this.map) return;
     this.setupAreaMarkerLayers();
     this.highlightObservation(this.activeObservationPoint);
-    this.setRotationEnabled(false);
     this.setupMarkerCursor();
     this.setupCountsFetchPipeline();
     this.setupLocationsFetchPipeline();
@@ -1559,7 +1548,7 @@ export class MapComponent implements AfterViewInit, OnDestroy {
       : [];
     const hits: Pick<PointerClickFeature, 'feature' | 'layerId'>[] = [
       ...pointHits.map((feature) => ({ feature, layerId: MAP_CONSTANTS.LOCATIONS_LAYER_ID })),
-      ...((payload.features as PointerClickFeature[] | null) ?? []),
+      ...(payload.features ?? []),
     ];
     // A popped out polygon marker covers whatever lies under it.
     const poppedOut = hits.find(({ layerId }) => layerId === MAP_CONSTANTS.LOCATION_HIGHLIGHTS_LAYER_ID);
