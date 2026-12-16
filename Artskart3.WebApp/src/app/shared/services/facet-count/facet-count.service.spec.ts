@@ -56,6 +56,35 @@ describe('FacetCountService', () => {
     expect(facetRequests()).toHaveLength(0);
   });
 
+  it('henter bildekning for filteret uten sideparametere', () => {
+    filter.set({ categoryIds: [9], withImages: true });
+    service.setImageCoverageRequested(true);
+    settle();
+
+    const req = httpMock.expectOne((r) => r.url === '/api/Search/FacetCounts');
+    expect(req.request.params.get('boolFilters')).toBe('withImages');
+    expect(req.request.body).toEqual({ categoryIds: [9], withImages: true });
+    expect(req.request.body).not.toHaveProperty('pageNumber');
+    expect(req.request.body).not.toHaveProperty('resultsPerPage');
+    req.flush(svar);
+
+    expect(service.imageCoverage()).toEqual({ withImages: 5, total: 100 });
+  });
+
+  it('gjenbruker samme withImages-fasett for galleriet og sidepanelet', () => {
+    service.setImageCoverageRequested(true);
+    service.setBoolGroupOpen('withImages', true);
+    settle();
+
+    const req = httpMock.expectOne((r) => r.url === '/api/Search/FacetCounts');
+    expect(req.request.params.get('boolFilters')).toBe('withImages');
+    req.flush(svar);
+
+    expect(service.boolCountFor('withImages', true)).toBe(5);
+    expect(service.imageCoverage()).toEqual({ withImages: 5, total: 100 });
+    expect(facetRequests()).toHaveLength(0);
+  });
+
   it('henter når en gruppe åpnes, og bare for den', () => {
     service.setDimensionOpen('taxonGroup', true);
     settle();

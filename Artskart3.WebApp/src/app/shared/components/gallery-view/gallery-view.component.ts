@@ -1,4 +1,4 @@
-import { Component, computed, CUSTOM_ELEMENTS_SCHEMA, inject, input, linkedSignal, output, signal } from '@angular/core';
+import { Component, computed, CUSTOM_ELEMENTS_SCHEMA, effect, inject, input, linkedSignal, output, signal } from '@angular/core';
 import { rxResource } from '@angular/core/rxjs-interop';
 import { Router } from '@angular/router';
 import { TranslateModule, TranslateService } from '@ngx-translate/core';
@@ -6,14 +6,16 @@ import { LoggingService } from '@shared/logging.service';
 import { MapViewService } from '../../services/map-view/map-view.service';
 import { ObservationService } from '../../services/observation/observation.service';
 import { SearchFilterService } from '../../services/search-filter/search-filter.service';
+import { FacetCountService } from '../../services/facet-count/facet-count.service';
 import { ObservationImageDto, ObservationSearchFilter, PagedObservationImageResponse } from '../../types/api.types';
+import { FormatNumberPipe } from '../../pipes/format-number.pipe';
 import { ImageInfoComponent } from '../image-info/image-info.component';
 import { ImageViewerComponent } from '../image-viewer/image-viewer.component';
 import { imageSource, neighbour, ViewerImage, webUrl } from '../image-viewer/image-source';
 
 @Component({
   selector: 'app-gallery-view',
-  imports: [TranslateModule, ImageViewerComponent, ImageInfoComponent],
+  imports: [TranslateModule, ImageViewerComponent, ImageInfoComponent, FormatNumberPipe],
   schemas: [CUSTOM_ELEMENTS_SCHEMA],
   templateUrl: './gallery-view.component.html',
   styleUrl: './gallery-view.component.css',
@@ -22,12 +24,18 @@ export class GalleryViewComponent {
   private readonly observationService = inject(ObservationService);
   private readonly searchFilter = inject(SearchFilterService);
   private readonly router = inject(Router);
-  private readonly translate = inject(TranslateService);
+  protected readonly translate = inject(TranslateService);
   private readonly logger = inject(LoggingService);
   private readonly mapView = inject(MapViewService);
+  readonly facetCounts = inject(FacetCountService);
 
   /** While hidden the gallery keeps its last result and sends no searches. */
   readonly active = input(true);
+
+  private readonly imageCoverageRequest = effect((onCleanup) => {
+    this.facetCounts.setImageCoverageRequested(this.active());
+    onCleanup(() => this.facetCounts.setImageCoverageRequested(false));
+  });
 
   /** Needed besides the URL change, which doesn't happen when the observation is already open. */
   readonly observationShown = output<void>();
