@@ -55,6 +55,15 @@ describe('SearchFilterService', () => {
     expect(service.observationFilter().includeDescendantTaxa).toBe(false);
   });
 
+  it('sends excludeDatasets only with selected datasets', () => {
+    filterState.setExcludeDatasets(true);
+    expect(service.observationFilter().excludeDatasets).toBeUndefined();
+    expect(service.hasActiveFilter()).toBe(false);
+
+    filterState.selectedDatasets.set([{ id: 8, name: '' }]);
+    expect(service.observationFilter().excludeDatasets).toBe(true);
+  });
+
   it('utelater tomme filtre i stedet for å sende tomme lister', () => {
     const filter = service.observationFilter();
 
@@ -238,6 +247,7 @@ describe('SearchFilterService.applyFilter', () => {
       coordinatePrecision: { from: 0, to: 100 },
       period: { from: 1990, to: 2000, months: [5, 6] },
       datasetOrgIds: [7, 70],
+      excludeDatasets: true,
       projectOrgIds: [8],
       observationIds: [9],
       withImages: true,

@@ -55,6 +55,11 @@ public interface IObservationFilter
     int[]? DatasetOrgIds { get; }
 
     /// <summary>
+    /// Snur DatasetOrgIds til «alle unntatt disse». Funn uten datasett er da med.
+    /// </summary>
+    bool ExcludeDatasets { get; }
+
+    /// <summary>
     /// Prosjekt — Organization med OrganizationTypeId = 3. Velges i typeahead.
     /// </summary>
     int[]? ProjectOrgIds { get; }

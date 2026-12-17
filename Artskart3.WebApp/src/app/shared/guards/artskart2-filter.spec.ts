@@ -141,8 +141,8 @@ describe('translateArtskart2Filter', () => {
     });
   });
 
-  it('drops import sources given as "not from"', () => {
-    expect(translate({ ...DEFAULTS, NodeIds: [-34] })).toMatchObject({ nodeIds: [], dropped: ['NodeIds'] });
+  it('keeps the sign of import sources given as "not from"', () => {
+    expect(translate({ ...DEFAULTS, NodeIds: [-34, '-1'] })).toMatchObject({ nodeIds: [-34, -1], dropped: [] });
   });
 
   it('ignores what a stored bookmark keeps besides the filter', () => {

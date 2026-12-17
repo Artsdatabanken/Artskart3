@@ -327,6 +327,7 @@ public sealed class PolygonLocationStore : IPolygonLocationStore
         public bool RegStatusSatt { get; init; }
         public byte RegStatus { get; init; }
         public HashSet<int>? Datasett { get; init; }
+        public bool DatasettUtelates { get; init; }
         public bool HarBilderSatt { get; init; }
         public bool HarBilder { get; init; }
 
@@ -406,7 +407,8 @@ public sealed class PolygonLocationStore : IPolygonLocationStore
         if (p.Datasett is { } ds)
         {
             var v = d.Datasett_[i];
-            if (v == Ingen || !ds.Contains(v)) return false;
+            var iUtvalget = v != Ingen && ds.Contains(v);
+            if (iUtvalget == p.DatasettUtelates) return false;
         }
 
         if (p.HarBilderSatt && d.HarBilder[i] != p.HarBilder) return false;
@@ -595,6 +597,7 @@ public sealed class PolygonLocationStore : IPolygonLocationStore
             RegStatusSatt = f.RegistrationStatusId.HasValue,
             RegStatus = f.RegistrationStatusId is { } rs and >= 0 and <= 255 ? (byte)rs : (byte)0,
             Datasett = f.DatasetOrgIds?.Length > 0 ? f.DatasetOrgIds.ToHashSet() : null,
+            DatasettUtelates = f.ExcludeDatasets,
             HarBilderSatt = f.WithImages.HasValue,
             AnnotertSatt = f.ChangedByAnnotation.HasValue,
             Annotert = f.ChangedByAnnotation ?? false,

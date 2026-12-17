@@ -39,6 +39,7 @@ public class FacetFiltersTests
         CoordinatePrecision = new CoordinatePrecisionDto { From = 10, To = 100 },
         Period = new PeriodDto { From = 2020, To = 2024, Months = [6] },
         DatasetOrgIds = [77],
+        ExcludeDatasets = true,
         ProjectOrgIds = [88],
         ObservationIds = [999],
         WithImages = true,

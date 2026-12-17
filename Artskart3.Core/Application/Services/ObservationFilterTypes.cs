@@ -27,6 +27,7 @@ public static class ObservationFilterTypes
             ("county", f => f.CountyIds is { Length: > 0 }),
             ("customArea", f => !string.IsNullOrWhiteSpace(f.CustomAreaWkt)),
             ("dataset", f => f.DatasetOrgIds is { Length: > 0 }),
+            ("excludeDatasets", f => f.ExcludeDatasets && f.DatasetOrgIds is { Length: > 0 }),
             ("excludeDescendantTaxa", f => !f.IncludeDescendantTaxa && f.TaxonIds is { Length: > 0 }),
             ("hiddenObservations", f => f.HiddenObservations != HiddenObservationFilter.Exclude),
             ("historicalArea", f => f.HistoricalAreaIds is { Length: > 0 }),

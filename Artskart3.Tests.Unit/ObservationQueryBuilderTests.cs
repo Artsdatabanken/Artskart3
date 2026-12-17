@@ -66,6 +66,22 @@ public class ObservationQueryBuilderTests
     }
 
     [Fact]
+    public void ApplyFilters_WithExcludedDatasets_ReturnsAllOthersIncludingThoseWithoutDataset()
+    {
+        using var context = CreateInMemoryContext();
+        SeedObservations(context,
+            CreateObservation(1, datasetOrgId: 100),
+            CreateObservation(2, datasetOrgId: 200),
+            CreateObservation(3, datasetOrgId: 300),
+            CreateObservation(4, datasetOrgId: null));
+        context.SaveChanges();
+
+        var result = Apply(context, new ObservationSearchFilterDto { DatasetOrgIds = [100, 300], ExcludeDatasets = true });
+
+        result.Select(o => o.Id).Should().BeEquivalentTo([2, 4]);
+    }
+
+    [Fact]
     public void ApplyFilters_WithObservationIds_ReturnsOnlyThoseIds()
     {
         using var context = CreateInMemoryContext();
@@ -751,6 +767,11 @@ public class ObservationQueryBuilderTests
         [nameof(IObservationFilter.CoordinatePrecision)] = f => f.CoordinatePrecision = new CoordinatePrecisionDto { From = 99_999 },
         [nameof(IObservationFilter.Period)] = f => f.Period = new PeriodDto { From = 2999 },
         [nameof(IObservationFilter.DatasetOrgIds)] = f => f.DatasetOrgIds = [999],
+        [nameof(IObservationFilter.ExcludeDatasets)] = f =>
+        {
+            f.DatasetOrgIds = [100];
+            f.ExcludeDatasets = true;
+        },
         [nameof(IObservationFilter.ProjectOrgIds)] = f => f.ProjectOrgIds = [999],
         [nameof(IObservationFilter.ObservationIds)] = f => f.ObservationIds = [999],
         // Observasjonen har ingen mediefiler.

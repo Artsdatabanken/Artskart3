@@ -643,6 +643,7 @@ public class SearchRepository : ISearchRepository
         public CoordinatePrecisionDto? CoordinatePrecision => inner.CoordinatePrecision;
         public PeriodDto? Period => inner.Period;
         public int[]? DatasetOrgIds => inner.DatasetOrgIds;
+        public bool ExcludeDatasets => inner.ExcludeDatasets;
         public int[]? ProjectOrgIds => inner.ProjectOrgIds;
         public int[]? ObservationIds => inner.ObservationIds;
         public bool? WithImages => inner.WithImages;
@@ -1569,11 +1570,7 @@ public class SearchRepository : ISearchRepository
                 : query.Where(idx => idx.MonthCollected.HasValue && months.Contains(idx.MonthCollected.Value));
         }
 
-        if (filter.DatasetOrgIds?.Any() == true)
-        {
-            var datasetOrgIds = filter.DatasetOrgIds;
-            query = query.Where(idx => idx.DatasetOrgId.HasValue && datasetOrgIds.Contains(idx.DatasetOrgId.Value));
-        }
+        query = ObservationQueryBuilder.ApplyDatasetFilter(query, filter);
 
         // Prosjekt er ikke denormalisert — datasett er ikke 1:1, så koblingen må
         // være en egen tabell. Semi-join, som i områdetellingene.
@@ -2394,11 +2391,7 @@ public class SearchRepository : ISearchRepository
 
         // Samling — denormalisert kolonne. Frontend sender ID fra typeahead, så
         // strengsammenligningen mot CollectionCode er borte.
-        if (filter.DatasetOrgIds?.Any() == true)
-        {
-            var datasetOrgIds = filter.DatasetOrgIds;
-            query = query.Where(o => o.DatasetOrgId.HasValue && datasetOrgIds.Contains(o.DatasetOrgId.Value));
-        }
+        query = ObservationQueryBuilder.ApplyDatasetFilter(query, filter);
 
         // Katalognummer løses opp til ObservationId-er av oppslagsendepunktet.
         // Her er det bare en PK-liste igjen.
@@ -3544,11 +3537,7 @@ public class SearchRepository : ISearchRepository
             query = query.Where(idx => idx.InstitutionOrgId.HasValue && orgIds.Contains(idx.InstitutionOrgId.Value));
         }
 
-        if (filter.DatasetOrgIds?.Any() == true)
-        {
-            var datasetOrgIds = filter.DatasetOrgIds;
-            query = query.Where(idx => idx.DatasetOrgId.HasValue && datasetOrgIds.Contains(idx.DatasetOrgId.Value));
-        }
+        query = ObservationQueryBuilder.ApplyDatasetFilter(query, filter);
 
         if (filter.BehaviorIds?.Any() == true && excludeDimensionId != FacetDimensionIds.Behavior)
         {

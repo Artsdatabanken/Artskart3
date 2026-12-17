@@ -87,6 +87,7 @@ export class SearchFilterService {
         customAreaWkt: this.filterState.customAreaWkt() ?? undefined,
         coordinatePrecision: hasCoordinatePrecision ? { from: coordinatePrecisionFrom, to: coordinatePrecisionTo } : undefined,
         datasetOrgIds: datasetOrgIds.length ? datasetOrgIds : undefined,
+        excludeDatasets: this.filterState.excludesSelectedDatasets() ? true : undefined,
         projectOrgIds: projectOrgIds.length ? projectOrgIds : undefined,
         observationIds: catalogObservationIds.length ? catalogObservationIds : undefined,
         withImages: withImages,
@@ -138,6 +139,7 @@ export class SearchFilterService {
     state.setPeriod(filter.period?.from ?? null, filter.period?.to ?? null);
     state.selectedMonths.set(filter.period?.months ?? []);
     state.selectedDatasets.set((filter.datasetOrgIds ?? []).map((id) => ({ id, name: '' })));
+    state.setExcludeDatasets(filter.excludeDatasets ?? false);
     state.selectedProjects.set((filter.projectOrgIds ?? []).map((id) => ({ id, name: '' })));
     state.setCatalogObservationIds(filter.observationIds ?? []);
     state.setImageFilter(withImagesToImageFilter(filter.withImages));
