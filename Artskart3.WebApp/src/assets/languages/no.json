@@ -609,8 +609,9 @@
     "mapLayers": {
       "admGrenser": "Administrative grenser",
       "vern": "Verneområder",
-      "bioseksjoner": "Bioklimatiske seksjoner",
-      "biosoner": "Bioklimatiske soner",
+      "bioseksjoner2026": "Bioklimatiske seksjoner 2026",
+      "biosoner2026": "Bioklimatiske soner 2026",
+      "bioregioner2026": "Bioklimatiske regioner 2026",
       "eiendomskart": "Eiendom",
       "maritimeGrenser": "Maritime grenser"
     },
