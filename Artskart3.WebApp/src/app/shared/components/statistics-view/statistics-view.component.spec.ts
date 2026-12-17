@@ -6,10 +6,12 @@ import { TranslateModule, TranslateService } from '@ngx-translate/core';
 import { STATISTICS_FILTER_DEBOUNCE_MS, STATISTICS_PAGE_SIZE, StatisticsViewComponent } from './statistics-view.component';
 import { FilterStateService } from '../../services/filter-state/filter-state.service';
 import { SearchFilterService } from '../../services/search-filter/search-filter.service';
+import { ViewPreferencesService } from '../../services/view-preferences/view-preferences.service';
 import { StatisticsOverviewDto, StatisticsSpeciesDto, StatisticsSpeciesPageDto } from '../../types/api.types';
 
 const OVERVIEW_URL = '/api/Statistics/Overview';
 const SPECIES_URL = '/api/Statistics/Species';
+const STATISTICS_SECTIONS_KEY = 'artskart.statistics.openSections';
 /** One full page and part of the next. */
 const TOTAL = STATISTICS_PAGE_SIZE + 10;
 
@@ -37,6 +39,10 @@ describe('StatisticsViewComponent', () => {
 
   const text = (): string => fixture.nativeElement.textContent.replace(/\s+/g, ' ');
   const tables = (): HTMLTableElement[] => [...fixture.nativeElement.querySelectorAll('table')];
+  const accordionItems = (): (HTMLElement & { open: boolean })[] => {
+    const root = fixture.nativeElement as HTMLElement;
+    return [...root.querySelectorAll<HTMLElement & { open: boolean }>('adb-accordion-item')];
+  };
   const bodyRows = (table: HTMLTableElement): string[][] =>
     [...table.querySelectorAll('tbody tr')].map((row) => [...row.querySelectorAll('td')].map((cell) => cell.textContent!.trim()));
 
@@ -60,6 +66,7 @@ describe('StatisticsViewComponent', () => {
   }
 
   beforeEach(async () => {
+    localStorage.removeItem(STATISTICS_SECTIONS_KEY);
     await TestBed.configureTestingModule({
       imports: [StatisticsViewComponent, TranslateModule.forRoot()],
       schemas: [CUSTOM_ELEMENTS_SCHEMA],
@@ -92,6 +99,19 @@ describe('StatisticsViewComponent', () => {
     expect(overviewRequest.request.body).toEqual(TestBed.inject(SearchFilterService).observationFilter());
     expect(species.request.params.get('skip')).toBe('0');
     expect(species.request.params.get('take')).toBe(String(STATISTICS_PAGE_SIZE));
+  });
+
+  it('opens only species by default and remembers sections the user opens', () => {
+    const [species, years, institutions, taxonGroups] = accordionItems();
+
+    expect([species.open, years.open, institutions.open, taxonGroups.open]).toEqual([true, false, false, false]);
+
+    years.open = true;
+    years.dispatchEvent(new Event('toggle', { bubbles: true }));
+    fixture.detectChanges();
+
+    expect(TestBed.inject(ViewPreferencesService).openStatisticsSections()).toEqual(new Set(['species', 'years']));
+    expect(localStorage.getItem(STATISTICS_SECTIONS_KEY)).toBe(JSON.stringify(['species', 'years']));
   });
 
   it('shows each species with its names, category and count', async () => {

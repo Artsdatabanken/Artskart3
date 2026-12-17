@@ -63,7 +63,6 @@ describe('MapComponent lifecycle', () => {
       onMapReady(): void;
       adoptGeolocationControl(): void;
       setupAreaMarkerLayers(): void;
-      setRotationEnabled(enabled: boolean): void;
       setupMarkerCursor(): void;
       setupCountsFetchPipeline(): void;
       setupLocationsFetchPipeline(): void;
@@ -164,7 +163,7 @@ describe('MapComponent lifecycle', () => {
     const adoptLayer = vi.fn<(id: string, overlay: BaseLayer, options: { role: string; zIndex: number }) => void>();
     Object.assign(component, { map: { adoptLayer } });
     for (const method of [
-      'setupAreaMarkerLayers', 'setRotationEnabled', 'setupMarkerCursor', 'setupCountsFetchPipeline', 'setupLocationsFetchPipeline',
+      'setupAreaMarkerLayers', 'setupMarkerCursor', 'setupCountsFetchPipeline', 'setupLocationsFetchPipeline',
       'setupLocationCountPipeline', 'setupCameraChangePipeline', 'setupVisibilityObserver', 'setupCustomAreaDraw',
       'prefetchAreaGeometries', 'tryApplyRequestedExtent', 'rebuildAllLayers',
     ] as const) {

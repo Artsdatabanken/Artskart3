@@ -28,9 +28,12 @@ public class FacetCountsEndpointTests : IAsyncLifetime
     private const string AreaFid = "963010";
     private const int AreaEntityId = 963010;
     private const int TaxonGroupId = 963100;
-    private const int HistoricalAreaId = 963200;
+    private const string HistoricalAreaFid = "963200";
+    private const string LocationTwoLookupId = "fasett-endepunkt-lokasjon-to";
     private const int LocationOne = 963301;
-    private const int LocationTwo = 963302;
+
+    private int _locationTwo;
+    private int _historicalAreaId;
 
     private readonly CustomWebApplicationFactory _baseFactory;
     private readonly WebApplicationFactory<Program> _factory;
@@ -65,13 +68,25 @@ public class FacetCountsEndpointTests : IAsyncLifetime
             TimeStamp = DateTime.UtcNow,
             IsCurrent = true,
         });
+        // LocationAreas krever en ekte lokasjon, det gjør ikke indeksradene.
+        var locationTwo = new Location
+        {
+            LookupId = LocationTwoLookupId,
+            East = 300_000,
+            North = 6_600_000,
+            TimeStamp = DateTime.UtcNow,
+            NodeId = 1,
+        };
+        context.Set<Location>().Add(locationTwo);
+        await context.SaveChangesAsync();
+        _locationTwo = locationTwo.Id;
+
         context.Set<ObservationEntityIndex>().AddRange(
             Row(963401, LocationOne, hasImage: true),
-            Row(963402, LocationTwo),
+            Row(963402, _locationTwo),
             Row(963403, LocationOne, hidden: true));
-        context.Set<HistoricalAreaLocation>().Add(
-            new HistoricalAreaLocation { AreaId = HistoricalAreaId, LocationId = LocationTwo });
         await context.SaveChangesAsync();
+        _historicalAreaId = await HistoricalAreaSeed.AddAsync(context, HistoricalAreaFid, _locationTwo);
     }
 
     public async Task DisposeAsync()
@@ -99,7 +114,7 @@ public class FacetCountsEndpointTests : IAsyncLifetime
         switch (filterName)
         {
             case "customArea": filter.CustomAreaWkt = Wkt; break;
-            case "historicalArea": filter.HistoricalAreaIds = [HistoricalAreaId]; break;
+            case "historicalArea": filter.HistoricalAreaIds = [_historicalAreaId]; break;
             case "hiddenOnly": filter.HiddenObservations = HiddenObservationFilter.Only; break;
             case "hiddenIncluded": filter.HiddenObservations = HiddenObservationFilter.Include; break;
         }
@@ -133,7 +148,7 @@ public class FacetCountsEndpointTests : IAsyncLifetime
         switch (filterName)
         {
             case "customArea": filter.CustomAreaWkt = Wkt; break;
-            case "historicalArea": filter.HistoricalAreaIds = [HistoricalAreaId]; break;
+            case "historicalArea": filter.HistoricalAreaIds = [_historicalAreaId]; break;
             case "hiddenOnly": filter.HiddenObservations = HiddenObservationFilter.Only; break;
             case "hiddenIncluded": filter.HiddenObservations = HiddenObservationFilter.Include; break;
             case "withImages": filter.WithImages = true; break;
@@ -186,7 +201,9 @@ public class FacetCountsEndpointTests : IAsyncLifetime
         using var scope = _factory.Services.CreateScope();
         var context = scope.ServiceProvider.GetRequiredService<ArtskartDbContext>();
         await context.Set<ObservationEntityIndex>().Where(i => i.TaxonGroupId == TaxonGroupId).ExecuteDeleteAsync();
-        await context.Set<HistoricalAreaLocation>().Where(h => h.AreaId == HistoricalAreaId).ExecuteDeleteAsync();
+        foreach (var id in await context.Set<Area>().Where(a => a.Fid == HistoricalAreaFid && !a.IsCurrent).Select(a => a.Id).ToListAsync())
+            await HistoricalAreaSeed.RemoveAsync(context, id);
+        await context.Set<Location>().Where(l => l.LookupId == LocationTwoLookupId).ExecuteDeleteAsync();
         await context.Set<Area>().Where(a => a.Fid == AreaFid).ExecuteDeleteAsync();
     }
 }

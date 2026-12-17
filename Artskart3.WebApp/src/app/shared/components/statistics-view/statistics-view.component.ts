@@ -4,11 +4,13 @@ import { rxResource, toObservable, toSignal } from '@angular/core/rxjs-interop';
 import { TranslateModule, TranslateService } from '@ngx-translate/core';
 import { catchError, concat, debounceTime, exhaustMap, map, Observable, of, startWith, Subject, switchMap, tap } from 'rxjs';
 import { localeFromLanguage } from '@shared/helpers/locale/locale';
+import { LoggingService } from '@shared/logging.service';
 import { CategoryService } from '../../services/category/category.service';
 import { InstitutionService } from '../../services/institution/institution.service';
 import { SearchFilterService } from '../../services/search-filter/search-filter.service';
 import { StatisticsService } from '../../services/statistics/statistics.service';
 import { TaxonGroupService } from '../../services/taxon-group/taxon-group.service';
+import { ViewPreferencesService } from '../../services/view-preferences/view-preferences.service';
 import {
   CategoryDto,
   CategoryTypeDto,
@@ -51,9 +53,12 @@ export class StatisticsViewComponent {
   private readonly categoryService = inject(CategoryService);
   private readonly institutionService = inject(InstitutionService);
   private readonly taxonGroupService = inject(TaxonGroupService);
+  private readonly preferences = inject(ViewPreferencesService);
+  private readonly logger = inject(LoggingService);
 
   /** While hidden the tables keep their last result and nothing is fetched. */
   readonly active = input(true);
+  readonly openStatisticsSections = this.preferences.openStatisticsSections;
 
   private readonly language = toSignal(this.translate.onLangChange.pipe(map((event) => event.lang)), {
     initialValue: this.translate.currentLang,
@@ -161,6 +166,15 @@ export class StatisticsViewComponent {
 
   loadMoreSpecies(): void {
     this.loadMoreSpecies$.next();
+  }
+
+  setStatisticsSection(section: string, event: Event): void {
+    const item = event.currentTarget;
+    if (!(item instanceof HTMLElement) || !('open' in item) || typeof item.open !== 'boolean') {
+      this.logger.error('Invalid accordion toggle event', 'StatisticsViewComponent', section);
+      return;
+    }
+    this.preferences.setStatisticsSectionOpen(section, item.open);
   }
 
   categoryFor(id: number | null | undefined): CategoryDto | undefined {

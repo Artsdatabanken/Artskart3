@@ -741,13 +741,14 @@ public class LookupEndpointTests : IAsyncLifetime
     // -----------------------------------------------------------------------
 
     /// <summary>
-    /// Et historisk område uten lokasjoner i HistoricalAreaLocation ville gitt et tomt
-    /// søk, så det skal ikke tilbys.
+    /// Et historisk område uten lokasjoner i LocationAreas ville gitt et tomt søk, så det
+    /// skal ikke tilbys.
     /// </summary>
     [Fact]
     public async Task SearchAreas_ReturnsHistoricalAreasOnlyWhenTheyHaveLocations()
     {
-        var (linked, unlinked) = await SeedHistoricalAreasAsync("Arealsøk historisk");
+        var linked = await SeedHistoricalAreaAsync("Arealsøk historisk med lokasjoner", withLocation: true);
+        var unlinked = await SeedHistoricalAreaAsync("Arealsøk historisk uten lokasjoner");
 
         try
         {
@@ -755,16 +756,15 @@ public class LookupEndpointTests : IAsyncLifetime
 
             response.StatusCode.Should().Be(HttpStatusCode.OK);
             var doc = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
-            var ids = doc.RootElement.EnumerateArray().Select(a => a.GetProperty("id").GetInt32()).ToList();
-            ids.Should().Contain(linked.Id).And.NotContain(unlinked.Id);
-
-            var area = doc.RootElement.EnumerateArray().Single(a => a.GetProperty("id").GetInt32() == linked.Id);
+            var area = doc.RootElement.EnumerateArray().Should().ContainSingle().Subject;
+            area.GetProperty("id").GetInt32().Should().Be(linked.Id);
             area.GetProperty("isCurrent").GetBoolean().Should().BeFalse();
             area.GetProperty("endYear").GetInt32().Should().Be(2020);
         }
         finally
         {
-            await RemoveAreasAsync(linked.Id, unlinked.Id);
+            await RemoveAreaAsync(linked.Id);
+            await RemoveAreaAsync(unlinked.Id);
         }
     }
 
@@ -779,19 +779,19 @@ public class LookupEndpointTests : IAsyncLifetime
     [Fact]
     public async Task GetAreaById_WithHistoricalArea_ReturnsIt()
     {
-        var (linked, unlinked) = await SeedHistoricalAreasAsync("Arealoppslag historisk");
+        var historical = await SeedHistoricalAreaAsync("Arealoppslag historisk");
 
         try
         {
-            var response = await _client.GetAsync($"/api/Lookup/Areas/{unlinked.Id}");
+            var response = await _client.GetAsync($"/api/Lookup/Areas/{historical.Id}");
 
             response.StatusCode.Should().Be(HttpStatusCode.OK);
             var doc = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
-            doc.RootElement.GetProperty("name").GetString().Should().Be(unlinked.Name);
+            doc.RootElement.GetProperty("name").GetString().Should().Be(historical.Name);
         }
         finally
         {
-            await RemoveAreasAsync(linked.Id, unlinked.Id);
+            await RemoveAreaAsync(historical.Id);
         }
     }
 
@@ -803,17 +803,23 @@ public class LookupEndpointTests : IAsyncLifetime
         response.StatusCode.Should().Be(HttpStatusCode.NotFound);
     }
 
-    private async Task<(Area Linked, Area Unlinked)> SeedHistoricalAreasAsync(string name)
+    private async Task<Area> SeedHistoricalAreaAsync(string name, bool withLocation = false)
     {
         using var scope = _factory.Services.CreateScope();
         var context = scope.ServiceProvider.GetRequiredService<ArtskartDbContext>();
-        var linked = HistoricalMunicipality($"{name} med lokasjoner");
-        var unlinked = HistoricalMunicipality($"{name} uten lokasjoner");
-        context.Set<Area>().AddRange(linked, unlinked);
+        var area = HistoricalMunicipality(name);
+        context.Set<Area>().Add(area);
         await context.SaveChangesAsync();
-        context.Set<HistoricalAreaLocation>().Add(new HistoricalAreaLocation { AreaId = linked.Id, LocationId = 1 });
-        await context.SaveChangesAsync();
-        return (linked, unlinked);
+
+        if (withLocation)
+        {
+            var locationId = await context.Set<Location>().OrderBy(l => l.Id).Select(l => l.Id).FirstAsync();
+            context.Set<Dictionary<string, object>>("LocationArea")
+                .Add(new Dictionary<string, object> { ["AreaId"] = area.Id, ["LocationId"] = locationId });
+            await context.SaveChangesAsync();
+        }
+
+        return area;
     }
 
     private static Area HistoricalMunicipality(string name) => new()
@@ -829,12 +835,10 @@ public class LookupEndpointTests : IAsyncLifetime
         IsCurrent = false,
     };
 
-    private async Task RemoveAreasAsync(params int[] areaIds)
+    private async Task RemoveAreaAsync(int areaId)
     {
         using var scope = _factory.Services.CreateScope();
-        var context = scope.ServiceProvider.GetRequiredService<ArtskartDbContext>();
-        await context.Set<HistoricalAreaLocation>().Where(h => areaIds.Contains(h.AreaId)).ExecuteDeleteAsync();
-        await context.Set<Area>().Where(a => areaIds.Contains(a.Id)).ExecuteDeleteAsync();
+        await HistoricalAreaSeed.RemoveAsync(scope.ServiceProvider.GetRequiredService<ArtskartDbContext>(), areaId);
     }
 
     [Fact]

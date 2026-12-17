@@ -247,9 +247,8 @@ public class LookupRepositoryTests
             CreateArea(3, "5401", "Tromsø", AreaType.Municipality, isCurrent: false, new DateTime(2021, 1, 6)),
             CreateArea(4, "55", "Troms", AreaType.County, isCurrent: true, new DateTime(2024, 1, 16)),
             CreateArea(5, "1234", "Vest-Tromsø", AreaType.Municipality, isCurrent: true, new DateTime(2024, 1, 17)));
-        context.Set<HistoricalAreaLocation>().AddRange(
-            new HistoricalAreaLocation { AreaId = 2, LocationId = 100 },
-            new HistoricalAreaLocation { AreaId = 3, LocationId = 100 });
+        LinkLocation(context, areaId: 2, locationId: 100);
+        LinkLocation(context, areaId: 3, locationId: 100);
         await context.SaveChangesAsync();
         var sut = new LookupRepository(context, NullLogger<LookupRepository>.Instance);
 
@@ -259,7 +258,7 @@ public class LookupRepositoryTests
         result.Single(a => a.Id == 2).Should().BeEquivalentTo(new
         {
             Fid = "1902", Name = "Tromsø", AreaTypeId = (int)AreaType.Municipality, IsCurrent = false, EndYear = 2020,
-            ObservationCount = (int?)null,
+            ObservationCount = (int?)500,
         });
         result.Single(a => a.Id == 1).ObservationCount.Should().Be(500);
     }
@@ -375,6 +374,10 @@ public class LookupRepositoryTests
         ScientificNameIdHiarchy = string.Empty,
         TaxonIdHiarchy = string.Empty
     };
+
+    private static void LinkLocation(ArtskartDbContext context, int areaId, int locationId) =>
+        context.Set<Dictionary<string, object>>("LocationArea")
+            .Add(new Dictionary<string, object> { ["AreaId"] = areaId, ["LocationId"] = locationId });
 
     private static ArtskartDbContext CreateContext()
     {
