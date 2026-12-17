@@ -55,7 +55,7 @@ public class ExportColumnRegistry
         Col("ScientificName", "Vitenskapelig navn", true),
         Col("ScientificNameId", "VitenskapeligNavneId", true),
         Col("Author", "Autor", true),
-        Col("ExternalTaxonId", "Taxon ID", true),
+        Col("ExternalTaxonId", "Takson ID", true),
         Col("Family", "Familie", true),
         Col("Order", "Orden", true),
         Col("Phylum", "Rekke", true),
