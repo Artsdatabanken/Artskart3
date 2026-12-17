@@ -28,12 +28,13 @@ export class GalleryViewComponent {
   private readonly logger = inject(LoggingService);
   private readonly mapView = inject(MapViewService);
   readonly facetCounts = inject(FacetCountService);
+  readonly showImageCoverage = computed(() => this.searchFilter.observationFilter().withImages === undefined);
 
   /** While hidden the gallery keeps its last result and sends no searches. */
   readonly active = input(true);
 
   private readonly imageCoverageRequest = effect((onCleanup) => {
-    this.facetCounts.setImageCoverageRequested(this.active());
+    this.facetCounts.setImageCoverageRequested(this.active() && this.showImageCoverage());
     onCleanup(() => this.facetCounts.setImageCoverageRequested(false));
   });
 

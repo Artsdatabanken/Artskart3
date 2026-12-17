@@ -1,5 +1,5 @@
 <div class="gallery-view">
-  @if (facetCounts.imageCoverage(); as counts) {
+  @if (showImageCoverage() && facetCounts.imageCoverage(); as counts) {
     <p class="image-count" [class.image-count-stale]="facetCounts.isStale()">
       {{ 'galleryView.imageCount' | translate: { withImages: counts.withImages | formatNumber: translate.currentLang, total: counts.total | formatNumber: translate.currentLang } }}
     </p>

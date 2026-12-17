@@ -92,6 +92,14 @@ describe('GalleryViewComponent', () => {
     expect(imageCoverageRequested).toHaveBeenLastCalledWith(false);
   });
 
+  it.each([true, false])('does not request or show image coverage when withImages is %s', async (withImages) => {
+    TestBed.inject(FilterStateService).setImageFilter(withImages ? 'withImage' : 'withoutImage');
+    await respond(page([]));
+
+    expect(imageCoverageRequested).toHaveBeenLastCalledWith(false);
+    expect(fixture.nativeElement.querySelector('.image-count')).toBeNull();
+  });
+
   it('renders one card per image with species and photographer', async () => {
     await respond(page([image(1, 10), image(1, 11), image(2, 20)]));
 
