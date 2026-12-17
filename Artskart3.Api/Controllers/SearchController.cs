@@ -153,18 +153,25 @@ public class SearchController : ControllerBase
     /// When PageNumber and ResultsPerPage are provided, returns a paginated response with metadata.
     /// When pagination parameters are omitted, returns a flat list capped at <see cref="SearchConstants.DefaultMaxObservations"/> (20) results.
     /// PageNumber and ResultsPerPage must both be provided, or both be omitted.
+    /// Sorting on other columns than the date requires at most <see cref="SearchConstants.MaxSortableObservations"/>
+    /// observations. With more, the newest come first and SortLimitExceeded is set.
     /// </summary>
     [HttpPost("Observation")]
     [ServiceFilter(typeof(SlowQueryLoggingFilter))]
     [Produces("application/json")]
-    public async Task<ActionResult<PagedObservationResponseDto>> GetObservations([FromBody] ObservationSearchFilterDto? filter = null, CancellationToken cancellationToken = default)
+    public async Task<ActionResult<PagedObservationResponseDto>> GetObservations([FromBody] ObservationListRequestDto? filter = null, CancellationToken cancellationToken = default)
     {
-        filter ??= new ObservationSearchFilterDto();
+        filter ??= new ObservationListRequestDto();
 
         if (!ValidateObservationSearchFilter(filter, out var validationError))
         {
             // validationError skal aldri være null når en validering feiler
             return validationError!;
+        }
+
+        if (SortError(filter.Sort) is { } sortError)
+        {
+            return BadRequest(new { error = sortError });
         }
 
         if (await CustomAreaSizeErrorAsync(filter, cancellationToken) is { } customAreaError)
@@ -174,10 +181,15 @@ public class SearchController : ControllerBase
 
         try
         {
+            var sorted = filter.Sort is { } sort
+                ? await _searchService.GetSortedObservationsAsync(filter, sort, cancellationToken)
+                : null;
+
+            // Repositoriet har allerede gjort Skip i SQL — her henter vi bare første side fra lookahead-vinduet
+            var allItems = sorted ?? await _searchService.GetObservationsAsync(filter, cancellationToken);
+
             if (filter.IsPaginated)
             {
-                // Repositoriet har allerede gjort Skip i SQL — her henter vi bare første side fra lookahead-vinduet
-                var allItems = await _searchService.GetObservationsAsync(filter, cancellationToken);
                 var resultsPerPage = filter.ResultsPerPage!.Value;
                 var (lookaheadCount, hasMorePages) = Lookahead(allItems.Count, resultsPerPage);
                 var pagedResult = new PagedObservationResponseDto
@@ -186,14 +198,14 @@ public class SearchController : ControllerBase
                     PageNumber = filter.PageNumber!.Value,
                     ResultsPerPage = resultsPerPage,
                     LookaheadCount = lookaheadCount,
-                    HasMorePages = hasMorePages
+                    HasMorePages = hasMorePages,
+                    SortLimitExceeded = filter.Sort != null && sorted == null
                 };
 
                 return Ok(pagedResult);
             }
 
-            var results = await _searchService.GetObservationsAsync(filter, cancellationToken);
-            return Ok(results);
+            return Ok(allItems);
         }
         catch (Exception ex) when (!cancellationToken.IsCancellationRequested)
         {
@@ -601,6 +613,20 @@ public class SearchController : ControllerBase
     private (int LookaheadCount, bool HasMorePages) Lookahead(int fetchedCount, int resultsPerPage) =>
         (Math.Max(0, (fetchedCount + resultsPerPage - 1) / resultsPerPage - 1),
          fetchedCount >= resultsPerPage * _paginationOptions.LookaheadMultiplier);
+
+    private static string? SortError(ObservationSortDto? sort)
+    {
+        if (sort == null) return null;
+
+        if (!Enum.IsDefined(sort.Column)) return "Sort.Column is not a sortable column.";
+
+        if (sort.Column.NeedsValueOrder() && sort.ValueOrder == null)
+            return $"Sort.ValueOrder is required when sorting by {sort.Column}.";
+
+        return sort.ValueOrder?.Length > SearchConstants.MaxFilterArraySize
+            ? $"Sort.ValueOrder can contain at most {SearchConstants.MaxFilterArraySize} items."
+            : null;
+    }
 
     /// <summary>
     /// Validates observation search filter parameters.

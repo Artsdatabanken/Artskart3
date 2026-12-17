@@ -49,6 +49,10 @@ public static class SearchConstants
     // hører til eksportendepunktet.
     public const int MaxObservationSkip = 100000;
 
+    // Høyeste antall funn listevisningen kan sorteres på andre kolonner enn dato for.
+    // Samme tall som MAX_SORTABLE_OBSERVATIONS i frontend.
+    public const int MaxSortableObservations = 100000;
+
     // Artstabellen i statistikkfanen.
     public const int DefaultStatisticsSpeciesPageSize = 50;
     public const int MaxStatisticsSpeciesPageSize = 500;

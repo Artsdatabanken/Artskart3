@@ -1,6 +1,7 @@
 using Artskart3.Core.Application.DTOs;
 using Artskart3.Core.Application.Services.Implementations;
 using Artskart3.Core.Domain.BusinessModels;
+using Artskart3.Core.Domain.Enums;
 using Artskart3.Core.Domain.RepositoryInterfaces;
 using FluentAssertions;
 using Microsoft.Extensions.Caching.Memory;
@@ -42,6 +43,90 @@ public class SearchServiceTests
 
         result.Select(o => o.Point).Should().Equal(usable, null, null, null);
     }
+
+    // -----------------------------------------------------------------------
+    // GetSortedObservationsAsync
+    // -----------------------------------------------------------------------
+
+    [Fact]
+    public async Task GetSortedObservationsAsync_SortsOncePerFilterAndColumn()
+    {
+        var ascending = new ObservationSortDto { Column = ObservationSortColumn.Locality };
+        var descending = new ObservationSortDto { Column = ObservationSortColumn.Locality, Descending = true };
+        _repositoryMock
+            .Setup(r => r.GetSortedObservationIdsAsync(
+                It.IsAny<ObservationSearchFilterDto>(), It.IsAny<ObservationSortDto>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync([3, 1, 2]);
+        _repositoryMock
+            .Setup(r => r.GetObservationsPageAsync(
+                It.IsAny<IReadOnlyList<int>>(), It.IsAny<ObservationSearchFilterDto>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync([]);
+
+        await _sut.GetSortedObservationsAsync(Page(1), ascending);
+        await _sut.GetSortedObservationsAsync(Page(2), ascending);
+        VerifySorted(Times.Once());
+
+        await _sut.GetSortedObservationsAsync(Page(1), descending);
+        await _sut.GetSortedObservationsAsync(Page(1, taxonGroupId: 3), ascending);
+        VerifySorted(Times.Exactly(3));
+
+        static ObservationListRequestDto Page(int number, int taxonGroupId = 1) =>
+            new() { PageNumber = number, ResultsPerPage = 10, TaxonGroupIds = [taxonGroupId] };
+    }
+
+    [Fact]
+    public async Task GetSortedObservationsAsync_WhenAskedTwiceAtOnce_SortsOnce()
+    {
+        var filter = new ObservationSearchFilterDto { PageNumber = 1, ResultsPerPage = 10 };
+        var sort = new ObservationSortDto { Column = ObservationSortColumn.Locality };
+        var sorted = new TaskCompletionSource<int[]?>();
+        _repositoryMock
+            .Setup(r => r.GetSortedObservationIdsAsync(filter, sort, It.IsAny<CancellationToken>()))
+            .Returns(sorted.Task);
+        _repositoryMock
+            .Setup(r => r.GetObservationsPageAsync(It.IsAny<IReadOnlyList<int>>(), filter, It.IsAny<CancellationToken>()))
+            .ReturnsAsync([]);
+
+        var requests = new[] { _sut.GetSortedObservationsAsync(filter, sort), _sut.GetSortedObservationsAsync(filter, sort) };
+        sorted.SetResult([1]);
+        await Task.WhenAll(requests);
+
+        VerifySorted(Times.Once());
+    }
+
+    [Fact]
+    public async Task GetSortedObservationsAsync_WithTooManyObservations_ReturnsNullAndRemembersIt()
+    {
+        var filter = new ObservationSearchFilterDto { PageNumber = 1, ResultsPerPage = 10 };
+        var sort = new ObservationSortDto { Column = ObservationSortColumn.Locality };
+        _repositoryMock
+            .Setup(r => r.GetSortedObservationIdsAsync(filter, sort, It.IsAny<CancellationToken>()))
+            .ReturnsAsync((int[]?)null);
+
+        (await _sut.GetSortedObservationsAsync(filter, sort)).Should().BeNull();
+        (await _sut.GetSortedObservationsAsync(filter, sort)).Should().BeNull();
+
+        VerifySorted(Times.Once());
+    }
+
+    [Fact]
+    public async Task GetSortedObservationsAsync_ByDate_UsesTheDateOrderedSearch()
+    {
+        var filter = new ObservationSearchFilterDto { PageNumber = 1, ResultsPerPage = 10 };
+        _repositoryMock.Setup(r => r.GetObservationsAsync(filter, It.IsAny<CancellationToken>())).ReturnsAsync([new() { Id = 1 }]);
+        _repositoryMock.Setup(r => r.GetOldestObservationsAsync(filter, It.IsAny<CancellationToken>())).ReturnsAsync([new() { Id = 2 }]);
+
+        var newest = await _sut.GetSortedObservationsAsync(filter, new ObservationSortDto { Descending = true });
+        var oldest = await _sut.GetSortedObservationsAsync(filter, new ObservationSortDto());
+
+        newest!.Single().Id.Should().Be(1);
+        oldest!.Single().Id.Should().Be(2);
+        VerifySorted(Times.Never());
+    }
+
+    private void VerifySorted(Times times) =>
+        _repositoryMock.Verify(r => r.GetSortedObservationIdsAsync(
+            It.IsAny<ObservationSearchFilterDto>(), It.IsAny<ObservationSortDto>(), It.IsAny<CancellationToken>()), times);
 
     // -----------------------------------------------------------------------
     // GetObservationImagesAsync

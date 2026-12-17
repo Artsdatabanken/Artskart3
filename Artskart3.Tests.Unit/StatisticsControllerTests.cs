@@ -1,6 +1,7 @@
 using Artskart3.Api.Controllers;
 using Artskart3.Core.Application.DTOs;
 using Artskart3.Core.Application.Services.Interfaces;
+using Artskart3.Core.Domain.Enums;
 using FluentAssertions;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
@@ -66,7 +67,9 @@ public class StatisticsControllerTests
     [Fact]
     public async Task GetSpecies_PassesThePagingOn()
     {
-        _service.Setup(s => s.GetSpeciesAsync(It.IsAny<IObservationFilter>(), 100, 50, It.IsAny<CancellationToken>()))
+        _service.Setup(s => s.GetSpeciesAsync(
+                It.IsAny<IObservationFilter>(), 100, 50, new StatisticsSpeciesSort(StatisticsSpeciesSortColumn.Count, true, null),
+                It.IsAny<CancellationToken>()))
             .ReturnsAsync(new StatisticsSpeciesPageDto { Total = 120, Species = [] });
 
         var result = await Sut().GetSpecies(100, 50, new ObservationSearchFilterDto());
@@ -74,5 +77,16 @@ public class StatisticsControllerTests
         result.Result.Should().BeOfType<OkObjectResult>()
             .Which.Value.Should().BeOfType<StatisticsSpeciesPageDto>()
             .Which.Total.Should().Be(120);
+    }
+
+    [Theory]
+    [InlineData((StatisticsSpeciesSortColumn)99, 0)]
+    [InlineData(StatisticsSpeciesSortColumn.Category, 501)]
+    public async Task GetSpecies_WithInvalidSort_ReturnsBadRequestWithoutCounting(StatisticsSpeciesSortColumn column, int categoryCount)
+    {
+        var result = await Sut().GetSpecies(sortBy: column, categoryOrder: new int[categoryCount]);
+
+        result.Result.Should().BeOfType<BadRequestObjectResult>();
+        _service.VerifyNoOtherCalls();
     }
 }

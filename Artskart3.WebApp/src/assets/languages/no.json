@@ -281,7 +281,8 @@
     "close": "Lukk",
     "cancel": "Avbryt",
     "required": "(Må fylles ut)",
-    "date": "Dato"
+    "date": "Dato",
+    "sorting": "Sorterer {{column}}"
   },
   "baseLayout": {
     "searchPlaceholder": "Søk etter art"

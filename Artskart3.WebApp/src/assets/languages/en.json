@@ -281,7 +281,8 @@
     "close": "Close",
     "cancel": "Cancel",
     "required": "(Required)",
-    "date": "Date"
+    "date": "Date",
+    "sorting": "Sorting {{column}}"
   },
   "baseLayout": {
     "searchPlaceholder": "Search for species"

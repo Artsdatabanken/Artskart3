@@ -49,12 +49,26 @@ describe('SavedFiltersTableComponent', () => {
   });
 
   const el = (): HTMLElement => fixture.nativeElement;
-  const rows = (): HTMLElement[] => Array.from(el().querySelectorAll('tbody tr'));
+  const rows = (): HTMLTableRowElement[] => Array.from(el().querySelectorAll('tbody tr'));
 
   it('viser en rad per filter med standard-merket på standardfilteret', () => {
     expect(rows()).toHaveLength(2);
     expect(rows()[0].querySelector('.default-tag')).toBeNull();
     expect(rows()[1].querySelector('.default-tag')?.textContent?.trim()).toBe('savedFilters.defaultTag');
+  });
+
+  it('sorts by date and name', () => {
+    const names = () => rows().map((row) => row.cells[1].firstChild?.textContent?.trim());
+    const [date, name] = Array.from(el().querySelectorAll('thead button')) as HTMLButtonElement[];
+    expect(names()).toEqual(['Nakensnegler i Trondheim', 'Pattedyr i Trøndelag']);
+
+    date.click();
+    fixture.detectChanges();
+    expect(names()).toEqual(['Pattedyr i Trøndelag', 'Nakensnegler i Trondheim']);
+
+    name.click();
+    fixture.detectChanges();
+    expect(names()).toEqual(['Nakensnegler i Trondheim', 'Pattedyr i Trøndelag']);
   });
 
   it('lenker til kartet med filter-ID-en', () => {

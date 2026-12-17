@@ -3,6 +3,7 @@ using Artskart3.Core.Application.DTOs;
 using Artskart3.Core.Application.Services.Interfaces;
 using Artskart3.Core.Application.Validation;
 using Artskart3.Core.Constants;
+using Artskart3.Core.Domain.Enums;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.RateLimiting;
@@ -34,7 +35,7 @@ public class StatisticsController(
         CancellationToken cancellationToken = default) =>
         RunAsync(filter, f => statisticsService.GetOverviewAsync(f, cancellationToken), cancellationToken);
 
-    /// <summary>Én side av artene, flest registreringer først.</summary>
+    /// <summary>Én side av artene. Arter uten verdi i kolonnen det sorteres på, kommer sist.</summary>
     [HttpPost("Species")]
     [ServiceFilter(typeof(SlowQueryLoggingFilter))]
     [Produces("application/json")]
@@ -45,6 +46,9 @@ public class StatisticsController(
         [FromQuery] int skip = 0,
         [FromQuery] int take = SearchConstants.DefaultStatisticsSpeciesPageSize,
         [FromBody] ObservationSearchFilterDto? filter = null,
+        [FromQuery] StatisticsSpeciesSortColumn sortBy = StatisticsSpeciesSortColumn.Count,
+        [FromQuery] bool descending = true,
+        [FromQuery] int[]? categoryOrder = null,
         CancellationToken cancellationToken = default)
     {
         if (skip < 0)
@@ -53,8 +57,15 @@ public class StatisticsController(
         if (take < 1 || take > SearchConstants.MaxStatisticsSpeciesPageSize)
             return BadRequest(new { error = $"take must be between 1 and {SearchConstants.MaxStatisticsSpeciesPageSize}." });
 
+        if (!Enum.IsDefined(sortBy))
+            return BadRequest(new { error = "sortBy is not a sortable column." });
+
+        if (categoryOrder?.Length > SearchConstants.MaxFilterArraySize)
+            return BadRequest(new { error = $"categoryOrder can contain at most {SearchConstants.MaxFilterArraySize} items." });
+
+        var sort = new StatisticsSpeciesSort(sortBy, descending, categoryOrder);
         return await RunAsync(
-            filter, f => statisticsService.GetSpeciesAsync(f, skip, take, cancellationToken), cancellationToken);
+            filter, f => statisticsService.GetSpeciesAsync(f, skip, take, sort, cancellationToken), cancellationToken);
     }
 
     private async Task<ActionResult<T>> RunAsync<T>(

@@ -11,6 +11,7 @@ using FluentAssertions;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using ObservationIndexEntityType = Artskart3.Core.Domain.Enums.ObservationIndexEntityType;
+using ObservationSortColumn = Artskart3.Core.Domain.Enums.ObservationSortColumn;
 using RegistrationStatus = Artskart3.Core.Domain.Enums.RegistrationStatus;
 
 namespace Artskart3.Tests.Integration.Tests;
@@ -168,6 +169,46 @@ public class ObservationEndpointTests : IAsyncLifetime
         pageNumber.GetInt32().Should().Be(1);
         doc.RootElement.TryGetProperty("resultsPerPage", out var resultsPerPage).Should().BeTrue();
         resultsPerPage.GetInt32().Should().Be(10);
+    }
+
+    [Fact]
+    public async Task GetObservations_WithSort_ReturnsThePagesInThatOrder()
+    {
+        using var scope = _factory.Services.CreateScope();
+        var context = scope.ServiceProvider.GetRequiredService<ArtskartDbContext>();
+        var ids = await context.Observations.Where(o => !o.IsDeleted && !o.HiddenByAnnotation && o.CoordinatePrecisionInMeters != null)
+            .OrderBy(o => o.Id).Select(o => o.Id).Take(5).ToArrayAsync();
+        var filter = new ObservationListRequestDto
+        {
+            ObservationIds = ids, PageNumber = 1, ResultsPerPage = 3,
+            Sort = new ObservationSortDto { Column = ObservationSortColumn.CoordinatePrecision, Descending = true },
+        };
+
+        var first = await PostObservationsAsync(filter);
+        filter.PageNumber = 2;
+        var second = await PostObservationsAsync(filter);
+
+        first.LookaheadCount.Should().Be(1);
+        first.SortLimitExceeded.Should().BeFalse();
+        var observations = first.Items!.Concat(second.Items!).ToList();
+        observations.Select(o => o.Id).Should().BeEquivalentTo(ids);
+        observations.Select(o => o.CoordinatePrecisionInMeters).Should().BeInDescendingOrder();
+    }
+
+    [Fact]
+    public async Task GetObservations_WithUnknownSortColumn_Returns400()
+    {
+        var response = await _client.PostAsJsonAsync("/api/Search/Observation",
+            new { pageNumber = 1, resultsPerPage = 10, sort = new { column = "Unknown" } });
+
+        response.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+    }
+
+    private async Task<PagedObservationResponseDto> PostObservationsAsync(ObservationListRequestDto filter)
+    {
+        var response = await _client.PostAsJsonAsync("/api/Search/Observation", filter);
+        response.StatusCode.Should().Be(HttpStatusCode.OK);
+        return (await response.Content.ReadFromJsonAsync<PagedObservationResponseDto>())!;
     }
 
     [Fact]

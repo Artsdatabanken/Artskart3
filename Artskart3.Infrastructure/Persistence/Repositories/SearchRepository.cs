@@ -230,10 +230,106 @@ public class SearchRepository : ISearchRepository
     public async Task<List<ObservationDto>> GetObservationsAsync(ObservationSearchFilterDto filter, CancellationToken cancellationToken = default)
     {
         var observations = await FindObservationsAsync(filter, cancellationToken);
-        var shown = filter.IsPaginated ? observations.Take(filter.ResultsPerPage!.Value).ToList() : observations;
-        await AddListColumnsAsync(shown, cancellationToken);
+        await AddListColumnsToFirstPageAsync(observations, filter, cancellationToken);
         return observations;
     }
+
+    /// <inheritdoc />
+    public async Task<List<ObservationDto>> GetOldestObservationsAsync(ObservationSearchFilterDto filter, CancellationToken cancellationToken = default)
+    {
+        var search = await ResolveListSearchAsync(filter, cancellationToken);
+        var (skip, take) = PageWindow(filter);
+        var needed = skip + take;
+
+        // SQL Server sorterer NULL først i stigende rekkefølge, så funn uten dato hentes for seg
+        // og bare når de daterte ikke fyller siden.
+        var ids = await FindObservationIdsAsync(search, DateOrder.OldestFirst, 0, needed, cancellationToken);
+        if (ids.Count < needed)
+        {
+            ids.AddRange(await FindObservationIdsAsync(search, DateOrder.Undated, 0, needed - ids.Count, cancellationToken));
+        }
+
+        return await GetObservationsPageAsync(ids, filter, cancellationToken);
+    }
+
+    /// <inheritdoc />
+    public async Task<int[]?> GetSortedObservationIdsAsync(
+        ObservationSearchFilterDto filter, ObservationSortDto sort, CancellationToken cancellationToken = default)
+    {
+        var search = await ResolveListSearchAsync(filter, cancellationToken);
+
+        // Én over grensen er nok til å vite at den er passert.
+        var ids = await ObservationSorting.SortedIds(
+                _context,
+                await MatchingObservationsAsync(search, cancellationToken),
+                sort,
+                SearchConstants.MaxSortableObservations + 1)
+            .ToListAsync(cancellationToken);
+        var unique = ids.DistinctBy(id => id).ToArray();
+
+        return unique.Length > SearchConstants.MaxSortableObservations ? null : unique;
+    }
+
+    /// <summary>
+    /// Alle funnene i filteret, uten rekkefølge.
+    ///
+    /// Observation har ingen indeks på aktivitet, så med det filteret måtte hele tabellen leses.
+    /// Funnene hentes da fra indekstabellen, og de uten lokasjon eller på lokasjoner uten område,
+    /// som ikke har rader der, fra Observation. Målt 16.12.2026 for «død», 40 641 funn: 6-9 s fra
+    /// Observation, rundt 2 s slik. For de andre filtrene er Observation oftest raskest.
+    /// </summary>
+    private async Task<IQueryable<Observation>> MatchingObservationsAsync(ListSearch search, CancellationToken cancellationToken)
+    {
+        var (filter, locationSelection, customAreaLocationIds) = search;
+        var matches = ApplyCommonFilters(ListQuery(), filter, locationSelection, customAreaLocationIds);
+        if (filter.BehaviorIds is not { Length: > 0 })
+        {
+            return matches;
+        }
+
+        var areaIds = ResolveAreaFilterIds(filter, envelope: null);
+        var rows = _context.Set<ObservationEntityIndex>().AsNoTracking();
+        if (areaIds.IsUnset)
+        {
+            var types = LocationAreaEntityTypes;
+            rows = rows.Where(idx => types.Contains(idx.EntityTypeId));
+        }
+
+        var indexedIds = ApplyAreaFilterToEntityIndex(
+                ApplyListViewFiltersToEntityIndex(rows, filter, customAreaLocationIds), areaIds, locationSelection)
+            .Select(idx => idx.ObservationId);
+        var withoutAreas = await _customAreas.GetLocationsWithoutAreasAsync(cancellationToken);
+
+        // To ledd, ikke ELLER: med ELLER leses hele Observation, og «død» tar 10 s i stedet for 2.
+        var ids = indexedIds.Distinct()
+            .Concat(matches.Where(o => o.LocationId != null && withoutAreas.Contains(o.LocationId.Value)).Select(o => o.Id))
+            .Concat(matches.Where(o => o.LocationId == null).Select(o => o.Id))
+            // Det dobbelte, for et funn kan være med i to av leddene.
+            .Take(2 * (SearchConstants.MaxSortableObservations + 1));
+
+        return ListQuery().Where(o => ids.Contains(o.Id));
+    }
+
+    /// <inheritdoc />
+    public async Task<List<ObservationDto>> GetObservationsPageAsync(
+        IReadOnlyList<int> sortedIds, ObservationSearchFilterDto filter, CancellationToken cancellationToken = default)
+    {
+        var (skip, take) = PageWindow(filter);
+        var observations = await ProjectInOrderAsync(sortedIds.Skip(skip).Take(take).ToList(), cancellationToken);
+        await AddListColumnsToFirstPageAsync(observations, filter, cancellationToken);
+        return observations;
+    }
+
+    /// <summary>Radene på siden, og de neste sidene som avgjør hvor mange sider som kan velges.</summary>
+    private (int Skip, int Take) PageWindow(ObservationSearchFilterDto filter) => filter.IsPaginated
+        ? ((filter.PageNumber!.Value - 1) * filter.ResultsPerPage!.Value,
+           filter.ResultsPerPage!.Value * _paginationOptions.LookaheadMultiplier)
+        : (0, SearchConstants.DefaultMaxObservations);
+
+    private Task AddListColumnsToFirstPageAsync(
+        List<ObservationDto> observations, ObservationSearchFilterDto filter, CancellationToken cancellationToken) =>
+        AddListColumnsAsync(
+            filter.IsPaginated ? observations.Take(filter.ResultsPerPage!.Value).ToList() : observations, cancellationToken);
 
     private async Task AddListColumnsAsync(List<ObservationDto> observations, CancellationToken cancellationToken)
     {
@@ -282,24 +378,126 @@ public class SearchRepository : ISearchRepository
         }
     }
 
-    private async Task<List<ObservationDto>> FindObservationsAsync(ObservationSearchFilterDto filter, CancellationToken cancellationToken)
+    /// <summary>Filteret med områdene og lokasjonene slått opp.</summary>
+    private sealed record ListSearch(
+        ObservationSearchFilterDto Filter, LocationSelection? Locations, int[]? CustomAreaLocationIds);
+
+    private async Task<ListSearch> ResolveListSearchAsync(ObservationSearchFilterDto filter, CancellationToken cancellationToken)
     {
         filter = await SplitCustomAreaAsync(filter, cancellationToken);
         var locationSelection = await ResolveLocationsAsync(filter, cancellationToken);
         var customAreaLocationIds = await ResolveCustomAreaLocationIdsAsync(filter, cancellationToken);
+        return new ListSearch(filter, locationSelection, customAreaLocationIds);
+    }
 
-        // Taggen plukkes opp av QueryHintInterceptor, som legger på
-        // OPTION (RECOMPILE) og valg av riktig query plan.
-        var query = _context.Set<Observation>()
-                            .AsNoTracking()
-                            .TagWith(QueryHintInterceptor.RecompileTag);
+    private enum DateOrder
+    {
+        NewestFirst,
+        OldestFirst,
+        Undated,
+    }
 
-        var take = filter.IsPaginated
-            ? filter.ResultsPerPage!.Value * _paginationOptions.LookaheadMultiplier
-            : SearchConstants.DefaultMaxObservations;
-        var skip = filter.IsPaginated
-            ? (filter.PageNumber!.Value - 1) * filter.ResultsPerPage!.Value
-            : 0;
+    private sealed class DatedObservation
+    {
+        public int ObservationId { get; init; }
+
+        public DateTime? Dato { get; init; }
+    }
+
+    /// <summary>
+    /// Begge retningene kan leses rett ut av indeksene med dato som nøkkel: den ene er den
+    /// andre lest baklengs. Derfor snus også ID-en med datoen.
+    /// </summary>
+    private static IQueryable<DatedObservation> InDateOrder(IQueryable<DatedObservation> rows, DateOrder order) => order switch
+    {
+        DateOrder.OldestFirst => rows.Where(x => x.Dato != null).OrderBy(x => x.Dato).ThenBy(x => x.ObservationId),
+        DateOrder.Undated => rows.Where(x => x.Dato == null).OrderBy(x => x.ObservationId),
+        _ => rows.OrderByDescending(x => x.Dato).ThenByDescending(x => x.ObservationId),
+    };
+
+    private static IQueryable<DatedObservation> Dated(IQueryable<Observation> query) =>
+        query.Select(o => new DatedObservation { ObservationId = o.Id, Dato = o.DateTimeCollected });
+
+    private static IQueryable<DatedObservation> Dated(IQueryable<ObservationEntityIndex> query) =>
+        query.Select(idx => new DatedObservation { ObservationId = idx.ObservationId, Dato = idx.DateTimeCollected });
+
+    private async Task<List<ObservationDto>> FindObservationsAsync(ObservationSearchFilterDto filter, CancellationToken cancellationToken)
+    {
+        var search = await ResolveListSearchAsync(filter, cancellationToken);
+        var (skip, take) = PageWindow(filter);
+
+        var ids = await FindBranchedObservationIdsAsync(search, DateOrder.NewestFirst, skip, take, cancellationToken);
+
+        // HISTORISKE OMRÅDER: SIDENS ID-ER FØRST
+        //
+        // Med projeksjonen i samme spørring henter SQL Server kolonnene til alle
+        // treffene i området før sorteringen, ved å slå sammen tre hele indekser på
+        // Observation. ID-spørringen trenger bare LocationId og DateTimeCollected,
+        // som IX_LocationId dekker, og projeksjonen leser bare sidens rader. Målt for
+        // historisk:kommune + takson:Order: 5,0 s til 0,75 s.
+        //
+        // Ikke sammen med matrikkelenheter: med OR mot lokasjonslisten fikk
+        // ID-spørringen en dårligere plan, 4,4 s til 7,4 s.
+        if (ids == null && search.Locations is { HistoricalAreaIds: not null, CadastralLocationIds: null })
+        {
+            ids = await FindFilteredObservationIdsAsync(search, DateOrder.NewestFirst, skip, take, cancellationToken);
+        }
+
+        if (ids != null)
+        {
+            return await ProjectInOrderAsync(ids, cancellationToken);
+        }
+
+        // Felles filtre (taksongruppe, kategori, område, atferd, presisjon, periode)
+        var query = ApplyCommonFilters(ListQuery(), search.Filter, search.Locations, search.CustomAreaLocationIds);
+
+        query = query.OrderByDescending(o => o.DateTimeCollected)
+                     .ThenByDescending(o => o.Id);
+
+        if (skip > 0)
+        {
+            query = query.Skip(skip);
+        }
+        query = query.Take(take);
+
+        return await ProjectObservationsAsync(query, cancellationToken);
+    }
+
+    /// <summary>
+    /// Taggen plukkes opp av QueryHintInterceptor, som legger på OPTION (RECOMPILE) og valg av
+    /// riktig query plan.
+    /// </summary>
+    private IQueryable<Observation> ListQuery() =>
+        _context.Set<Observation>()
+            .AsNoTracking()
+            .TagWith(QueryHintInterceptor.RecompileTag);
+
+    private async Task<List<int>> FindObservationIdsAsync(
+        ListSearch search, DateOrder order, int skip, int take, CancellationToken cancellationToken) =>
+        await FindBranchedObservationIdsAsync(search, order, skip, take, cancellationToken)
+        ?? await FindFilteredObservationIdsAsync(search, order, skip, take, cancellationToken);
+
+    private async Task<List<int>> FindFilteredObservationIdsAsync(
+        ListSearch search, DateOrder order, int skip, int take, CancellationToken cancellationToken)
+    {
+        var rows = InDateOrder(
+            Dated(ApplyCommonFilters(ListQuery(), search.Filter, search.Locations, search.CustomAreaLocationIds)), order);
+        if (skip > 0)
+        {
+            rows = rows.Skip(skip);
+        }
+
+        return await rows.Take(take).Select(x => x.ObservationId).ToListAsync(cancellationToken);
+    }
+
+    /// <summary>
+    /// Sidens ID-er når filteret kan deles i grener som hver er datosortert i en indeks, eller
+    /// null når den vanlige spørringen skal brukes.
+    /// </summary>
+    private async Task<List<int>?> FindBranchedObservationIdsAsync(
+        ListSearch search, DateOrder order, int skip, int take, CancellationToken cancellationToken)
+    {
+        var (filter, locationSelection, customAreaLocationIds) = search;
 
         // KUN SKJULTE FUNN: la den filtrerte indeksen drive spørringen.
         //
@@ -308,9 +506,12 @@ public class SearchRepository : ISearchRepository
         // har bare de skjulte, sortert på dato, så den vanlige stien finner siden der og
         // sjekker resten av filteret per rad. Målt direkte i SQL for 8 fylker: 0,5-0,6 s per
         // fylke som grener, 4,1 s i alt, mot 29-35 ms fra indeksen.
-        var kunSkjulte = filter.HiddenObservations == HiddenObservationFilter.Only;
+        if (filter.HiddenObservations == HiddenObservationFilter.Only)
+        {
+            return null;
+        }
 
-        if (HasAreaFilter(filter) && !kunSkjulte)
+        if (HasAreaFilter(filter))
         {
             // OMRÅDEFILTER: la ObservationEntityIndex drive spørringen.
             //
@@ -328,107 +529,25 @@ public class SearchRepository : ISearchRepository
             // Med IX_OEI_AreaListView, nøklet (EntityTypeId, EntityId,
             // DateTimeCollected DESC, ObservationId DESC), kommer radene ut ferdig
             // sortert innenfor hvert område — og da kan TOP-en stoppe tidlig.
-            var ids = await GetAreaFilteredObservationIdsAsync(filter, locationSelection, customAreaLocationIds, skip, take, cancellationToken);
-            if (ids.Count == 0)
-            {
-                return [];
-            }
-
-            // Projeksjonen hentes fra Observation for de få radene vi endte med.
-            // Sorteringsnøkkelen er den samme, og DateTimeCollected er identisk i
-            // begge tabellene, så rekkefølgen blir den samme som indekstabellen ga.
-            query = query.Where(o => ids.Contains(o.Id))
-                         .OrderByDescending(o => o.DateTimeCollected)
-                         .ThenByDescending(o => o.Id);
-
-            return await ProjectObservationsAsync(query, cancellationToken);
+            return await GetAreaFilteredObservationIdsAsync(
+                filter, locationSelection, customAreaLocationIds, order, skip, take, cancellationToken);
         }
 
         // EGENDEFINERT OMRÅDE: les fra indekstabellen, se GetCustomAreaObservationIdsAsync.
-        if (customAreaLocationIds != null && locationSelection == null && !kunSkjulte)
+        if (customAreaLocationIds != null && locationSelection == null)
         {
-            var egendefinert = await GetCustomAreaObservationIdsAsync(filter, customAreaLocationIds, skip, take, cancellationToken);
+            var egendefinert = await GetCustomAreaObservationIdsAsync(
+                filter, customAreaLocationIds, order, skip, take, cancellationToken);
             if (egendefinert != null)
             {
-                if (egendefinert.Count == 0)
-                {
-                    return [];
-                }
-
-                query = query.Where(o => egendefinert.Contains(o.Id))
-                             .OrderByDescending(o => o.DateTimeCollected)
-                             .ThenByDescending(o => o.Id);
-
-                return await ProjectObservationsAsync(query, cancellationToken);
+                return egendefinert;
             }
         }
 
-        // FLERVERDIFILTER PÅ EN SORTERT INDEKS: én gren per verdi.
-        //
-        // Se GetBranchedObservationIdsAsync. Returnerer null når grening ikke
-        // gjelder, og da faller vi gjennom til den vanlige stien under.
-        var grenIds = kunSkjulte
-            ? null
-            : await GetBranchedObservationIdsAsync(filter, locationSelection, customAreaLocationIds, skip, take, cancellationToken);
-        if (grenIds != null)
-        {
-            if (grenIds.Count == 0)
-            {
-                return [];
-            }
-
-            query = query.Where(o => grenIds.Contains(o.Id))
-                         .OrderByDescending(o => o.DateTimeCollected)
-                         .ThenByDescending(o => o.Id);
-
-            return await ProjectObservationsAsync(query, cancellationToken);
-        }
-
-        // HISTORISKE OMRÅDER: SIDENS ID-ER FØRST
-        //
-        // Med projeksjonen i samme spørring henter SQL Server kolonnene til alle
-        // treffene i området før sorteringen, ved å slå sammen tre hele indekser på
-        // Observation. ID-spørringen trenger bare LocationId og DateTimeCollected,
-        // som IX_LocationId dekker, og projeksjonen leser bare sidens rader. Målt for
-        // historisk:kommune + takson:Order: 5,0 s til 0,75 s.
-        //
-        // Ikke sammen med matrikkelenheter: med OR mot lokasjonslisten fikk
-        // ID-spørringen en dårligere plan, 4,4 s til 7,4 s.
-        if (locationSelection is { HistoricalAreaIds: not null, CadastralLocationIds: null })
-        {
-            IQueryable<Observation> sideIder = ApplyCommonFilters(query, filter, locationSelection, customAreaLocationIds)
-                .OrderByDescending(o => o.DateTimeCollected)
-                .ThenByDescending(o => o.Id);
-            if (skip > 0)
-            {
-                sideIder = sideIder.Skip(skip);
-            }
-            var ids = await sideIder.Take(take).Select(o => o.Id).ToListAsync(cancellationToken);
-            if (ids.Count == 0)
-            {
-                return [];
-            }
-
-            query = query.Where(o => ids.Contains(o.Id))
-                         .OrderByDescending(o => o.DateTimeCollected)
-                         .ThenByDescending(o => o.Id);
-
-            return await ProjectObservationsAsync(query, cancellationToken);
-        }
-
-        // Felles filtre (taksongruppe, kategori, område, atferd, presisjon, periode)
-        query = ApplyCommonFilters(query, filter, locationSelection, customAreaLocationIds);
-
-        query = query.OrderByDescending(o => o.DateTimeCollected)
-                     .ThenByDescending(o => o.Id);
-
-        if (skip > 0)
-        {
-            query = query.Skip(skip);
-        }
-        query = query.Take(take);
-
-        return await ProjectObservationsAsync(query, cancellationToken);
+        // FLERVERDIFILTER PÅ EN SORTERT INDEKS: én gren per verdi, se
+        // GetBranchedObservationIdsAsync.
+        return await GetBranchedObservationIdsAsync(
+            filter, locationSelection, customAreaLocationIds, order, skip, take, cancellationToken);
     }
 
     /// <summary>
@@ -529,8 +648,8 @@ public class SearchRepository : ISearchRepository
     /// <see cref="GetAreaFilteredObservationIdsAsync"/> hviler på.
     /// </summary>
     private async Task<List<int>?> GetBranchedObservationIdsAsync(
-        IObservationFilter filter, LocationSelection? locationSelection, int[]? customAreaLocationIds, int skip, int take,
-        CancellationToken cancellationToken)
+        IObservationFilter filter, LocationSelection? locationSelection, int[]? customAreaLocationIds, DateOrder order,
+        int skip, int take, CancellationToken cancellationToken)
     {
         // Institusjon først: den har det klart verste utslaget. Er begge
         // dimensjonene flerverdi, blir den andre et restledd inne i hver gren —
@@ -575,41 +694,15 @@ public class SearchRepository : ISearchRepository
         if (BrukEllerFormen(verdier.Length, trengs))
             return null;
 
-        var kandidater = new List<(int ObservationId, DateTime? Dato)>();
+        var kandidater = new List<DatedObservation>();
 
         foreach (var verdi in verdier)
         {
-            var gren = ApplyCommonFilters(
-                    _context.Set<Observation>()
-                        .AsNoTracking()
-                        .TagWith(QueryHintInterceptor.RecompileTag),
-                    lagGrenfilter(verdi),
-                    locationSelection,
-                    customAreaLocationIds)
-                .OrderByDescending(o => o.DateTimeCollected)
-                .ThenByDescending(o => o.Id)
-                .Take(trengs)
-                .Select(o => new { o.Id, o.DateTimeCollected });
-
-            foreach (var rad in await gren.ToListAsync(cancellationToken))
-            {
-                kandidater.Add((rad.Id, rad.DateTimeCollected));
-            }
+            var gren = ApplyCommonFilters(ListQuery(), lagGrenfilter(verdi), locationSelection, customAreaLocationIds);
+            kandidater.AddRange(await InDateOrder(Dated(gren), order).Take(trengs).ToListAsync(cancellationToken));
         }
 
-        // Grenene er disjunkte på institusjon og taksongruppe — en observasjon
-        // har én av hver — men distinct koster lite og gjør flettingen robust
-        // om en framtidig dimensjon ikke er det.
-        return kandidater
-            .GroupBy(x => x.ObservationId)
-            .Select(g => (ObservationId: g.Key, Dato: g.First().Dato))
-            .OrderByDescending(x => x.Dato.HasValue)
-            .ThenByDescending(x => x.Dato)
-            .ThenByDescending(x => x.ObservationId)
-            .Skip(skip)
-            .Take(take)
-            .Select(x => x.ObservationId)
-            .ToList();
+        return MergeBranches(kandidater, order, skip, take);
     }
 
     /// <summary>
@@ -672,7 +765,7 @@ public class SearchRepository : ISearchRepository
     /// ville en observasjon dukket opp flere ganger i lista.
     /// </summary>
     private async Task<List<int>> GetAreaFilteredObservationIdsAsync(
-        ObservationSearchFilterDto filter, LocationSelection? locationSelection, int[]? customAreaLocationIds,
+        ObservationSearchFilterDto filter, LocationSelection? locationSelection, int[]? customAreaLocationIds, DateOrder order,
         int skip, int take, CancellationToken cancellationToken)
     {
         // Alle de fem listene forhåndsfiltreres mot områder som faktisk finnes i
@@ -814,11 +907,11 @@ public class SearchRepository : ISearchRepository
                         .Select(o => new { ObservationId = o.Id, o.DateTimeCollected }));
             }
 
-            return await rader
+            var unike = rader
                 .GroupBy(x => x.ObservationId)
-                .Select(g => new { ObservationId = g.Key, Dato = g.Max(x => x.DateTimeCollected) })
-                .OrderByDescending(x => x.Dato)
-                .ThenByDescending(x => x.ObservationId)
+                .Select(g => new DatedObservation { ObservationId = g.Key, Dato = g.Max(x => x.DateTimeCollected) });
+
+            return await InDateOrder(unike, order)
                 .Skip(skip)
                 .Take(take)
                 .Select(x => x.ObservationId)
@@ -826,13 +919,13 @@ public class SearchRepository : ISearchRepository
         }
 
         var trengs = skip + take;
-        var kandidater = new List<(int ObservationId, DateTime? Dato)>();
+        var kandidater = new List<DatedObservation>();
 
         foreach (var (type, ids) in omraader)
         {
             foreach (var id in ids)
             {
-                kandidater.AddRange(await AreaBranchAsync(type, id, filter, trengs, cancellationToken));
+                kandidater.AddRange(await AreaBranchAsync(type, id, filter, order, trengs, cancellationToken));
             }
         }
 
@@ -845,11 +938,11 @@ public class SearchRepository : ISearchRepository
         if (locationSelection != null)
         {
             kandidater.AddRange(kant
-                ? await CustomAreaLocationBranchesAsync(filter, locationSelection.CadastralLocationIds!, trengs, cancellationToken)
-                : await LocationBranchAsync(filter, locationSelection, customAreaLocationIds, trengs, cancellationToken));
+                ? await CustomAreaLocationBranchesAsync(filter, locationSelection.CadastralLocationIds!, order, trengs, cancellationToken)
+                : await LocationBranchAsync(filter, locationSelection, customAreaLocationIds, order, trengs, cancellationToken));
         }
 
-        return MergeBranches(kandidater, skip, take);
+        return MergeBranches(kandidater, order, skip, take);
     }
 
     /// <summary>
@@ -861,20 +954,22 @@ public class SearchRepository : ISearchRepository
     /// brukes den vanlige stien.
     /// </summary>
     private async Task<List<int>?> GetCustomAreaObservationIdsAsync(
-        IObservationFilter filter, int[] customAreaLocationIds, int skip, int take, CancellationToken cancellationToken)
+        IObservationFilter filter, int[] customAreaLocationIds, DateOrder order, int skip, int take,
+        CancellationToken cancellationToken)
     {
         var trengs = skip + take;
         if (BrukEllerFormen(2, trengs)) return null;
 
-        return MergeBranches(await CustomAreaLocationBranchesAsync(filter, customAreaLocationIds, trengs, cancellationToken), skip, take);
+        return MergeBranches(
+            await CustomAreaLocationBranchesAsync(filter, customAreaLocationIds, order, trengs, cancellationToken), order, skip, take);
     }
 
     /// <summary>
-    /// De <paramref name="trengs"/> nyeste funnene i ett område. Området er nøkkelen det søkes
+    /// De <paramref name="trengs"/> første funnene i ett område. Området er nøkkelen det søkes
     /// på, og dato neste nøkkelkolonne, så TOP-en kan stoppe tidlig.
     /// </summary>
-    private async Task<List<(int ObservationId, DateTime? Dato)>> AreaBranchAsync(
-        int type, int id, IObservationFilter filter, int trengs, CancellationToken cancellationToken)
+    private async Task<List<DatedObservation>> AreaBranchAsync(
+        int type, int id, IObservationFilter filter, DateOrder order, int trengs, CancellationToken cancellationToken)
     {
         var kilde = _context.Set<ObservationEntityIndex>()
             .AsNoTracking()
@@ -882,17 +977,12 @@ public class SearchRepository : ISearchRepository
         if (NeedsLookupsOutsideAreaListIndexes(filter))
             kilde = kilde.TagWith(QueryHintInterceptor.NoRowGoalTag);
 
-        var rader = await ApplyListViewFiltersToEntityIndex(
-                kilde.Where(idx => idx.EntityTypeId == type && idx.EntityId == id),
-                filter,
-                null)
-            .OrderByDescending(idx => idx.DateTimeCollected)
-            .ThenByDescending(idx => idx.ObservationId)
-            .Take(trengs)
-            .Select(idx => new { idx.ObservationId, idx.DateTimeCollected })
-            .ToListAsync(cancellationToken);
+        var rader = ApplyListViewFiltersToEntityIndex(
+            kilde.Where(idx => idx.EntityTypeId == type && idx.EntityId == id),
+            filter,
+            null);
 
-        return rader.Select(rad => (rad.ObservationId, rad.DateTimeCollected)).ToList();
+        return await InDateOrder(Dated(rader), order).Take(trengs).ToListAsync(cancellationToken);
     }
 
     // Områdetypene alle lokasjoner med områderader har en rad i, de samme som
@@ -905,7 +995,7 @@ public class SearchRepository : ISearchRepository
     ];
 
     /// <summary>
-    /// De <paramref name="trengs"/> nyeste funnene på lokasjonene i et egendefinert område, eller
+    /// De <paramref name="trengs"/> første funnene på lokasjonene i et egendefinert område, eller
     /// på kanten av et oppdelt.
     ///
     /// Én spørring mot indekstabellen for alle lokasjonene, gruppert på observasjonen fordi en
@@ -917,11 +1007,11 @@ public class SearchRepository : ISearchRepository
     /// Lokasjonene uten områderader har ingen rader av disse typene, så de hentes fra
     /// Observation. Det er sjelden noen.
     /// </summary>
-    private async Task<List<(int ObservationId, DateTime? Dato)>> CustomAreaLocationBranchesAsync(
-        IObservationFilter filter, int[] locationIds, int trengs, CancellationToken cancellationToken)
+    private async Task<List<DatedObservation>> CustomAreaLocationBranchesAsync(
+        IObservationFilter filter, int[] locationIds, DateOrder order, int trengs, CancellationToken cancellationToken)
     {
         var types = LocationAreaEntityTypes;
-        var rader = await ApplyListViewFiltersToEntityIndex(
+        var rader = ApplyListViewFiltersToEntityIndex(
                 _context.Set<ObservationEntityIndex>()
                     .AsNoTracking()
                     .TagWith(QueryHintInterceptor.RecompileTag)
@@ -929,46 +1019,30 @@ public class SearchRepository : ISearchRepository
                 filter,
                 locationIds)
             .GroupBy(idx => idx.ObservationId)
-            .Select(g => new { ObservationId = g.Key, Dato = g.Max(idx => idx.DateTimeCollected) })
-            .OrderByDescending(x => x.Dato)
-            .ThenByDescending(x => x.ObservationId)
-            .Take(trengs)
-            .ToListAsync(cancellationToken);
-        var kandidater = rader.Select(rad => (rad.ObservationId, rad.Dato)).ToList();
+            .Select(g => new DatedObservation { ObservationId = g.Key, Dato = g.Max(idx => idx.DateTimeCollected) });
+        var kandidater = await InDateOrder(rader, order).Take(trengs).ToListAsync(cancellationToken);
 
         var utenOmraader = await _customAreas.GetLocationsWithoutAreasAsync(locationIds, cancellationToken);
         if (utenOmraader.Length > 0)
         {
-            kandidater.AddRange(await LocationBranchAsync(filter, null, utenOmraader, trengs, cancellationToken));
+            kandidater.AddRange(await LocationBranchAsync(filter, null, utenOmraader, order, trengs, cancellationToken));
         }
 
         return kandidater;
     }
 
     /// <summary>
-    /// De <paramref name="trengs"/> nyeste funnene på et sett lokasjoner. Grenen går mot
+    /// De <paramref name="trengs"/> første funnene på et sett lokasjoner. Grenen går mot
     /// Observation, som har én rad per observasjon og IX_Observation_LocationId. Mot
     /// indekstabellen ville TOP-en talt flere rader per observasjon og levert for få.
     /// </summary>
-    private async Task<List<(int ObservationId, DateTime? Dato)>> LocationBranchAsync(
-        IObservationFilter filter, LocationSelection? locationSelection, int[]? customAreaLocationIds, int trengs,
-        CancellationToken cancellationToken)
+    private async Task<List<DatedObservation>> LocationBranchAsync(
+        IObservationFilter filter, LocationSelection? locationSelection, int[]? customAreaLocationIds, DateOrder order,
+        int trengs, CancellationToken cancellationToken)
     {
-        var rader = await ApplyCommonFilters(
-                _context.Set<Observation>()
-                    .AsNoTracking()
-                    .TagWith(QueryHintInterceptor.RecompileTag),
-                filter,
-                locationSelection,
-                customAreaLocationIds,
-                NoAreaFilter)
-            .OrderByDescending(o => o.DateTimeCollected)
-            .ThenByDescending(o => o.Id)
-            .Take(trengs)
-            .Select(o => new { o.Id, o.DateTimeCollected })
-            .ToListAsync(cancellationToken);
+        var rader = ApplyCommonFilters(ListQuery(), filter, locationSelection, customAreaLocationIds, NoAreaFilter);
 
-        return rader.Select(rad => (rad.Id, rad.DateTimeCollected)).ToList();
+        return await InDateOrder(Dated(rader), order).Take(trengs).ToListAsync(cancellationToken);
     }
 
     /// <summary>
@@ -978,21 +1052,18 @@ public class SearchRepository : ISearchRepository
     /// flere av de valgte områdene — en kommune og fylket over den, eller to
     /// overlappende verneområder — og ville ellers dukket opp flere ganger.
     ///
-    /// Sorteringen må være identisk med den databasestien hadde:
-    /// DateTimeCollected synkende, deretter ObservationId synkende. NULL-dato
-    /// sorterer sist, som i SQL med DESC.
+    /// Sorteringen må være identisk med <see cref="InDateOrder"/>. NULL-dato sorterer sist
+    /// synkende, som i SQL. Stigende finnes den ikke sammen med daterte funn.
     /// </summary>
-    private static List<int> MergeBranches(List<(int ObservationId, DateTime? Dato)> kandidater, int skip, int take) =>
-        kandidater
-            .GroupBy(x => x.ObservationId)
-            .Select(g => (ObservationId: g.Key, Dato: g.First().Dato))
-            .OrderByDescending(x => x.Dato.HasValue)
-            .ThenByDescending(x => x.Dato)
-            .ThenByDescending(x => x.ObservationId)
-            .Skip(skip)
-            .Take(take)
-            .Select(x => x.ObservationId)
-            .ToList();
+    private static List<int> MergeBranches(List<DatedObservation> kandidater, DateOrder order, int skip, int take)
+    {
+        var unike = kandidater.DistinctBy(x => x.ObservationId);
+        var sortert = order == DateOrder.NewestFirst
+            ? unike.OrderByDescending(x => x.Dato).ThenByDescending(x => x.ObservationId)
+            : unike.OrderBy(x => x.Dato).ThenBy(x => x.ObservationId);
+
+        return sortert.Skip(skip).Take(take).Select(x => x.ObservationId).ToList();
+    }
 
     /// <summary>
     /// Speiler ApplyCommonFilters, men mot ObservationEntityIndex.
@@ -1642,6 +1713,20 @@ public class SearchRepository : ISearchRepository
         || filter.UncertainIdentification.HasValue
         || filter.Introduced.HasValue;
 
+    private async Task<List<ObservationDto>> ProjectInOrderAsync(List<int> ids, CancellationToken cancellationToken)
+    {
+        if (ids.Count == 0)
+        {
+            return [];
+        }
+
+        var observations = await ProjectObservationsAsync(ListQuery().Where(o => ids.Contains(o.Id)), cancellationToken);
+        var byId = observations.ToDictionary(o => o.Id);
+
+        // Et bufret ID-sett kan ha funn som er fjernet siden.
+        return ids.Where(byId.ContainsKey).Select(id => byId[id]).ToList();
+    }
+
     /// <summary>
     /// Projiserer et allerede filtrert og begrenset observasjonssett til DTO-er.
     ///
@@ -1727,8 +1812,8 @@ public class SearchRepository : ISearchRepository
         for (var funnTrengs = trengs; funnTrengs <= maksFunn; funnTrengs *= 2)
         {
             var ids = perOmraade
-                ? await GetAreaFilteredObservationIdsAsync(medMediefiler, locationSelection, customAreaLocationIds, 0, funnTrengs, cancellationToken)
-                : (egendefinert ? await GetCustomAreaObservationIdsAsync(medMediefiler, customAreaLocationIds!, 0, funnTrengs, cancellationToken) : null)
+                ? await GetAreaFilteredObservationIdsAsync(medMediefiler, locationSelection, customAreaLocationIds, DateOrder.NewestFirst, 0, funnTrengs, cancellationToken)
+                : (egendefinert ? await GetCustomAreaObservationIdsAsync(medMediefiler, customAreaLocationIds!, DateOrder.NewestFirst, 0, funnTrengs, cancellationToken) : null)
                   ?? await ApplyCommonFilters(
                         _context.Set<Observation>().AsNoTracking().TagWith(QueryHintInterceptor.RecompileTag),
                         medMediefiler,
@@ -3201,6 +3286,39 @@ public class SearchRepository : ISearchRepository
         return rows.ToDictionary(
             r => r.Id,
             r => new SpeciesNames(r.ValidScientificName, r.ValidScientificNameAuthorship, r.PreferredPopularName));
+    }
+
+    /// <inheritdoc />
+    public async Task<Dictionary<int, int>> GetTaxonNameRanksAsync(
+        StatisticsSpeciesSortColumn column, CancellationToken cancellationToken = default)
+    {
+        var taxa = _context.Set<Taxon>().AsNoTracking();
+        var names = column switch
+        {
+            StatisticsSpeciesSortColumn.PopularName => taxa.Select(t => new { t.Id, Name = t.PreferredPopularName }),
+            StatisticsSpeciesSortColumn.ScientificName => taxa.Select(t => new
+            {
+                t.Id, Name = (string?)t.ValidScientificName!.Replace("<i>", "").Replace("</i>", ""),
+            }),
+            StatisticsSpeciesSortColumn.Author => taxa.Select(t => new
+            {
+                t.Id, Name = (string?)t.ValidScientificNameAuthorship!.Replace("(", ""),
+            }),
+            _ => throw new ArgumentOutOfRangeException(nameof(column), column, "Kolonnen er ikke et navn."),
+        };
+
+        var ranks = new Dictionary<int, int>();
+        string? previous = null;
+        var rank = 0;
+        var sorted = names.Where(t => t.Name != null && t.Name != "").OrderBy(t => t.Name).ThenBy(t => t.Id);
+        await foreach (var taxon in sorted.AsAsyncEnumerable().WithCancellation(cancellationToken))
+        {
+            if (taxon.Name != previous) rank++;
+            previous = taxon.Name;
+            ranks[taxon.Id] = rank;
+        }
+
+        return ranks;
     }
 
     /// <inheritdoc />

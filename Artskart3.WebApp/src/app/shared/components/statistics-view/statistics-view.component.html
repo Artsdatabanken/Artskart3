@@ -9,19 +9,25 @@
     >
       <div class="section">
         @if (species.isLoading()) {
-          <app-loading-indicator [active]="true" variant="inline" />
-        } @else if (species.error()) {
+          <div [class.sorting-state]="isSortingSpecies()">
+            <app-loading-indicator
+              [active]="true"
+              [variant]="isSortingSpecies() ? 'overlay' : 'inline'"
+              [label]="isSortingSpecies() ? ('common.sorting' | translate: { column: (speciesSortLabel() | translate) }) : ''"
+            />
+          </div>
+        }
+        @if (species.error() && !species.isLoading()) {
           <ng-container [ngTemplateOutlet]="failed" [ngTemplateOutletContext]="{ $implicit: species }" />
-        } @else if (species.hasValue()) {
-          @let list = species.value();
-          <table class="statistics-table" [attr.aria-label]="'statistics.species.heading' | translate">
+        } @else if (speciesList(); as list) {
+          <table class="statistics-table" [class.sorting]="isSortingSpecies()" [attr.aria-label]="'statistics.species.heading' | translate">
             <thead>
               <tr>
-                <th scope="col">{{ 'statistics.columns.popularName' | translate }}</th>
-                <th scope="col">{{ 'statistics.columns.scientificName' | translate }}</th>
-                <th scope="col">{{ 'statistics.columns.author' | translate }}</th>
-                <th scope="col">{{ 'statistics.columns.category' | translate }}</th>
-                <th scope="col" class="number">{{ 'statistics.columns.count' | translate }}</th>
+                <th scope="col" appSortHeader="PopularName" [(sort)]="speciesSort">{{ 'statistics.columns.popularName' | translate }}</th>
+                <th scope="col" appSortHeader="ScientificName" [(sort)]="speciesSort">{{ 'statistics.columns.scientificName' | translate }}</th>
+                <th scope="col" appSortHeader="Author" [(sort)]="speciesSort">{{ 'statistics.columns.author' | translate }}</th>
+                <th scope="col" appSortHeader="Category" [(sort)]="speciesSort">{{ 'statistics.columns.category' | translate }}</th>
+                <th scope="col" class="number" appSortHeader="Count" descendingFirst [(sort)]="speciesSort">{{ 'statistics.columns.count' | translate }}</th>
               </tr>
             </thead>
             <tbody lang="no">
@@ -82,8 +88,8 @@
           <table class="statistics-table" [attr.aria-label]="'statistics.years.heading' | translate">
             <thead>
               <tr>
-                <th scope="col">{{ 'statistics.columns.year' | translate }}</th>
-                <th scope="col" class="number">{{ 'statistics.columns.count' | translate }}</th>
+                <th scope="col" appSortHeader="year" descendingFirst [(sort)]="yearsSort">{{ 'statistics.columns.year' | translate }}</th>
+                <th scope="col" class="number" appSortHeader="count" descendingFirst [(sort)]="yearsSort">{{ 'statistics.columns.count' | translate }}</th>
               </tr>
             </thead>
             <tbody>
@@ -115,9 +121,9 @@
           <table class="statistics-table" [attr.aria-label]="'statistics.institutions.heading' | translate">
             <thead>
               <tr>
-                <th scope="col">{{ 'statistics.columns.institution' | translate }}</th>
-                <th scope="col" class="number">{{ 'statistics.columns.count' | translate }}</th>
-                <th scope="col" class="number">{{ 'statistics.columns.speciesCount' | translate }}</th>
+                <th scope="col" appSortHeader="name" [(sort)]="institutionsSort">{{ 'statistics.columns.institution' | translate }}</th>
+                <th scope="col" class="number" appSortHeader="count" descendingFirst [(sort)]="institutionsSort">{{ 'statistics.columns.count' | translate }}</th>
+                <th scope="col" class="number" appSortHeader="speciesCount" descendingFirst [(sort)]="institutionsSort">{{ 'statistics.columns.speciesCount' | translate }}</th>
               </tr>
             </thead>
             <tbody lang="no">
@@ -150,9 +156,9 @@
           <table class="statistics-table" [attr.aria-label]="'statistics.taxonGroups.heading' | translate">
             <thead>
               <tr>
-                <th scope="col">{{ 'statistics.columns.taxonGroup' | translate }}</th>
-                <th scope="col" class="number">{{ 'statistics.columns.count' | translate }}</th>
-                <th scope="col" class="number">{{ 'statistics.columns.share' | translate }}</th>
+                <th scope="col" appSortHeader="name" [(sort)]="taxonGroupsSort">{{ 'statistics.columns.taxonGroup' | translate }}</th>
+                <th scope="col" class="number" appSortHeader="count" descendingFirst [(sort)]="taxonGroupsSort">{{ 'statistics.columns.count' | translate }}</th>
+                <th scope="col" class="number" appSortHeader="share" descendingFirst [(sort)]="taxonGroupsSort">{{ 'statistics.columns.share' | translate }}</th>
               </tr>
             </thead>
             <tbody lang="no">
@@ -176,7 +182,7 @@
   </adb-accordion>
 
   <p class="adb-sr-only" role="status">
-    @if (overview.isLoading() || species.isLoading()) {
+    @if (overview.isLoading() || (species.isLoading() && !isSortingSpecies())) {
       {{ 'statistics.loading' | translate }}
     } @else {
       {{ announcement() }}
