@@ -9,6 +9,7 @@ import { FilterStateService } from '../../services/filter-state/filter-state.ser
 import { MapViewService } from '../../services/map-view/map-view.service';
 import { ObservationImageDto, PagedObservationImageResponse } from '../../types/api.types';
 import { LoggingService } from '../../logging.service';
+import { FacetCountService } from '../../services/facet-count/facet-count.service';
 
 const IMAGES_URL = '/api/Search/ObservationImages';
 
@@ -32,6 +33,7 @@ describe('GalleryViewComponent', () => {
   let component: GalleryViewComponent;
   let fixture: ComponentFixture<GalleryViewComponent>;
   let httpTesting: HttpTestingController;
+  const imageCoverageRequested = vi.fn();
 
   async function respond(response: PagedObservationImageResponse): Promise<void> {
     fixture.detectChanges();
@@ -40,10 +42,23 @@ describe('GalleryViewComponent', () => {
   }
 
   beforeEach(async () => {
+    imageCoverageRequested.mockClear();
     await TestBed.configureTestingModule({
       imports: [GalleryViewComponent, TranslateModule.forRoot()],
       schemas: [CUSTOM_ELEMENTS_SCHEMA],
-      providers: [provideHttpClient(), provideHttpClientTesting(), provideRouter([])],
+      providers: [
+        provideHttpClient(),
+        provideHttpClientTesting(),
+        provideRouter([]),
+        {
+          provide: FacetCountService,
+          useValue: {
+            imageCoverage: () => ({ withImages: 5, total: 100 }),
+            isStale: () => false,
+            setImageCoverageRequested: imageCoverageRequested,
+          },
+        },
+      ],
     }).compileComponents();
 
     httpTesting = TestBed.inject(HttpTestingController);
@@ -55,6 +70,34 @@ describe('GalleryViewComponent', () => {
     fixture.detectChanges();
     const request = httpTesting.expectOne((r) => r.url === IMAGES_URL);
     expect(request.request.body).toEqual(expect.objectContaining({ pageNumber: 1, resultsPerPage: 25 }));
+    request.flush(page([]));
+  });
+
+  it('shows image coverage above the gallery', async () => {
+    await respond(page([image(1, 10)]));
+
+    const count = fixture.nativeElement.querySelector('.image-count');
+    const gallery = fixture.nativeElement.querySelector('.gallery-container');
+    expect(count.textContent).toContain('galleryView.imageCount');
+    expect(count.compareDocumentPosition(gallery) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  });
+
+  it('requests shared image coverage only while the gallery is active', async () => {
+    await respond(page([]));
+    expect(imageCoverageRequested).toHaveBeenLastCalledWith(true);
+
+    fixture.componentRef.setInput('active', false);
+    fixture.detectChanges();
+    await fixture.whenStable();
+    expect(imageCoverageRequested).toHaveBeenLastCalledWith(false);
+  });
+
+  it.each([true, false])('does not request or show image coverage when withImages is %s', async (withImages) => {
+    TestBed.inject(FilterStateService).setImageFilter(withImages ? 'withImage' : 'withoutImage');
+    await respond(page([]));
+
+    expect(imageCoverageRequested).toHaveBeenLastCalledWith(false);
+    expect(fixture.nativeElement.querySelector('.image-count')).toBeNull();
   });
 
   it('renders one card per image with species and photographer', async () => {
@@ -277,5 +320,17 @@ describe('GalleryViewComponent', () => {
 
     expect(component.resultsPerPage()).toBe(50);
     expect(component.pageNumber()).toBe(1);
+  });
+
+  it('does not request image counts again when the page or page size changes', async () => {
+    await respond(page([image(1, 10)]));
+    imageCoverageRequested.mockClear();
+
+    component.onPageChange(2);
+    component.onPageSizeChange(50);
+    fixture.detectChanges();
+
+    httpTesting.expectOne((r) => r.url === IMAGES_URL).flush(page([image(2, 20)]));
+    expect(imageCoverageRequested).not.toHaveBeenCalled();
   });
 });
