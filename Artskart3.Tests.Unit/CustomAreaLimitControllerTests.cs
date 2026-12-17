@@ -32,7 +32,7 @@ public class CustomAreaLimitControllerTests
             Options.Create(new PaginationOptions()), _customAreas);
 
         var count = await controller.GetLocationCount(new LocationSearchFilterDto { CustomAreaWkt = LargeArea });
-        var observations = await controller.GetObservations(new ObservationSearchFilterDto { CustomAreaWkt = LargeArea });
+        var observations = await controller.GetObservations(new ObservationListRequestDto { CustomAreaWkt = LargeArea });
         var polygons = await controller.GetLocationPolygons(new LocationSearchFilterDto { CustomAreaWkt = LargeArea });
         var areaCounts = await controller.GetAreaCounts(1, new LocationSearchFilterDto { CustomAreaWkt = LargeArea });
         var facetCounts = await controller.GetFacetCounts(

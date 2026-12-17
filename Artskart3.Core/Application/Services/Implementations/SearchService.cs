@@ -6,6 +6,7 @@ using Artskart3.Core.Application.DTOs;
 using Artskart3.Core.Application.Services.Interfaces;
 using Artskart3.Core.Application.Validation;
 using Artskart3.Core.Domain.BusinessModels;
+using Artskart3.Core.Domain.Enums;
 using Artskart3.Core.Domain.RepositoryInterfaces;
 using Microsoft.Extensions.Caching.Memory;
 
@@ -17,6 +18,7 @@ public class SearchService : ISearchService
     private readonly IMemoryCache _cache;
     private static readonly TimeSpan AreasCacheDuration = TimeSpan.FromHours(1);
     private static readonly TimeSpan AreaCountsCacheDuration = TimeSpan.FromMinutes(5);
+    private static readonly TimeSpan SortedObservationsCacheDuration = TimeSpan.FromMinutes(10);
 
     /// <summary>
     /// Låser for å unngå at en kald buffer bygges mange ganger samtidig.
@@ -63,9 +65,54 @@ public class SearchService : ISearchService
         return await _searchRepository.GetLocationCountAsync(filter, cancellationToken);
     }
 
-    public async Task<List<ObservationDto>> GetObservationsAsync(ObservationSearchFilterDto filter, CancellationToken cancellationToken = default)
+    public async Task<List<ObservationDto>> GetObservationsAsync(ObservationSearchFilterDto filter, CancellationToken cancellationToken = default) =>
+        WithUsablePoints(await _searchRepository.GetObservationsAsync(filter, cancellationToken));
+
+    public async Task<List<ObservationDto>?> GetSortedObservationsAsync(
+        ObservationSearchFilterDto filter, ObservationSortDto sort, CancellationToken cancellationToken = default)
     {
-        var observations = await _searchRepository.GetObservationsAsync(filter, cancellationToken);
+        if (sort.Column == ObservationSortColumn.Date)
+        {
+            return sort.Descending
+                ? await GetObservationsAsync(filter, cancellationToken)
+                : WithUsablePoints(await _searchRepository.GetOldestObservationsAsync(filter, cancellationToken));
+        }
+
+        var ids = await SortedObservationIdsAsync(filter, sort, cancellationToken);
+        return ids is null
+            ? null
+            : WithUsablePoints(await _searchRepository.GetObservationsPageAsync(ids, filter, cancellationToken));
+    }
+
+    /// <summary>Hver side trenger hele rekkefølgen, så den holdes i minnet en stund per filter og sortering.</summary>
+    private async Task<int[]?> SortedObservationIdsAsync(
+        ObservationSearchFilterDto filter, ObservationSortDto sort, CancellationToken cancellationToken)
+    {
+        // Serialisert som IObservationFilter, så sidetallet ikke blir med i nøkkelen.
+        var cacheKey = "sorted_observations_" + Convert.ToHexStringLower(SHA256.HashData(
+            [.. JsonSerializer.SerializeToUtf8Bytes<IObservationFilter>(filter), .. JsonSerializer.SerializeToUtf8Bytes(sort)]));
+
+        if (_cache.TryGetValue(cacheKey, out SortedObservations? cached))
+        {
+            return cached!.Ids;
+        }
+
+        var ids = await _searchRepository.GetSortedObservationIdsAsync(filter, sort, cancellationToken);
+        _cache.Set(cacheKey, new SortedObservations(ids), new MemoryCacheEntryOptions
+        {
+            AbsoluteExpirationRelativeToNow = SortedObservationsCacheDuration,
+            Size = (ids?.Length ?? 0) * (long)sizeof(int) + 256,
+            Priority = CacheItemPriority.Low,
+        });
+
+        return ids;
+    }
+
+    /// <summary><see cref="Ids"/> er null når filteret har for mange funn til å sorteres.</summary>
+    private sealed record SortedObservations(int[]? Ids);
+
+    private static List<ObservationDto> WithUsablePoints(List<ObservationDto> observations)
+    {
         foreach (var observation in observations)
         {
             observation.Point = ObservationPointValidator.UsableOrNull(observation.Point);

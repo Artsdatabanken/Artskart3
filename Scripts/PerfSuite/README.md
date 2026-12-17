@@ -200,6 +200,10 @@ Et endepunkt kan snevre inn hvilke case det gjelder for, med `Layers` eller
 bare for referansen uten filter; lokasjonsutsnittene til å slippe å gjenta hele
 filtermatrisen 16 ganger.
 
+Sorteringen av listevisningen måles fra `Standard` med variantene `eldst` (eldste funn først) og
+`sortert-popularname`, `sortert-municipality` og `sortert-collector`. De siste leser alle treffene, høyst
+`SearchConstants.MaxSortableObservations`, og kjører bare for et utvalg filtre.
+
 `LocationCount` kjøres uten kartutsnitt, i motsetning til `Locations`. Det er
 ikke en forglemmelse: frontend kaller endepunktet uten envelope, så spørringen er
 en `GROUP BY LocationId` over hele landet. `Test-Matrix.ps1` håndhever det.

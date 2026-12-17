@@ -24,4 +24,7 @@ public interface ICustomAreaService
     /// listevisningen henter dem fra Observation.
     /// </summary>
     Task<int[]> GetLocationsWithoutAreasAsync(int[] locationIds, CancellationToken cancellationToken = default);
+
+    /// <summary>Som over, for alle lokasjonene. Det er rundt 200.</summary>
+    Task<int[]> GetLocationsWithoutAreasAsync(CancellationToken cancellationToken = default);
 }

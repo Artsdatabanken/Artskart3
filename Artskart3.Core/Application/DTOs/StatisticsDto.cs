@@ -1,3 +1,5 @@
+using Artskart3.Core.Domain.Enums;
+
 namespace Artskart3.Core.Application.DTOs;
 
 /// <summary>Antall registreringer med funndato i ett år.</summary>
@@ -57,7 +59,16 @@ public class StatisticsSpeciesDto
     public int Count { get; set; }
 }
 
-/// <summary>Én side av artstabellen, flest registreringer først.</summary>
+/// <summary>Sorteringen av artstabellen. Tomme verdier kommer sist i begge retninger.</summary>
+/// <param name="Column">Kolonnen.</param>
+/// <param name="Descending">Synkende rekkefølge.</param>
+/// <param name="CategoryOrder">
+/// Kategori-ID-ene i stigende rekkefølge, slik klienten vil ha dem.
+/// </param>
+public sealed record StatisticsSpeciesSort(
+    StatisticsSpeciesSortColumn Column, bool Descending, int[]? CategoryOrder = null);
+
+/// <summary>Én side av artstabellen.</summary>
 public class StatisticsSpeciesPageDto
 {
     /// <summary>Antall arter i hele utvalget.</summary>

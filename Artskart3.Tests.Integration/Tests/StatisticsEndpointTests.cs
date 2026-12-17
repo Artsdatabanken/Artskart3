@@ -114,6 +114,21 @@ public class StatisticsEndpointTests : IAsyncLifetime
         (b.TaxonId, b.Count, b.CategoryId).Should().Be((SpeciesB, 1, (int?)null));
     }
 
+    [Theory]
+    [InlineData("sortBy=PopularName&descending=false", SpeciesA, SpeciesB)]
+    [InlineData("sortBy=ScientificName&descending=true", SpeciesB, SpeciesA)]
+    [InlineData("sortBy=Author&descending=true", SpeciesA, SpeciesB)]
+    [InlineData("sortBy=Category&descending=true&categoryOrder=964301&categoryOrder=964302", SpeciesA, SpeciesB)]
+    [InlineData("sortBy=Count&descending=false", SpeciesB, SpeciesA)]
+    public async Task GetSpecies_WithSort_ReturnsTheSpeciesInThatOrder(string sort, params int[] expected)
+    {
+        var filter = new ObservationSearchFilterDto { TaxonGroupIds = [TaxonGroupId] };
+
+        var result = await PostAsync<StatisticsSpeciesPageDto>($"/api/Statistics/Species?{sort}", filter);
+
+        result.Species.Select(s => s.TaxonId).Should().Equal(expected);
+    }
+
     [Fact]
     public async Task GetSpecies_WithNegativeSkip_Returns400()
     {

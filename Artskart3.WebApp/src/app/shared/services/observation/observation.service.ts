@@ -4,6 +4,7 @@ import { Observable } from 'rxjs';
 import {
   ObservationAnnotationDto,
   ObservationDetailDto,
+  ObservationListRequest,
   ObservationSearchFilter,
   ObservationSummaryItemDto,
   ObservationSummaryPageRequestDto,
@@ -31,8 +32,8 @@ export class ObservationService {
     return this.http.get<number>('/api/observations/by-occurrence-id', { params: { occurrenceId } });
   }
 
-  searchObservations(filter: ObservationSearchFilter): Observable<PagedObservationResponse> {
-    return this.http.post<PagedObservationResponse>(`${this.SearchObservationEndpoint}Observation`, filter);
+  searchObservations(request: ObservationListRequest): Observable<PagedObservationResponse> {
+    return this.http.post<PagedObservationResponse>(`${this.SearchObservationEndpoint}Observation`, request);
   }
 
   searchObservationImages(filter: ObservationSearchFilter): Observable<PagedObservationImageResponse> {

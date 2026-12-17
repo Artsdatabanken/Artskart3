@@ -24,6 +24,9 @@ internal sealed class StubCustomAreaService(
     public Task<CustomAreaSplit?> GetSplitAsync(string wkt, CancellationToken cancellationToken = default) =>
         Task.FromResult(_splitsByWkt.GetValueOrDefault(wkt));
 
+    public Task<int[]> GetLocationsWithoutAreasAsync(CancellationToken cancellationToken = default) =>
+        Task.FromResult(_locationIdsByWkt.Values.SelectMany(ids => ids ?? []).Where(id => !_locationIdsWithAreas.Contains(id)).ToArray());
+
     public Task<int[]> GetLocationsWithoutAreasAsync(int[] locationIds, CancellationToken cancellationToken = default) =>
         Task.FromResult(locationIds.Where(id => !_locationIdsWithAreas.Contains(id)).ToArray());
 }

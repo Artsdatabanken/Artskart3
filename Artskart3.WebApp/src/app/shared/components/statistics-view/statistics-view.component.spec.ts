@@ -80,7 +80,7 @@ describe('StatisticsViewComponent', () => {
 
     fixture.detectChanges();
     httpTesting.match('/api/Lookup/Categories').forEach((r) =>
-      r.flush([{ id: 1, name: 'Rødliste', categories: [{ id: 5, code: 'NT', name: 'Nær truet' }] }]),
+      r.flush([{ id: 1, name: 'Rødliste', categories: [{ id: 6, code: 'LC' }, { id: 5, code: 'NT', name: 'Nær truet' }] }]),
     );
     httpTesting.match('/api/Lookup/Institutions').forEach((r) => r.flush([{ id: 7, name: 'Birdlife Norge' }]));
     httpTesting.match('/api/Lookup/TaxonGroups').forEach((r) =>
@@ -244,6 +244,84 @@ describe('StatisticsViewComponent', () => {
     ]);
   });
 
+  describe('sorting', () => {
+    function clickHeader(table: number, column: number): HTMLButtonElement {
+      const button = tables()[table].querySelectorAll('thead th')[column].querySelector('button')!;
+      button.focus();
+      button.click();
+      fixture.detectChanges();
+      return button;
+    }
+
+    it('asks the API for the species in the new order and keeps the table while it loads', async () => {
+      await respond(overview(), { total: TOTAL, species: speciesRows(1, STATISTICS_PAGE_SIZE) });
+
+      const button = clickHeader(0, 0);
+
+      const request = speciesRequest();
+      expect(request.request.params.get('sortBy')).toBe('PopularName');
+      expect(request.request.params.get('descending')).toBe('false');
+      expect(request.request.params.get('skip')).toBe('0');
+      expect(bodyRows(tables()[0]).length).toBe(STATISTICS_PAGE_SIZE);
+      expect(document.activeElement).toBe(button);
+
+      request.flush({ total: 1, species: speciesRows(50, 1) });
+      await fixture.whenStable();
+      expect(bodyRows(tables()[0])[0][0]).toBe('art 50');
+      httpTesting.expectNone((r) => r.url === OVERVIEW_URL);
+    });
+
+    it('loads more species in the same order', async () => {
+      await respond(overview(), { total: TOTAL, species: speciesRows(1, STATISTICS_PAGE_SIZE) });
+      clickHeader(0, 2);
+      speciesRequest().flush({ total: TOTAL, species: speciesRows(1, STATISTICS_PAGE_SIZE) });
+      await fixture.whenStable();
+
+      component.loadMoreSpecies();
+
+      const { params } = speciesRequest().request;
+      expect([params.get('sortBy'), params.get('skip')]).toEqual(['Author', String(STATISTICS_PAGE_SIZE)]);
+    });
+
+    it('sorts the categories in the same order as the filter panel', async () => {
+      await respond(overview(), { total: 1, species: speciesRows(1, 1) });
+
+      clickHeader(0, 3);
+
+      const { params } = speciesRequest().request;
+      expect(params.get('sortBy')).toBe('Category');
+      expect(params.getAll('categoryOrder')).toEqual(['5', '6']);
+    });
+
+    it('sorts the short tables without asking the API', async () => {
+      await respond(
+        overview({
+          years: [
+            { year: 2026, count: 1 },
+            { year: 2025, count: 9 },
+          ],
+          institutions: [
+            { id: 8, count: 5, speciesCount: 1 },
+            { id: 7, count: 3, speciesCount: 2 },
+          ],
+          taxonGroups: [
+            { id: 1, count: 3 },
+            { id: 2, count: 1 },
+          ],
+        }),
+        { total: 0, species: [] },
+      );
+
+      clickHeader(1, 1);
+      clickHeader(2, 2);
+      clickHeader(3, 2);
+
+      expect(bodyRows(tables()[1]).map(([year]) => year)).toEqual(['2025', '2026']);
+      expect(bodyRows(tables()[2]).map(([name]) => name)).toEqual(['Birdlife Norge', '8']);
+      expect(bodyRows(tables()[3]).map(([name]) => name)).toEqual(['Sopper', 'Alger']);
+    });
+  });
+
   it('offers a retry when the statistics could not be loaded', async () => {
     fixture.detectChanges();
     httpTesting.expectOne((r) => r.url === OVERVIEW_URL).flush('Feil', { status: 503, statusText: 'Service Unavailable' });
@@ -254,6 +332,22 @@ describe('StatisticsViewComponent', () => {
     fixture.nativeElement.querySelector('.failed adb-button').click();
     fixture.detectChanges();
     httpTesting.expectOne((r) => r.url === OVERVIEW_URL);
+  });
+
+  it('hides the error while the species load again', async () => {
+    fixture.detectChanges();
+    httpTesting.expectOne((r) => r.url === OVERVIEW_URL).flush(overview());
+    speciesRequest().flush('Feil', { status: 503, statusText: 'Service Unavailable' });
+    await fixture.whenStable();
+    expect(text()).toContain('statistics.failed');
+
+    fixture.nativeElement.querySelector('.failed adb-button').click();
+    fixture.detectChanges();
+
+    expect(text()).not.toContain('statistics.failed');
+    speciesRequest().flush({ total: 1, species: speciesRows(1, 1) });
+    await fixture.whenStable();
+    expect(bodyRows(tables()[0]).length).toBe(1);
   });
 
   it('sends nothing while hidden, and catches up when shown again', async () => {

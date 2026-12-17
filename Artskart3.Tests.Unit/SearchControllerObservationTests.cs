@@ -2,6 +2,8 @@ using Artskart3.Api.Controllers;
 using Artskart3.Core.Application.Configuration;
 using Artskart3.Core.Application.DTOs;
 using Artskart3.Core.Application.Services.Interfaces;
+using Artskart3.Core.Constants;
+using Artskart3.Core.Domain.Enums;
 using FluentAssertions;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.Extensions.Logging;
@@ -47,7 +49,7 @@ public class SearchControllerObservationTests
             .Setup(s => s.GetObservationsAsync(It.IsAny<ObservationSearchFilterDto>()))
             .ReturnsAsync(observations);
 
-        var result = await sut.GetObservations(new ObservationSearchFilterDto());
+        var result = await sut.GetObservations(new ObservationListRequestDto());
 
         result.Result.Should().BeOfType<OkObjectResult>()
             .Which.Value.Should().BeAssignableTo<IEnumerable<ObservationDto>>();
@@ -61,7 +63,7 @@ public class SearchControllerObservationTests
             .Setup(s => s.GetObservationsAsync(It.IsAny<ObservationSearchFilterDto>()))
             .ReturnsAsync(new List<ObservationDto>());
 
-        await sut.GetObservations(new ObservationSearchFilterDto());
+        await sut.GetObservations(new ObservationListRequestDto());
 
         _serviceMock.Verify(s => s.GetObservationsAsync(It.IsAny<ObservationSearchFilterDto>()), Times.Once);
     }
@@ -77,7 +79,7 @@ public class SearchControllerObservationTests
     public async Task GetObservations_WithPaginationAndInvalidPageNumber_ReturnsBadRequest(int pageNumber)
     {
         var sut = CreateSut();
-        var filter = new ObservationSearchFilterDto { PageNumber = pageNumber, ResultsPerPage = 10 };
+        var filter = new ObservationListRequestDto { PageNumber = pageNumber, ResultsPerPage = 10 };
 
         var result = await sut.GetObservations(filter);
 
@@ -91,7 +93,7 @@ public class SearchControllerObservationTests
     public async Task GetObservations_WithPaginationAndInvalidResultsPerPage_ReturnsBadRequest(int resultsPerPage)
     {
         var sut = CreateSut();
-        var filter = new ObservationSearchFilterDto { PageNumber = 1, ResultsPerPage = resultsPerPage };
+        var filter = new ObservationListRequestDto { PageNumber = 1, ResultsPerPage = resultsPerPage };
 
         var result = await sut.GetObservations(filter);
 
@@ -109,7 +111,7 @@ public class SearchControllerObservationTests
     public async Task GetObservations_WithPaginationPastMaxSkip_ReturnsBadRequest(int pageNumber, int resultsPerPage)
     {
         var sut = CreateSut();
-        var filter = new ObservationSearchFilterDto { PageNumber = pageNumber, ResultsPerPage = resultsPerPage };
+        var filter = new ObservationListRequestDto { PageNumber = pageNumber, ResultsPerPage = resultsPerPage };
 
         var result = await sut.GetObservations(filter);
 
@@ -125,7 +127,7 @@ public class SearchControllerObservationTests
             .ReturnsAsync(new List<ObservationDto>());
 
         // (11 - 1) * 10 000 = 100 000, altså nøyaktig taket.
-        var filter = new ObservationSearchFilterDto { PageNumber = 11, ResultsPerPage = 10000 };
+        var filter = new ObservationListRequestDto { PageNumber = 11, ResultsPerPage = 10000 };
 
         var result = await sut.GetObservations(filter);
 
@@ -140,7 +142,7 @@ public class SearchControllerObservationTests
     public async Task GetObservations_WithRegistrationStatusIdOutOfRange_ReturnsBadRequest(int status)
     {
         var sut = CreateSut();
-        var filter = new ObservationSearchFilterDto { RegistrationStatusId = status };
+        var filter = new ObservationListRequestDto { RegistrationStatusId = status };
 
         var result = await sut.GetObservations(filter);
 
@@ -155,7 +157,7 @@ public class SearchControllerObservationTests
             .Setup(s => s.GetObservationsAsync(It.IsAny<ObservationSearchFilterDto>()))
             .ReturnsAsync(new List<ObservationDto>());
 
-        var filter = new ObservationSearchFilterDto { PageNumber = 1, ResultsPerPage = 10 };
+        var filter = new ObservationListRequestDto { PageNumber = 1, ResultsPerPage = 10 };
         var result = await sut.GetObservations(filter);
 
         var pagedResult = result.Result.Should().BeOfType<OkObjectResult>().Subject
@@ -172,7 +174,7 @@ public class SearchControllerObservationTests
             .Setup(s => s.GetObservationsAsync(It.IsAny<ObservationSearchFilterDto>()))
             .ReturnsAsync(new List<ObservationDto>());
 
-        var filter = new ObservationSearchFilterDto { PageNumber = 3, ResultsPerPage = 25 };
+        var filter = new ObservationListRequestDto { PageNumber = 3, ResultsPerPage = 25 };
         var result = await sut.GetObservations(filter);
 
         var pagedResult = result.Result.Should().BeOfType<OkObjectResult>().Subject
@@ -195,7 +197,7 @@ public class SearchControllerObservationTests
             .Setup(s => s.GetObservationsAsync(It.IsAny<ObservationSearchFilterDto>()))
             .ReturnsAsync(lookaheadWindow);
 
-        var filter = new ObservationSearchFilterDto { PageNumber = 1, ResultsPerPage = 10 };
+        var filter = new ObservationListRequestDto { PageNumber = 1, ResultsPerPage = 10 };
         var result = await sut.GetObservations(filter);
 
         var pagedResult = result.Result.Should().BeOfType<OkObjectResult>().Subject
@@ -215,7 +217,7 @@ public class SearchControllerObservationTests
             .Setup(s => s.GetObservationsAsync(It.IsAny<ObservationSearchFilterDto>()))
             .ReturnsAsync(lookaheadWindow);
 
-        var filter = new ObservationSearchFilterDto { PageNumber = 2, ResultsPerPage = 10 };
+        var filter = new ObservationListRequestDto { PageNumber = 2, ResultsPerPage = 10 };
         var result = await sut.GetObservations(filter);
 
         var pagedResult = result.Result.Should().BeOfType<OkObjectResult>().Subject
@@ -235,7 +237,7 @@ public class SearchControllerObservationTests
             .Setup(s => s.GetObservationsAsync(It.IsAny<ObservationSearchFilterDto>()))
             .ReturnsAsync(lookaheadWindow);
 
-        var filter = new ObservationSearchFilterDto { PageNumber = 3, ResultsPerPage = 10 };
+        var filter = new ObservationListRequestDto { PageNumber = 3, ResultsPerPage = 10 };
         var result = await sut.GetObservations(filter);
 
         var pagedResult = result.Result.Should().BeOfType<OkObjectResult>().Subject
@@ -258,7 +260,7 @@ public class SearchControllerObservationTests
             .Setup(s => s.GetObservationsAsync(It.IsAny<ObservationSearchFilterDto>()))
             .ReturnsAsync(allItems);
 
-        var filter = new ObservationSearchFilterDto { PageNumber = 1, ResultsPerPage = resultsPerPage };
+        var filter = new ObservationListRequestDto { PageNumber = 1, ResultsPerPage = resultsPerPage };
         var result = await sut.GetObservations(filter);
 
         var pagedResult = result.Result.Should().BeOfType<OkObjectResult>().Subject
@@ -281,13 +283,76 @@ public class SearchControllerObservationTests
             .Setup(s => s.GetObservationsAsync(It.IsAny<ObservationSearchFilterDto>()))
             .ReturnsAsync(allItems);
 
-        var filter = new ObservationSearchFilterDto { PageNumber = 1, ResultsPerPage = resultsPerPage };
+        var filter = new ObservationListRequestDto { PageNumber = 1, ResultsPerPage = resultsPerPage };
         var result = await sut.GetObservations(filter);
 
         var pagedResult = result.Result.Should().BeOfType<OkObjectResult>().Subject
             .Value.Should().BeOfType<PagedObservationResponseDto>().Subject;
         pagedResult.HasMorePages.Should().Be(expectedHasMore);
     }
+
+    // -----------------------------------------------------------------------
+    // GetObservations – sortert
+    // -----------------------------------------------------------------------
+
+    [Fact]
+    public async Task GetObservations_WithSort_ReturnsTheSortedPage()
+    {
+        var sut = CreateSut();
+        var filter = SortedBy(ObservationSortColumn.Locality);
+        _serviceMock
+            .Setup(s => s.GetSortedObservationsAsync(filter, filter.Sort!, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(CreateObservations(25));
+
+        var page = PageOf(await sut.GetObservations(filter));
+
+        page.Items.Should().HaveCount(10);
+        page.LookaheadCount.Should().Be(2);
+        page.SortLimitExceeded.Should().BeFalse();
+        _serviceMock.Verify(
+            s => s.GetObservationsAsync(It.IsAny<ObservationSearchFilterDto>(), It.IsAny<CancellationToken>()), Times.Never);
+    }
+
+    [Fact]
+    public async Task GetObservations_WithTooManyToSort_ReturnsTheNewestAndSaysSo()
+    {
+        var sut = CreateSut();
+        var filter = SortedBy(ObservationSortColumn.Locality);
+        _serviceMock
+            .Setup(s => s.GetSortedObservationsAsync(filter, filter.Sort!, It.IsAny<CancellationToken>()))
+            .ReturnsAsync((List<ObservationDto>?)null);
+        _serviceMock
+            .Setup(s => s.GetObservationsAsync(filter, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(CreateObservations(3));
+
+        var page = PageOf(await sut.GetObservations(filter));
+
+        page.Items.Should().HaveCount(3);
+        page.SortLimitExceeded.Should().BeTrue();
+    }
+
+    [Theory]
+    [InlineData((ObservationSortColumn)999, null)]
+    [InlineData(ObservationSortColumn.Category, null)]
+    [InlineData(ObservationSortColumn.Category, SearchConstants.MaxFilterArraySize + 1)]
+    public async Task GetObservations_WithInvalidSort_ReturnsBadRequest(ObservationSortColumn column, int? valueCount)
+    {
+        var sut = CreateSut();
+        var filter = SortedBy(column);
+        filter.Sort!.ValueOrder = valueCount is { } count ? Enumerable.Range(1, count).ToArray() : null;
+
+        var result = await sut.GetObservations(filter);
+
+        result.Result.Should().BeOfType<BadRequestObjectResult>();
+        _serviceMock.VerifyNoOtherCalls();
+    }
+
+    private static ObservationListRequestDto SortedBy(ObservationSortColumn column) =>
+        new() { PageNumber = 1, ResultsPerPage = 10, Sort = new ObservationSortDto { Column = column } };
+
+    private static PagedObservationResponseDto PageOf(ActionResult<PagedObservationResponseDto> result) =>
+        result.Result.Should().BeOfType<OkObjectResult>().Subject
+            .Value.Should().BeOfType<PagedObservationResponseDto>().Subject;
 
     // -----------------------------------------------------------------------
     // GetObservationImages
