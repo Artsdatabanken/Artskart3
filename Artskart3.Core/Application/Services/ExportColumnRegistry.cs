@@ -50,16 +50,16 @@ public class ExportColumnRegistry
     private static readonly List<ExportColumnDefinition> Columns =
     [
         // ---- Rapportsettet, i bestilt rekkefølge -------------------------------
-        Col("Status", "Status", true),
+        Col("Status", "Type registrering", true),
         Col("PopularName", "Populærnavn", true),
         Col("ScientificName", "Vitenskapelig navn", true),
         Col("ScientificNameId", "VitenskapeligNavneId", true),
         Col("Author", "Autor", true),
-        Col("ExternalTaxonId", "TaxonID", true),
+        Col("ExternalTaxonId", "Taxon ID", true),
         Col("Family", "Familie", true),
         Col("Order", "Orden", true),
         Col("Phylum", "Rekke", true),
-        Col("ScientificNameRank", "ArtRang", true),
+        Col("ScientificNameRank", "Rang", true),
         Col("TaxonGroup", "Artsgruppe", true),
         Col("DateTimeCollected", "Funndato", true),
         Col("DatetimeIdentified", "Identifikasjonsdato", true),
