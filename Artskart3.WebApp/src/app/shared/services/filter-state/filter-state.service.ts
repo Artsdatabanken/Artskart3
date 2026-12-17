@@ -137,6 +137,9 @@ export class FilterStateService {
   // Only the ids, so a name arriving later doesn't count as a filter change.
   readonly selectedProjectIds = computed(() => idsOf(this.selectedProjects()), { equal: sameIds });
   readonly selectedDatasetIds = computed(() => idsOf(this.selectedDatasets()), { equal: sameIds });
+  // The selected datasets are left out instead. Only links and saved filters set this.
+  readonly excludeDatasets = signal(false);
+  readonly excludesSelectedDatasets = computed(() => this.excludeDatasets() && this.selectedDatasets().length > 0);
   // The catalog number is only for display; the observation ids are what gets sent.
   readonly catalogNumber = signal<string>('');
   readonly catalogObservationIds = signal<number[]>([]);
@@ -433,12 +436,19 @@ export class FilterStateService {
     this.selectedProjects.update((projects) => renameNamed(projects, id, name));
   }
 
+  /** Picking a dataset means showing it, so it replaces datasets that were excluded. */
   addDataset(dataset: NamedId): void {
-    this.selectedDatasets.update((datasets) => addNamed(datasets, dataset));
+    const included = this.excludeDatasets() ? [] : this.selectedDatasets();
+    this.excludeDatasets.set(false);
+    this.selectedDatasets.set(addNamed(included, dataset));
   }
 
   removeDataset(id: number): void {
     this.selectedDatasets.update((datasets) => datasets.filter((d) => d.id !== id));
+  }
+
+  setExcludeDatasets(value: boolean): void {
+    this.excludeDatasets.set(value);
   }
 
   setDatasetName(id: number, name: string): void {
@@ -476,6 +486,7 @@ export class FilterStateService {
   clearOtherFindProperties(): void {
     this.selectedProjects.set([]);
     this.selectedDatasets.set([]);
+    this.setExcludeDatasets(false);
     this.catalogNumber.set('');
     this.catalogObservationIds.set([]);
     this.imageFilter.set('all');

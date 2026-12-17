@@ -5,8 +5,11 @@ import { FilterLinkService } from '../services/filter-link/filter-link.service';
 import { EXTENT_LINK_PARAM, FILTER_LINK_PARAM } from '../utils/filter-link';
 import { translateArtskart2View } from './artskart2-filter';
 
-/** Observation details: featureInfo and annotation carry what we store as ProxyId, observationInfo carries `Observation.Id`. */
-const OBSERVATION_LINK = /^(featureInfo|annotation|observationInfo)\/(.+)$/;
+/** Observation details by what we store as ProxyId. */
+const OCCURRENCE_LINK = /^(?:featureInfo|annotation)\/(.+)$/;
+
+/** Observation details by Artskart 2's `Observation.Id`, which belongs to another observation in Artskart 3. */
+const OBSERVATION_ID_LINK = /^observationInfo\/.+$/;
 
 /** The dataset page, whose "show in map" filtered on the import source. */
 const DATASET_PAGE = /^dataSet\/[^/]*\/(\d+)$/;
@@ -25,11 +28,14 @@ export const artskart2LinkGuard: CanActivateFn = (route) => {
   const fragment = (route.fragment ?? '').replace(/^\/+/, '');
   const home = (queryParams: Params = {}) => router.createUrlTree(['/'], { queryParams });
 
-  const observation = OBSERVATION_LINK.exec(fragment);
-  if (observation) {
-    const [, view, id] = observation;
-    if (view !== 'observationInfo') return home({ occurrenceId: id });
-    return home(isObservationId(id) ? { observationId: id } : {});
+  const occurrence = OCCURRENCE_LINK.exec(fragment);
+  if (occurrence) return home({ occurrenceId: occurrence[1] });
+
+  const filterLinks = inject(FilterLinkService);
+  if (OBSERVATION_ID_LINK.test(fragment)) {
+    filterLinks.startLink();
+    filterLinks.warn('filterLink.oldObservationId');
+    return home();
   }
 
   const datasetPage = DATASET_PAGE.exec(fragment);
@@ -38,7 +44,6 @@ export const artskart2LinkGuard: CanActivateFn = (route) => {
   if (!datasetPage && !bookmark && !viewLink) return true;
 
   const links = inject(Artskart2LinkService);
-  const filterLinks = inject(FilterLinkService);
   filterLinks.startLink();
 
   /** Redirects to the translated filter, which the home page applies and names what was left out of. */
@@ -67,10 +72,8 @@ export const artskart2LinkGuard: CanActivateFn = (route) => {
     // A link without a filter opened Artskart 2's default view.
     const source = json === undefined ? { Found: [2], NotRecovered: [2], Blocked: [2] } : parseJson(json);
     const extent = translateArtskart2View(center, zoom);
-    redirect = toFilterLink(source, {
-      ...(extent ? { [EXTENT_LINK_PARAM]: extent.join(',') } : {}),
-      ...(isObservationId(observationId) ? { observationId } : {}),
-    });
+    if (observationId) filterLinks.warn('filterLink.oldObservationId');
+    redirect = toFilterLink(source, extent ? { [EXTENT_LINK_PARAM]: extent.join(',') } : {});
   }
 
   // A table or bookmark that can't be loaded, typically in a tab left open across a deploy.
@@ -89,10 +92,6 @@ export const artskart2LinkRouteGuards: Pick<Route, 'canActivate' | 'runGuardsAnd
 /** Artskart 2 ran under /app/, so its links arrive there. */
 export const artskart2AppRedirect: RedirectFunction = ({ queryParams, fragment }) =>
   inject(Router).createUrlTree(['/'], { queryParams, fragment: fragment ?? undefined });
-
-function isObservationId(value: string | undefined): value is string {
-  return !!value && /^\d+$/.test(value);
-}
 
 function parseJson(json: string): unknown {
   try {

@@ -144,6 +144,7 @@ describe('ExportService', () => {
   });
 
   it('allows the next history request to claim again after a concurrent start', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => undefined);
     const first = firstValueFrom(service.getHistory());
     httpTesting.expectOne('/api/export/csv/claim-anonymous').flush(null, { status: 409, statusText: 'Conflict' });
     httpTesting.expectOne('/api/export/csv/history').flush([]);

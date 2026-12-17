@@ -60,6 +60,15 @@ public class ObservationFilterTypesTests
     }
 
     [Fact]
+    public void Of_CountsExcludedDatasetsOnlyWithDatasets()
+    {
+        ObservationFilterTypes.Of(new ObservationSearchFilterDto { ExcludeDatasets = true })
+            .Should().Be(ObservationFilterTypes.None);
+        ObservationFilterTypes.Of(new ObservationSearchFilterDto { ExcludeDatasets = true, DatasetOrgIds = [1] })
+            .Should().Be("dataset,excludeDatasets");
+    }
+
+    [Fact]
     public void Of_CountsBothValuesOfAYesNoFilter()
     {
         ObservationFilterTypes.Of(new ObservationSearchFilterDto { WithImages = true }).Should().Be("withImages");
@@ -88,22 +97,23 @@ public class ObservationFilterTypesTests
     {
         var filter = new ObservationSearchFilterDto();
         if (property == nameof(IObservationFilter.IncludeDescendantTaxa)) filter.TaxonIds = [1];
+        if (property == nameof(IObservationFilter.ExcludeDatasets)) filter.DatasetOrgIds = [1];
         var without = ObservationFilterTypes.Of(filter);
 
         var dtoProperty = typeof(ObservationSearchFilterDto).GetProperty(property)!;
-        dtoProperty.SetValue(filter, ValueThatIsNotTheDefault(dtoProperty.PropertyType));
+        dtoProperty.SetValue(filter, ValueThatIsNotTheDefault(dtoProperty.PropertyType, dtoProperty.GetValue(filter)));
 
         ObservationFilterTypes.Of(filter).Should().NotBe(without, $"{property} trenger en type i ObservationFilterTypes");
     }
 
-    private static object ValueThatIsNotTheDefault(Type type) => type switch
+    private static object ValueThatIsNotTheDefault(Type type, object? defaultValue) => type switch
     {
         _ when type == typeof(int[]) => new[] { 1 },
         _ when type == typeof(string[]) => new[] { "1" },
         _ when type == typeof(string) => "POLYGON((0 0,1 0,1 1,0 0))",
         _ when type == typeof(int?) => 1,
         _ when type == typeof(bool?) => true,
-        _ when type == typeof(bool) => false,
+        _ when defaultValue is bool value => !value,
         _ when type == typeof(HiddenObservationFilter) => HiddenObservationFilter.Include,
         _ when type == typeof(PeriodDto) => new PeriodDto { From = 2000 },
         _ when type == typeof(CoordinatePrecisionDto) => new CoordinatePrecisionDto { To = 100 },
@@ -133,6 +143,7 @@ public class ObservationFilterTypesTests
             CoordinatePrecision = new CoordinatePrecisionDto { To = 100 },
             Period = new PeriodDto { From = 2000, Months = [1] },
             DatasetOrgIds = [1],
+            ExcludeDatasets = true,
             ProjectOrgIds = [1],
             ObservationIds = [1],
             WithImages = true,

@@ -281,7 +281,8 @@
     "close": "Lukk",
     "cancel": "Avbryt",
     "required": "(Må fylles ut)",
-    "date": "Dato"
+    "date": "Dato",
+    "sorting": "Sorterer {{column}}"
   },
   "baseLayout": {
     "searchPlaceholder": "Søk etter art"
@@ -344,6 +345,8 @@
   },
   "listView": {
     "showObservation": "Vis funn",
+    "registrationStatus": "Type",
+    "registrationStatusTooltip": "Registreringstype: {{status}}",
     "showDetails": "Se funn",
     "showOnMap": "Vis i kart",
     "name": "Populærnavn (nb)",
@@ -369,7 +372,8 @@
   },
   "galleryView": {
     "showObservation": "Vis funn",
-    "noResults": "Valgt filter har ingen bilder"
+    "noResults": "Utvalget inneholder ingen registreringer med bilder.",
+    "imageCount": "{{withImages}} funn av {{total}} har bilder."   
   },
   "autocomplete": {
     "resultCount": "Treff: {{count}}",
@@ -380,6 +384,10 @@
     "categories": "Rødliste- og fremmedartskategorier",
     "areas": "Områder",
     "heading": "Filter",
+    "filterTotal": "({{count}} registreringer)",
+    "filterTotalOne": "({{count}} registrering)",
+    "filterTotalStatus": "{{count}} registreringer i filteret.",
+    "filterTotalStatusOne": "{{count}} registrering i filteret.",
     "clearFilter": "Tøm filter",
     "activeSelections": "Har aktive filtervalg",
     "removeFilterAriaLabel": "Fjern filter {{filter}}",
@@ -423,7 +431,8 @@
       "moving": "Forflytning",
       "possiblereproductive": "Mulig Reproduksjon",
       "reproductive": "Reproduksjon",
-      "stationary": "Stasjonær"
+      "stationary": "Stasjonær",
+      "unrecognised": "Ukjent"
     },
     "basisOfRecords": "Funntyper",
     "basisOfRecordName": {
@@ -506,6 +515,8 @@
     "otherProperties": "Andre egenskaper",
     "project": "Prosjekt",
     "dataset": "Datasett",
+    "excludedDataset": "Ekskludert datasett",
+    "excludedDatasetShort": "Ekskl. Datasett",
     "catalogNumber": "Id / katalognummer",
     "restrictedArea": "Verneområde",
     "cadastralUnit": "Gårds- og bruksnummer",
@@ -842,6 +853,7 @@
   "filterLink": {
     "dropped": "Noen filtre i lenken finnes ikke, og treffene kan avvike: {{names}}",
     "bookmarkNotFound": "Filteret fra lenken finnes ikke lenger.",
+    "oldObservationId": "Funnet i lenken kan ikke vises, fordi lenken bruker en gammel id.",
     "failed": "Filteret i lenken kunne ikke hentes, oppdater for å prøve igjen.",
     "unreadable": "Filteret i lenken kunne ikke leses.",
     "fields": {
@@ -893,6 +905,7 @@
       "coordinatePrecision": "Koordinatpresisjon",
       "period": "Tidsperiode",
       "datasetOrgIds": "Datasett",
+      "excludeDatasets": "Ekskluderte datasett",
       "projectOrgIds": "Prosjekt",
       "observationIds": "Id / katalognummer",
       "withImages": "Bilde",

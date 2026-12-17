@@ -47,6 +47,8 @@ export interface FacetCountsResponse {
   dimensions: FacetCounts[];
   boolFilters: FacetBoolCounts[];
   areas: FacetAreaCount[];
+  /** Null when the request didn't ask for it. */
+  total: number | null;
 }
 
 interface FacetCountRequest {
@@ -75,6 +77,7 @@ const EMPTY_COUNTS: FacetCountMap = new Map<number, number>();
  * holder kostnaden nede: Artskart 2 hadde kryss-oppdatering av alle gruppene og skrudde
  * den av igjen (`refreshOthers` står kommentert ut i treeview.js), antakelig fordi N
  * aggregeringer per filterklikk ble for dyrt.
+ * BRUKSSTYRT HENTING
  *
  * ETT KALL, UANSETT HVOR MANGE GRUPPER
  * Alle åpne grupper sendes i samme forespørsel. Serveren kjører én spørring per fasett,
@@ -103,6 +106,7 @@ export class FacetCountService {
 
   private readonly openDimensions = signal<ReadonlySet<FacetDimensionKey>>(new Set());
   private readonly openBoolGroups = signal<ReadonlySet<FacetBoolKey>>(new Set());
+  private readonly imageCoverageRequested = signal(false);
 
   /**
    * Områdelistene er en egen bryter og ikke en dimensjonsnøkkel: svaret nøkles på Fid
@@ -120,7 +124,7 @@ export class FacetCountService {
   private readonly request = computed<FacetCountRequest>(() => ({
     filter: this.searchFilter.observationFilter(),
     dimensions: [...this.openDimensions()].sort(),
-    boolFilters: [...this.openBoolGroups()].sort(),
+    boolFilters: [...new Set([...this.openBoolGroups(), ...(this.imageCoverageRequested() ? ['withImages' as const] : [])])].sort(),
     includeAreas: this.areasOpen(),
   }));
 
@@ -187,6 +191,12 @@ export class FacetCountService {
     return kart;
   });
 
+  readonly imageCoverage = computed(() => {
+    const counts = this.boolCounts().get('withImages');
+    if (!counts || counts.whenFalse === null) return null;
+    return { withImages: counts.whenTrue, total: counts.whenTrue + counts.whenFalse };
+  });
+
   /**
    * Tallene for én dimensjon, eller en tom oppslagstabell om gruppen ikke er åpen eller
    * svaret ikke har kommet.
@@ -228,6 +238,10 @@ export class FacetCountService {
 
   setBoolGroupOpen(key: FacetBoolKey, open: boolean): void {
     this.openBoolGroups.update((current) => toggle(current, key, open));
+  }
+
+  setImageCoverageRequested(requested: boolean): void {
+    this.imageCoverageRequested.set(requested);
   }
 
   setAreasOpen(open: boolean): void {

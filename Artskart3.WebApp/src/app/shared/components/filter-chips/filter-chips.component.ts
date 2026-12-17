@@ -292,12 +292,12 @@ export class FilterChipsComponent {
       );
     }
 
+    const excludesDatasets = this.filterState.excludesSelectedDatasets();
     for (const dataset of this.filterState.selectedDatasets()) {
-      chips.push(
-        namedChip(`dataset:${dataset.id}`, 'sidebar.dataset', dataset.name || `#${dataset.id}`, 'otherProperties', () =>
-          this.filterState.removeDataset(dataset.id),
-        ),
-      );
+      const name = dataset.name || `#${dataset.id}`;
+      const titleKey = excludesDatasets ? 'sidebar.excludedDataset' : 'sidebar.dataset';
+      const chip = namedChip(`dataset:${dataset.id}`, titleKey, name, 'otherProperties', () => this.filterState.removeDataset(dataset.id));
+      chips.push(excludesDatasets ? { ...chip, text: `${t('sidebar.excludedDatasetShort')}: ${name}` } : chip);
     }
 
     const catalogNumber = this.filterState.catalogNumber();

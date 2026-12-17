@@ -18,10 +18,11 @@ import { catchError, of } from 'rxjs';
 import { TranslateModule, TranslateService } from '@ngx-translate/core';
 import { ObservationService } from '../../services/observation/observation.service';
 import { AreaService } from '../../services/area/area.service';
-import { CategoryService } from '../../services/category/category.service';
+import { CategoryService, categoryIdsInFilterOrder } from '../../services/category/category.service';
 import { TaxonGroupService } from '../../services/taxon-group/taxon-group.service';
 import { BasisOfRecordService, basisOfRecordDisplayName } from '../../services/basis-of-record/basis-of-record.service';
 import { BehaviorService, behaviorDisplayName } from '../../services/behavior/behavior.service';
+import { FilterTotalService } from '../../services/filter-total/filter-total.service';
 import { SearchFilterService } from '../../services/search-filter/search-filter.service';
 import { MapViewService } from '../../services/map-view/map-view.service';
 import {
@@ -30,7 +31,8 @@ import {
   CategoryDto,
   CategoryTypeDto,
   ObservationDto,
-  ObservationSearchFilter,
+  ObservationListRequest,
+  ObservationSortColumn,
   PagedObservationResponse,
   TaxonGroupDto,
 } from '../../types/api.types';
@@ -38,9 +40,47 @@ import { LocaleDatePipe } from '../../pipes/locale-date.pipe';
 import { MeterUnitPipe } from '../../pipes/meter-unit.pipe';
 import { LookupNamePipe } from '../../pipes/lookup-name.pipe';
 import { formatCollectors } from '../../helpers/collector/format-collectors';
+import { localeFromLanguage } from '../../helpers/locale/locale';
+import { registrationStatusFromId } from '../../helpers/registration-status/registration-status';
+import { TableSort, idsInNameOrder, keepWhileSorting } from '../../helpers/table-sort/table-sort';
 import { RiskCategoryBadgeComponent } from '../risk-category-badge/risk-category-badge.component';
+import { RegistrationMarkerComponent } from '../registration-marker/registration-marker.component';
+import { TooltipComponent } from '../tooltip/tooltip.component';
 import { ListObservationDetailsComponent } from '../list-observation-details/list-observation-details.component';
 import { LoadingIndicatorComponent } from '../loading-indicator/loading-indicator.component';
+import { SortHeaderComponent } from '../sort-header/sort-header.component';
+
+/** Same limit as SearchConstants.MaxSortableObservations in the API. */
+export const MAX_SORTABLE_OBSERVATIONS = 100_000;
+
+const NEWEST_FIRST: TableSort<ObservationSortColumn> = { column: 'Date', descending: true };
+
+interface ListColumn {
+  id: ObservationSortColumn;
+  label: string;
+  class?: string;
+  descendingFirst?: boolean;
+}
+
+const COLUMNS: readonly ListColumn[] = [
+  { id: 'RegistrationStatus', label: 'listView.registrationStatus', class: 'registration-status-column' },
+  { id: 'PopularName', label: 'listView.name' },
+  { id: 'ScientificName', label: 'listView.scientificName' },
+  { id: 'Author', label: 'listView.author' },
+  { id: 'TaxonGroup', label: 'listView.taxonGroup' },
+  { id: 'Category', label: 'listView.riskCategory' },
+  { id: 'BasisOfRecord', label: 'listView.basisOfRecord' },
+  { id: 'IndividualCount', label: 'listView.individualCount', class: 'right', descendingFirst: true },
+  { id: 'Behavior', label: 'listView.behavior' },
+  { id: 'Date', label: 'listView.date', descendingFirst: true },
+  { id: 'Collector', label: 'listView.collector' },
+  { id: 'Locality', label: 'listView.locality' },
+  { id: 'CoordinatePrecision', label: 'listView.precision', class: 'right' },
+  { id: 'Municipality', label: 'listView.municipality' },
+  { id: 'County', label: 'listView.county' },
+  { id: 'Institution', label: 'listView.institution' },
+  { id: 'Dataset', label: 'listView.dataset' },
+];
 
 @Component({
   selector: 'app-list-view',
@@ -52,8 +92,11 @@ import { LoadingIndicatorComponent } from '../loading-indicator/loading-indicato
     MeterUnitPipe,
     LookupNamePipe,
     RiskCategoryBadgeComponent,
+    RegistrationMarkerComponent,
+    TooltipComponent,
     ListObservationDetailsComponent,
     LoadingIndicatorComponent,
+    SortHeaderComponent,
   ],
   schemas: [CUSTOM_ELEMENTS_SCHEMA],
   templateUrl: './list-view.component.html',
@@ -68,11 +111,14 @@ export class ListViewComponent {
   private readonly basisOfRecordService = inject(BasisOfRecordService);
   private readonly behaviorService = inject(BehaviorService);
   private readonly searchFilter = inject(SearchFilterService);
+  private readonly filterTotal = inject(FilterTotalService);
   private readonly mapView = inject(MapViewService);
   private readonly host = inject<ElementRef<HTMLElement>>(ElementRef);
   private readonly injector = inject(Injector);
 
   protected readonly formatCollectors = formatCollectors;
+  protected readonly registrationStatusFromId = registrationStatusFromId;
+  protected readonly columns = COLUMNS;
 
   readonly active = input(true);
 
@@ -158,23 +204,47 @@ export class ListViewComponent {
   readonly pageSizeOptions = [10, 25, 50];
   readonly resultsPerPage = signal(this.pageSizeOptions[0]);
 
+  private readonly sort = signal(NEWEST_FIRST);
+
   /**
    * Selve filteret bygges i SearchFilterService, som deles med eksporten. Her
-   * legges kun pagineringen på — den er unik for listevisningen.
+   * legges kun pagineringen og sorteringen på — de er unike for listevisningen.
    */
-  private readonly searchParams = computed<ObservationSearchFilter>(
+  private readonly searchParams = computed<ObservationListRequest>(
     () => ({
       ...this.searchFilter.observationFilter(),
       pageNumber: this.pageNumber(),
       resultsPerPage: this.resultsPerPage(),
+      sort: this.isNewestFirst() ? undefined : { ...this.sort(), valueOrder: this.valueOrder() },
     }),
     { equal: (a, b) => JSON.stringify(a) === JSON.stringify(b) },
   );
 
-  readonly observationsResource = rxResource<PagedObservationResponse, ObservationSearchFilter>({
+  readonly observationsResource = rxResource<PagedObservationResponse, ObservationListRequest>({
     params: () => this.searchParams(),
     stream: ({ params }) => this.observationService.searchObservations(params),
   });
+
+  private readonly response = keepWhileSorting(this.observationsResource, this.sort, () => [
+    this.searchFilter.observationFilter(),
+    this.resultsPerPage(),
+  ]);
+  readonly page = this.response.value;
+  readonly isSorting = this.response.isSorting;
+
+  private readonly sortLimitExceeded = computed(
+    () => this.observationsResource.hasValue() && !!this.observationsResource.value().sortLimitExceeded,
+  );
+
+  /** With too many observations to sort, the API returns the newest first instead. */
+  readonly shownSort = computed(() => (this.sortLimitExceeded() ? NEWEST_FIRST : this.sort()));
+
+  readonly tooManyToSort = computed(() => {
+    const total = this.filterTotal.isStale() ? null : this.filterTotal.total();
+    return this.sortLimitExceeded() || (total ?? 0) > MAX_SORTABLE_OBSERVATIONS;
+  });
+
+  readonly sortColumnLabel = computed(() => COLUMNS.find((column) => column.id === this.sort().column)?.label ?? '');
 
   readonly hasNoResults = computed(() => {
     if (this.observationsResource.isLoading() || this.observationsResource.error() || !this.observationsResource.hasValue()) return false;
@@ -182,22 +252,20 @@ export class ListViewComponent {
   });
 
   readonly totalVisiblePages = computed(() => {
-    const response = this.observationsResource.value();
-    const lookahead = response?.lookaheadCount ?? 0;
+    const lookahead = this.page()?.lookaheadCount ?? 0;
     return this.pageNumber() + lookahead;
   });
 
   readonly openObservationId = signal<number | null>(null);
 
-  readonly pageObservationIds = computed(() =>
-    this.observationsResource.hasValue() ? (this.observationsResource.value().items ?? []).flatMap((obs) => obs.id ?? []) : [],
-  );
+  readonly pageObservationIds = computed(() => (this.page()?.items ?? []).flatMap((obs) => obs.id ?? []));
 
-  readonly hasMorePages = computed(() => {
-    const response = this.observationsResource.value();
-    if (!response) return false;
-    return response.hasMorePages ?? false;
-  });
+  readonly hasMorePages = computed(() => this.page()?.hasMorePages ?? false);
+
+  changeSort(sort: TableSort<ObservationSortColumn>): void {
+    this.sort.set(sort);
+    this.pageNumber.set(1);
+  }
 
   onPageChange(page: number) {
     this.pageNumber.set(page);
@@ -231,6 +299,31 @@ export class ListViewComponent {
     const { east, north } = observation.point ?? {};
     if (east != null && north != null) this.mapView.requestFitPoint(east, north, observation.coordinatePrecisionInMeters);
     this.observationShown.emit();
+  }
+
+  private isNewestFirst(): boolean {
+    const { column, descending } = this.sort();
+    return column === NEWEST_FIRST.column && descending === NEWEST_FIRST.descending;
+  }
+
+  /** The API doesn't know the category order or the names from the language files, so it needs to be told. */
+  private valueOrder(): number[] | undefined {
+    this.language();
+    const translate = (key: string): string => this.translate.instant(key);
+    const order = (names: ReadonlyMap<number, string>) => idsInNameOrder(names, localeFromLanguage(this.translate.currentLang));
+
+    switch (this.sort().column) {
+      case 'RegistrationStatus':
+        return order(new Map([1, 2, 3].map((id) => [id, translate('observationList.' + registrationStatusFromId(id))])));
+      case 'Category':
+        return categoryIdsInFilterOrder(this.categoriesResource.value());
+      case 'BasisOfRecord':
+        return order(this.basisOfRecordNameMap());
+      case 'Behavior':
+        return order(this.behaviorNameMap());
+      default:
+        return undefined;
+    }
   }
 
   getAreaName(fid: string | null | undefined): string {

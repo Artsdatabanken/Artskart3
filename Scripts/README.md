@@ -1,8 +1,8 @@
 # Scripts
 
 Operative skript som kjøres for hånd. Ingenting her er del av release-pipelinen.
-Byggeskriptene for tellebufferne og `BuildHistoricalAreaLocations.sql` kjøres i
-tillegg av workeren etter importen, som innebygde ressurser.
+Byggeskriptene for tellebufferne kjøres i tillegg av workeren etter importen, som
+innebygde ressurser.
 
 Kolonnen **Skriver** er det viktigste i tabellen. Alt som bare leser er trygt å
 kjøre når som helst; alt som skriver skal avklares først, og mot hvilken instans.
@@ -99,7 +99,7 @@ produksjon, og filterkolonnene som fylles fra taggene. Etter en ny kopi:
    ```
 
    Skriptet sjekker områdetabellen (`artskart2-areas.json`) mot områdene i
-   Artskart 3, at observasjoner, organisasjoner og bokmerker har samme Id som i
+   Artskart 3, at organisasjoner og bokmerker har samme Id som i
    Artskart 2 produksjon, og sammenligner antall treff for rundt 40 oversatte
    filtre med Artskart 2 produksjon. Det sender omtrent 40 telleforespørsler til
    hver av dem og tar et par minutter. Kjente avvik, som koordinatpresisjon uten

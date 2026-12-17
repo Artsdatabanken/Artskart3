@@ -40,6 +40,12 @@ describe('AreasService map styling metadata', () => {
     expect(postJson.mock.calls[1][1]).toEqual({});
   });
 
+  it('sends excluded datasets', async () => {
+    postJson.mockReturnValue(of({ count: 1, truncated: false }));
+    await firstValueFrom(service.getLocationCount({ datasetOrgIds: [7], excludeDatasets: true }));
+    expect(postJson.mock.calls[0][1]).toEqual({ datasetOrgIds: [7], excludeDatasets: true });
+  });
+
   it('preserves polygon identity and geometry without overriding layer styles', async () => {
     postJson.mockReturnValue(of([{ locationId: 42, locality: 'Test', observationCount: 1234, wktPolygon: 'POLYGON ((0 0,10 0,10 10,0 0))' }]));
     const { geojson, count } = await firstValueFrom(service.getLocationPolygons());

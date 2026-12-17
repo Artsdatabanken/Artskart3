@@ -99,18 +99,6 @@ async function checkAreaTable() {
 
 async function checkSharedIds() {
   console.log('\n== IDs shared with Artskart 2 production');
-  for (const id of [1000000, 10000000, 30000000, 50000000]) {
-    const feature = JSON.parse(await ak2(`GetFeature?observationId=${id}`)).features?.[0];
-    const observation = await ak3Get(`/api/observations/${id}`);
-    if (!feature || !observation) {
-      console.log(`INFO Observation ${id}: ${feature ? '' : 'not in Artskart 2 '}${observation ? '' : 'not in Artskart 3'}`);
-      continue;
-    }
-    const [east, north] = feature.geometry.coordinates;
-    const same = String(observation.locationId) === String(feature.id) && Math.abs(observation.point.east - east) < 2 && Math.abs(observation.point.north - north) < 2;
-    report(same, `Observation ${id} has the same location in both (${feature.id} / ${observation.locationId})`);
-  }
-
   for (const id of [1, 441, 655, 1749, 2046, 2592, 17216]) {
     const description = (await ak2(`GetObservationCount?collectionIds=${id}&yearTo=${YEAR_TO}`)).SearchFilterDescription;
     const ak2Name = description?.Collections?.[0];
@@ -162,9 +150,13 @@ async function translate(source) {
     if (distinct.size === 1 && !filter[field]) filter[field] = found.map((f) => f.id);
   }
   if (nodeIds.length) {
-    const datasets = nodeIds.map((id) => nodeTable[id]);
-    if (filter.datasetOrgIds || datasets.some((d) => !d)) dropped.push('NodeIds');
-    else filter.datasetOrgIds = [...new Set(datasets.flat())];
+    const datasets = nodeIds.map((id) => nodeTable[Math.abs(id)]);
+    if (filter.datasetOrgIds || datasets.some((d) => !d)) {
+      dropped.push('NodeIds');
+    } else {
+      filter.datasetOrgIds = [...new Set(datasets.flat())];
+      if (nodeIds[0] < 0) filter.excludeDatasets = true;
+    }
   }
   return { filter, dropped: [...new Set(dropped)] };
 }
@@ -227,6 +219,7 @@ async function compareCounts() {
     ['Collection 441 (AK3 dataset)', { CollectionIds: [441] }],
     ['Dataset 17216 (AK3 project)', { CollectionIds: [17216] }],
     ['Import source 34', { NodeIds: [34] }],
+    ['All import sources but 34', { NodeIds: [-34] }],
     ['Brugde taxon-page link', { TaxonIds: [26016], IncludeSubTaxonIds: true, Found: [2], NotRecovered: [2], Blocked: [2], Style: 1 }],
   ];
 

@@ -66,6 +66,22 @@ public class ObservationQueryBuilderTests
     }
 
     [Fact]
+    public void ApplyFilters_WithExcludedDatasets_ReturnsAllOthersIncludingThoseWithoutDataset()
+    {
+        using var context = CreateInMemoryContext();
+        SeedObservations(context,
+            CreateObservation(1, datasetOrgId: 100),
+            CreateObservation(2, datasetOrgId: 200),
+            CreateObservation(3, datasetOrgId: 300),
+            CreateObservation(4, datasetOrgId: null));
+        context.SaveChanges();
+
+        var result = Apply(context, new ObservationSearchFilterDto { DatasetOrgIds = [100, 300], ExcludeDatasets = true });
+
+        result.Select(o => o.Id).Should().BeEquivalentTo([2, 4]);
+    }
+
+    [Fact]
     public void ApplyFilters_WithObservationIds_ReturnsOnlyThoseIds()
     {
         using var context = CreateInMemoryContext();
@@ -130,10 +146,8 @@ public class ObservationQueryBuilderTests
             CreateObservation(1, locationId: 10),
             CreateObservation(2, locationId: 11),
             CreateObservation(3, locationId: 20));
-        context.Set<HistoricalAreaLocation>().AddRange(
-            new HistoricalAreaLocation { AreaId = 669, LocationId = 10 },
-            new HistoricalAreaLocation { AreaId = 669, LocationId = 11 },
-            new HistoricalAreaLocation { AreaId = 670, LocationId = 20 });
+        LinkLocations(context, 669, 10, 11);
+        LinkLocations(context, 670, 20);
         context.SaveChanges();
 
         var result = Apply(context, new ObservationSearchFilterDto { HistoricalAreaIds = [669] });
@@ -155,7 +169,7 @@ public class ObservationQueryBuilderTests
             EntityTypeId = (int)ObservationIndexEntityType.Municipality,
             EntityId = 301
         });
-        context.Set<HistoricalAreaLocation>().Add(new HistoricalAreaLocation { AreaId = 669, LocationId = 10 });
+        LinkLocations(context, 669, 10);
         context.SaveChanges();
 
         var result = Apply(context, new ObservationSearchFilterDto { HistoricalAreaIds = [669], MunicipalityIds = ["0301"] });
@@ -171,7 +185,7 @@ public class ObservationQueryBuilderTests
             CreateObservation(1, locationId: 10),
             CreateObservation(2, locationId: 20),
             CreateObservation(3, locationId: 30));
-        context.Set<HistoricalAreaLocation>().Add(new HistoricalAreaLocation { AreaId = 669, LocationId = 10 });
+        LinkLocations(context, 669, 10);
         context.SaveChanges();
         var cadastralUnits = new StubCadastralUnitService(new() { ["1101-1/2"] = [20] });
 
@@ -753,6 +767,11 @@ public class ObservationQueryBuilderTests
         [nameof(IObservationFilter.CoordinatePrecision)] = f => f.CoordinatePrecision = new CoordinatePrecisionDto { From = 99_999 },
         [nameof(IObservationFilter.Period)] = f => f.Period = new PeriodDto { From = 2999 },
         [nameof(IObservationFilter.DatasetOrgIds)] = f => f.DatasetOrgIds = [999],
+        [nameof(IObservationFilter.ExcludeDatasets)] = f =>
+        {
+            f.DatasetOrgIds = [100];
+            f.ExcludeDatasets = true;
+        },
         [nameof(IObservationFilter.ProjectOrgIds)] = f => f.ProjectOrgIds = [999],
         [nameof(IObservationFilter.ObservationIds)] = f => f.ObservationIds = [999],
         // Observasjonen har ingen mediefiler.
@@ -889,6 +908,10 @@ public class ObservationQueryBuilderTests
 
     private static void SeedObservations(ArtskartDbContext context, params Observation[] observations) =>
         context.Set<Observation>().AddRange(observations);
+
+    private static void LinkLocations(ArtskartDbContext context, int areaId, params int[] locationIds) =>
+        context.Set<Dictionary<string, object>>("LocationArea").AddRange(locationIds.Select(locationId =>
+            new Dictionary<string, object> { ["AreaId"] = areaId, ["LocationId"] = locationId }));
 
     private static void SeedObservationsWithTags(
         ArtskartDbContext context,

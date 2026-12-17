@@ -95,6 +95,7 @@ describe('Observation grouping', () => {
       ]),
     ).toEqual(['Ikke gjenfunnet (2), ikke funnet (1)', undefined]);
     expect(summaries([row({ registrationStatusId: 2 })])).toEqual(['Ikke funnet (1)']);
+    expect(summaries([row({ registrationStatusId: 3, count: 1234 })])).toEqual(['Ikke gjenfunnet (1\u00a0234)']);
   });
 
   it('keeps equal-name localities separate', () => {
@@ -259,6 +260,23 @@ describe('ObservationList', () => {
     fixture.componentRef.setInput('rows', [row({ count: 254 }), row({ locationId: 6, count: 2 })]);
     await fixture.whenStable();
     expect(component.total()).toBe(256);
+  });
+
+  it('separates thousands in the header counts the way the language does', async () => {
+    const translate = TestBed.inject(TranslateService);
+    translate.setTranslation('no', { observationList: { registrations: '{{number}} registreringer', locations: '{{number}} lokaliteter' } });
+    translate.setTranslation('en', { observationList: { registrations: '{{number}} registrations', locations: '{{number}} localities' } });
+    translate.use('no');
+    fixture.componentRef.setInput('rows', [row({ count: 1234 })]);
+    fixture.componentRef.setInput('selection', selection({ locationIds: Array.from({ length: 1000 }, (_, index) => index) }));
+    await fixture.whenStable();
+    const text = () => fixture.nativeElement.textContent;
+    expect(text()).toContain('1\u00a0234 registreringer');
+    expect(text()).toContain('1\u00a0000 lokaliteter');
+    translate.use('en');
+    await fixture.whenStable();
+    expect(text()).toContain('1,234 registrations');
+    expect(text()).toContain('1,000 localities');
   });
 
   it('loads the first page of a species when it opens', async () => {

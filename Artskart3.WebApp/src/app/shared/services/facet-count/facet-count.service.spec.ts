@@ -8,9 +8,6 @@ import { FacetCountService, FacetCountsResponse } from './facet-count.service';
 
 /**
  * Tester for når tjenesten henter, og for at et manglende tall betyr null treff.
- *
- * Debouncen er 200 ms, så testene venter med ekte tid framfor fakeAsync: `toObservable`
- * sender først ved neste mikrotask, og det er lettere å lese enn en stabel med tick().
  */
 describe('FacetCountService', () => {
   let service: FacetCountService;
@@ -21,14 +18,19 @@ describe('FacetCountService', () => {
     dimensions: [{ key: 'taxonGroup', source: 'cache', buckets: [{ id: 8, count: 42 }] }],
     boolFilters: [{ key: 'withImages', whenTrue: 5, whenFalse: 95 }],
     areas: [{ fid: '50', count: 7976997 }],
+    total: null,
   };
 
-  const settle = () => new Promise((resolve) => setTimeout(resolve, 300));
+  const settle = () => {
+    TestBed.tick();
+    vi.advanceTimersByTime(200);
+  };
 
   /** Bare kall til fasett-endepunktet; andre tjenester har sine egne. */
   const facetRequests = () => httpMock.match((r) => r.url === '/api/Search/FacetCounts');
 
   beforeEach(() => {
+    vi.useFakeTimers();
     filter.set({});
     TestBed.configureTestingModule({
       providers: [
@@ -44,18 +46,48 @@ describe('FacetCountService', () => {
   });
 
   afterEach(() => {
+    vi.useRealTimers();
     httpMock.verify();
   });
 
-  it('henter ingenting når ingen grupper er åpne', async () => {
-    await settle();
+  it('henter ingenting når ingen grupper er åpne', () => {
+    settle();
 
     expect(facetRequests()).toHaveLength(0);
   });
 
-  it('henter når en gruppe åpnes, og bare for den', async () => {
+  it('henter bildekning for filteret uten sideparametere', () => {
+    filter.set({ categoryIds: [9], withImages: true });
+    service.setImageCoverageRequested(true);
+    settle();
+
+    const req = httpMock.expectOne((r) => r.url === '/api/Search/FacetCounts');
+    expect(req.request.params.get('boolFilters')).toBe('withImages');
+    expect(req.request.body).toEqual({ categoryIds: [9], withImages: true });
+    expect(req.request.body).not.toHaveProperty('pageNumber');
+    expect(req.request.body).not.toHaveProperty('resultsPerPage');
+    req.flush(svar);
+
+    expect(service.imageCoverage()).toEqual({ withImages: 5, total: 100 });
+  });
+
+  it('gjenbruker samme withImages-fasett for galleriet og sidepanelet', () => {
+    service.setImageCoverageRequested(true);
+    service.setBoolGroupOpen('withImages', true);
+    settle();
+
+    const req = httpMock.expectOne((r) => r.url === '/api/Search/FacetCounts');
+    expect(req.request.params.get('boolFilters')).toBe('withImages');
+    req.flush(svar);
+
+    expect(service.boolCountFor('withImages', true)).toBe(5);
+    expect(service.imageCoverage()).toEqual({ withImages: 5, total: 100 });
+    expect(facetRequests()).toHaveLength(0);
+  });
+
+  it('henter når en gruppe åpnes, og bare for den', () => {
     service.setDimensionOpen('taxonGroup', true);
-    await settle();
+    settle();
 
     const req = httpMock.expectOne((r) => r.url === '/api/Search/FacetCounts');
     expect(req.request.params.get('dimensions')).toBe('taxonGroup');
@@ -63,11 +95,11 @@ describe('FacetCountService', () => {
     req.flush(svar);
   });
 
-  it('samler flere åpne grupper i ett kall', async () => {
+  it('samler flere åpne grupper i ett kall', () => {
     service.setDimensionOpen('taxonGroup', true);
     service.setDimensionOpen('category', true);
     service.setBoolGroupOpen('withImages', true);
-    await settle();
+    settle();
 
     const req = httpMock.expectOne((r) => r.url === '/api/Search/FacetCounts');
     expect(req.request.params.get('dimensions')).toBe('category,taxonGroup');
@@ -75,20 +107,20 @@ describe('FacetCountService', () => {
     req.flush(svar);
   });
 
-  it('slutter å hente når gruppen lukkes', async () => {
+  it('slutter å hente når gruppen lukkes', () => {
     service.setDimensionOpen('taxonGroup', true);
-    await settle();
+    settle();
     httpMock.expectOne((r) => r.url === '/api/Search/FacetCounts').flush(svar);
 
     service.setDimensionOpen('taxonGroup', false);
-    await settle();
+    settle();
 
     expect(facetRequests()).toHaveLength(0);
   });
 
-  it('gjør svaret om til oppslag per bøtte', async () => {
+  it('gjør svaret om til oppslag per bøtte', () => {
     service.setDimensionOpen('taxonGroup', true);
-    await settle();
+    settle();
     httpMock.expectOne((r) => r.url === '/api/Search/FacetCounts').flush(svar);
 
     expect(service.hasCountsFor('taxonGroup')).toBe(true);
@@ -101,9 +133,9 @@ describe('FacetCountService', () => {
     expect(service.boolCountFor('withImages', false)).toBe(95);
   });
 
-  it('henter omraadelistene naar omraadegruppen aapnes', async () => {
+  it('henter omraadelistene naar omraadegruppen aapnes', () => {
     service.setAreasOpen(true);
-    await settle();
+    settle();
 
     const req = httpMock.expectOne((r) => r.url === '/api/Search/FacetCounts');
     expect(req.request.params.get('includeAreas')).toBe('true');
@@ -129,13 +161,13 @@ describe('FacetCountService', () => {
    * Et feilet kall skal ikke blanke panelet. Tallene er en hjelp, ikke funksjonalitet
    * brukeren er avhengig av.
    */
-  it('beholder forrige svar når et kall feiler', async () => {
+  it('beholder forrige svar når et kall feiler', () => {
     service.setDimensionOpen('taxonGroup', true);
-    await settle();
+    settle();
     httpMock.expectOne((r) => r.url === '/api/Search/FacetCounts').flush(svar);
 
     service.setDimensionOpen('category', true);
-    await settle();
+    settle();
     httpMock
       .expectOne((r) => r.url === '/api/Search/FacetCounts')
       .flush('feil', { status: 500, statusText: 'Server Error' });
@@ -146,16 +178,16 @@ describe('FacetCountService', () => {
     expect(service.isStale()).toBe(false);
   });
 
-  it('har ingen områdetall når områdene ikke ble etterspurt', async () => {
+  it('har ingen områdetall når områdene ikke ble etterspurt', () => {
     service.setDimensionOpen('taxonGroup', true);
-    await settle();
+    settle();
     httpMock.expectOne((r) => r.url === '/api/Search/FacetCounts').flush({ ...svar, areas: [] });
 
     expect(service.areaCountFor('50')).toBeNull();
 
     service.setAreasOpen(true);
     expect(service.areaCountFor('50')).toBeNull();
-    await settle();
+    settle();
     httpMock
       .expectOne((r) => r.url === '/api/Search/FacetCounts')
       .flush('feil', { status: 500, statusText: 'Server Error' });
@@ -169,20 +201,20 @@ describe('FacetCountService', () => {
       dimensions: [{ key: 'taxonGroup', source: 'cache', buckets: [{ id: 8, count: 7 }] }],
     };
 
-    beforeEach(async () => {
+    beforeEach(() => {
       service.setDimensionOpen('taxonGroup', true);
-      await settle();
+      settle();
       httpMock.expectOne((r) => r.url === '/api/Search/FacetCounts').flush(svar);
     });
 
-    it('henter på nytt og bytter ut tallene', async () => {
+    it('henter på nytt og bytter ut tallene', () => {
       expect(service.isStale()).toBe(false);
 
       filter.set({ categoryIds: [9] });
 
       // Også under debouncen, før kallet er sendt.
       expect(service.isStale()).toBe(true);
-      await settle();
+      settle();
       const req = httpMock.expectOne((r) => r.url === '/api/Search/FacetCounts');
       expect(req.request.body).toEqual({ categoryIds: [9] });
       expect(service.countsFor('taxonGroup').get(8)).toBe(42);
@@ -192,35 +224,35 @@ describe('FacetCountService', () => {
       expect(service.isStale()).toBe(false);
     });
 
-    it('henter på nytt når filteret tømmes', async () => {
+    it('henter på nytt når filteret tømmes', () => {
       filter.set({ categoryIds: [9] });
-      await settle();
+      settle();
       httpMock.expectOne((r) => r.url === '/api/Search/FacetCounts').flush(nyttSvar);
 
       filter.set({});
-      await settle();
+      settle();
       httpMock.expectOne((r) => r.url === '/api/Search/FacetCounts').flush(svar);
 
       expect(service.countsFor('taxonGroup').get(8)).toBe(42);
       expect(service.isStale()).toBe(false);
     });
 
-    it('avbryter kallet som er underveis', async () => {
+    it('avbryter kallet som er underveis', () => {
       filter.set({ categoryIds: [9] });
-      await settle();
+      settle();
       const first = httpMock.expectOne((r) => r.url === '/api/Search/FacetCounts');
 
       filter.set({ categoryIds: [10] });
-      await settle();
+      settle();
 
       expect(first.cancelled).toBe(true);
       httpMock.expectOne((r) => r.url === '/api/Search/FacetCounts').flush(nyttSvar);
       expect(service.isStale()).toBe(false);
     });
 
-    it('regner et svar som kommer under debouncen, som utdatert', async () => {
+    it('regner et svar som kommer under debouncen, som utdatert', () => {
       filter.set({ categoryIds: [9] });
-      await settle();
+      settle();
       const first = httpMock.expectOne((r) => r.url === '/api/Search/FacetCounts');
 
       filter.set({ categoryIds: [10] });
@@ -229,14 +261,14 @@ describe('FacetCountService', () => {
       expect(service.countsFor('taxonGroup').get(8)).toBe(7);
       expect(service.isStale()).toBe(true);
 
-      await settle();
+      settle();
       httpMock.expectOne((r) => r.url === '/api/Search/FacetCounts').flush(svar);
       expect(service.isStale()).toBe(false);
     });
 
-    it('holder tallene merket som utdaterte etter en feil, til et nytt kall lykkes', async () => {
+    it('holder tallene merket som utdaterte etter en feil, til et nytt kall lykkes', () => {
       filter.set({ categoryIds: [9] });
-      await settle();
+      settle();
       httpMock
         .expectOne((r) => r.url === '/api/Search/FacetCounts')
         .flush('feil', { status: 500, statusText: 'Server Error' });
@@ -246,7 +278,7 @@ describe('FacetCountService', () => {
       expect(service.updateFailed()).toBe(true);
 
       service.setDimensionOpen('category', true);
-      await settle();
+      settle();
       httpMock.expectOne((r) => r.url === '/api/Search/FacetCounts').flush(nyttSvar);
 
       expect(service.isStale()).toBe(false);

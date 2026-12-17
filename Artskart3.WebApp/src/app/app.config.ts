@@ -4,7 +4,6 @@ import { TitleStrategy } from '@angular/router';
 import { provideRouter } from '@angular/router';
 import { provideTranslateService, TranslateLoader, TranslationObject } from '@ngx-translate/core';
 import { from, map, Observable, throwError } from 'rxjs';
-import { ApplicationinsightsAngularpluginErrorService } from '@microsoft/applicationinsights-angularplugin-js';
 import { routes } from './app.routes';
 import { languageInterceptor } from './shared/interceptors/language.interceptor';
 import { csrfInterceptor } from './shared/interceptors/csrf.interceptor';
@@ -12,6 +11,7 @@ import { anonymousUserInterceptor } from './shared/interceptors/anonymous-user.i
 import { unauthorizedInterceptor } from './shared/interceptors/unauthorized.interceptor';
 import { LanguageService, SupportedLanguage } from './shared/services/languages/language.service';
 import { LoggingService } from './shared/logging.service';
+import { LoggingErrorHandler } from './shared/logging-error-handler';
 import { AreasService } from './core/services/areas/areas.service';
 import { TranslatedTitleStrategy } from './shared/router/translated-title.strategy';
 
@@ -51,7 +51,7 @@ export const appConfig: ApplicationConfig = {
     LoggingService,
     {
       provide: ErrorHandler,
-      useClass: ApplicationinsightsAngularpluginErrorService
+      useClass: LoggingErrorHandler
     }
   ]
 };

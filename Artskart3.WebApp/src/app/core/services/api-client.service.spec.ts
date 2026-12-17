@@ -17,6 +17,7 @@ describe('ApiClientService', () => {
   });
 
   afterEach(() => {
+    vi.useRealTimers();
     httpMock.verify();
   });
 
@@ -87,7 +88,6 @@ describe('ApiClientService', () => {
       httpMock.expectOne(endpoint).flush([], { headers: { ETag: '"abc123"' } });
 
       expect(result).toEqual({ body: [], etag: '"abc123"', notModified: false });
-      vi.useRealTimers();
     });
   });
 });

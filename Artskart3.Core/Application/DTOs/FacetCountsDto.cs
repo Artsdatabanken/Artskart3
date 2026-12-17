@@ -80,4 +80,7 @@ public class FacetCountsResponseDto
     /// Områder uten treff er ikke med — klienten viser 0 for det som mangler.
     /// </summary>
     public required List<FacetAreaCountDto> Areas { get; set; }
+
+    /// <summary>Antall observasjoner som treffer hele filteret. Null når klienten ikke ba om det.</summary>
+    public int? Total { get; set; }
 }

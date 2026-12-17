@@ -127,6 +127,22 @@ describe('ObservationDetails', () => {
     expect(dismiss).toHaveBeenCalledOnce();
   });
 
+  it('separates thousands in the position counter the way the language does', async () => {
+    const fixture = await create();
+    const translate = TestBed.inject(TranslateService);
+    translate.setTranslation('no', { observationDetails: { counter: 'Funn {{current}} av {{total}}' } });
+    translate.setTranslation('en', { observationDetails: { counter: 'Observation {{current}} of {{total}}' } });
+    translate.use('no');
+    fixture.componentRef.setInput('count', 12345);
+    fixture.componentRef.setInput('position', 1001);
+    await settle(fixture);
+    const counter = () => fixture.nativeElement.querySelector('.navigation [role="status"]').textContent;
+    expect(counter()).toBe('Funn 1\u00a0001 av 12\u00a0345');
+    translate.use('en');
+    await settle(fixture);
+    expect(counter()).toBe('Observation 1,001 of 12,345');
+  });
+
   it('reopens to take focus when the observation changes while focus is outside the details', async () => {
     const fixture = await create();
     const dialog: HTMLDialogElement = fixture.nativeElement.querySelector('dialog');

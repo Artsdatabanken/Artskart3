@@ -6,11 +6,12 @@ import { TranslateModule, TranslateService } from '@ngx-translate/core';
 import '@artsdatabanken/components';
 import { By } from '@angular/platform-browser';
 import { provideRouter, Router } from '@angular/router';
-import { ListViewComponent } from './list-view.component';
+import { ListViewComponent, MAX_SORTABLE_OBSERVATIONS } from './list-view.component';
 import { FilterStateService } from '../../services/filter-state/filter-state.service';
 import { RiskCategoryBadgeComponent } from '../risk-category-badge/risk-category-badge.component';
+import { RegistrationMarkerComponent } from '../registration-marker/registration-marker.component';
 import { MapViewService } from '../../services/map-view/map-view.service';
-import { ObservationDto } from '../../types/api.types';
+import { CategoryTypeDto, ObservationDto, PagedObservationResponse } from '../../types/api.types';
 import { ListObservationDetailsComponent } from '../list-observation-details/list-observation-details.component';
 import { LoadingIndicatorComponent } from '../loading-indicator/loading-indicator.component';
 
@@ -30,9 +31,9 @@ describe('ListViewComponent', () => {
     fixture.detectChanges();
   });
 
-  async function respond(items: ObservationDto[]): Promise<HTMLAnchorElement> {
+  async function respond(items: ObservationDto[], categories: CategoryTypeDto[] = []): Promise<HTMLAnchorElement> {
     const httpTesting = TestBed.inject(HttpTestingController);
-    httpTesting.expectOne('/api/Lookup/Categories').flush([]);
+    httpTesting.expectOne('/api/Lookup/Categories').flush(categories);
     httpTesting.expectOne('/api/Lookup/TaxonGroups').flush([]);
     httpTesting.expectOne('/api/Lookup/BasisOfRecords').flush([]);
     httpTesting.expectOne('/api/Lookup/Behaviors').flush([]);
@@ -51,7 +52,7 @@ describe('ListViewComponent', () => {
     expect(indicator).toBeTruthy();
     expect(indicator.componentInstance.active()).toBe(true);
     expect(fixture.nativeElement.querySelector('.loading-state')).toBeTruthy();
-    expect(fixture.nativeElement.querySelector('.loading-state').parentElement.classList).toContain('table-container');
+    expect(fixture.nativeElement.querySelector('.loading-state').parentElement.classList).toContain('results');
     expect(fixture.nativeElement.querySelector('.observations-table')).toBeNull();
   });
 
@@ -138,6 +139,7 @@ describe('ListViewComponent', () => {
       Array.from(fixture.nativeElement.querySelectorAll(selector) as NodeListOf<HTMLElement>, (cell) => cell.textContent?.trim());
     expect(texts('thead th')).toEqual([
       'listView.showObservation',
+      'listView.registrationStatus',
       'listView.name',
       'listView.scientificName',
       'listView.author',
@@ -155,7 +157,7 @@ describe('ListViewComponent', () => {
       'listView.institution',
       'listView.dataset',
     ]);
-    expect(texts('tbody td').slice(6)).toEqual([
+    expect(texts('tbody td').slice(7)).toEqual([
       'Menneskelig observasjon',
       '3',
       'Død',
@@ -190,8 +192,182 @@ describe('ListViewComponent', () => {
     const cells = Array.from(fixture.nativeElement.querySelectorAll('tbody td') as NodeListOf<HTMLElement>, (cell) =>
       cell.textContent?.trim(),
     );
-    expect(cells[1]).toBe('munk');
-    expect([cells[4], cells[5], cells[6], cells[8]]).toEqual(['', '', '', '']);
+    expect(cells[2]).toBe('munk');
+    expect([cells[5], cells[6], cells[7], cells[9]]).toEqual(['', '', '', '']);
+  });
+
+  it('shows the registration status as a marker named in the interface language, with a tooltip', async () => {
+    const translate = TestBed.inject(TranslateService);
+    translate.setTranslation('en', {
+      observationList: { found: 'Found', absent: 'Not found', notRecovered: 'Not recovered' },
+      listView: { registrationStatusTooltip: 'Registration type: {{status}}' },
+    });
+    translate.use('en');
+    await respond([
+      { id: 1, registrationStatusId: 2 },
+      { id: 2, registrationStatusId: 3 },
+      { id: 3, registrationStatusId: 1 },
+    ]);
+
+    const markers = fixture.debugElement.queryAll(By.directive(RegistrationMarkerComponent));
+    expect(markers.map((marker) => marker.injector.get(RegistrationMarkerComponent).status())).toEqual([
+      'absent',
+      'notRecovered',
+      'found',
+    ]);
+    expect(markers.map((marker) => marker.nativeElement.getAttribute('aria-label'))).toEqual(['Not found', 'Not recovered', 'Found']);
+    const cell = markers[0].nativeElement.closest('td') as HTMLElement;
+    expect(cell.lang).toBe('en');
+    expect(cell.querySelector('app-tooltip')?.textContent?.trim()).toBe('Registration type: Not found');
+  });
+
+  describe('sorting', () => {
+    const http = () => TestBed.inject(HttpTestingController);
+    const observationRequest = () => http().expectOne('/api/Search/Observation');
+
+    const header = (label: string): HTMLTableCellElement =>
+      Array.from(fixture.nativeElement.querySelectorAll('thead th') as NodeListOf<HTMLTableCellElement>).find(
+        (th) => th.textContent?.trim() === label,
+      )!;
+    const sortButton = (label: string): HTMLButtonElement => header(label).querySelector('button')!;
+
+    function clickHeader(label: string): void {
+      sortButton(label).click();
+      fixture.detectChanges();
+    }
+
+    async function respondWith(items: ObservationDto[], response: Partial<PagedObservationResponse> = {}): Promise<void> {
+      observationRequest().flush({ items, pageNumber: 1, resultsPerPage: 10, lookaheadCount: 0, hasMorePages: false, ...response });
+      await fixture.whenStable();
+      fixture.detectChanges();
+    }
+
+    it('marks the column the list is sorted by and toggles its direction', async () => {
+      await respond([{ id: 1 }]);
+      expect(header('listView.date').getAttribute('aria-sort')).toBe('descending');
+
+      clickHeader('listView.date');
+
+      const request = observationRequest();
+      expect(request.request.body.sort).toEqual({ column: 'Date', descending: false, valueOrder: undefined });
+      expect(header('listView.date').getAttribute('aria-sort')).toBe('ascending');
+    });
+
+    it('goes back to the first page when the order changes', async () => {
+      await respond([{ id: 1 }]);
+      component.onPageChange(3);
+      fixture.detectChanges();
+      await respondWith([{ id: 2 }]);
+
+      clickHeader('listView.locality');
+
+      const { body } = observationRequest().request;
+      expect(body.pageNumber).toBe(1);
+      expect(body.sort.column).toBe('Locality');
+    });
+
+    it('keeps the table and the focused header while the new order loads, and says what is being sorted', async () => {
+      const translate = TestBed.inject(TranslateService);
+      translate.setTranslation('no', { common: { sorting: 'Sorterer {{column}}' }, listView: { locality: 'Lokalitet' } });
+      translate.use('no');
+      await respond([{ id: 1, locality: 'Bø' }]);
+      const button = sortButton('Lokalitet');
+      button.focus();
+
+      clickHeader('Lokalitet');
+
+      expect(sortButton('Lokalitet')).toBe(button);
+      expect(document.activeElement).toBe(button);
+      expect(fixture.nativeElement.querySelector('tbody').textContent).toContain('Bø');
+      const indicator = fixture.debugElement.query(By.directive(LoadingIndicatorComponent));
+      expect(indicator.componentInstance.label()).toBe('Sorterer Lokalitet');
+
+      await respondWith([{ id: 2, locality: 'Asker' }]);
+      expect(fixture.nativeElement.querySelector('tbody').textContent).toContain('Asker');
+      expect(fixture.nativeElement.querySelector('.loading-state')).toBeNull();
+    });
+
+    it('replaces the table with the loading indicator when another page loads', async () => {
+      await respond([{ id: 1 }]);
+
+      component.onPageChange(2);
+      fixture.detectChanges();
+
+      expect(fixture.nativeElement.querySelector('.observations-table')).toBeNull();
+    });
+
+    it('sends the order of the names shown when only the client knows them', async () => {
+      const translate = TestBed.inject(TranslateService);
+      translate.setTranslation('no', { observationList: { found: 'Funn', absent: 'Ikke funnet', notRecovered: 'Ettersøkt' } });
+      translate.use('no');
+      await respond([{ id: 1 }]);
+
+      clickHeader('listView.registrationStatus');
+
+      expect(observationRequest().request.body.sort).toEqual({ column: 'RegistrationStatus', descending: false, valueOrder: [3, 1, 2] });
+    });
+
+    it('sorts the categories in the same order as the filter panel', async () => {
+      await respond(
+        [{ id: 1 }],
+        [
+          { id: 1, categories: [{ id: 9, code: 'LC' }, { id: 1, code: 'NE' }, { id: 14, code: 'CR' }] },
+          { id: 2, categories: [{ id: 3, code: 'NR' }, { id: 8, code: 'SE' }] },
+        ],
+      );
+
+      clickHeader('listView.riskCategory');
+
+      expect(observationRequest().request.body.sort).toEqual({ column: 'Category', descending: false, valueOrder: [14, 9, 1, 8, 3] });
+    });
+
+    it('can only be sorted by date when the filter has too many observations', async () => {
+      await respond([{ id: 1 }]);
+      (await vi.waitFor(() => http().expectOne((r) => r.url === '/api/Search/FacetCounts'))).flush({
+        total: MAX_SORTABLE_OBSERVATIONS + 1,
+      });
+      fixture.detectChanges();
+
+      expect(sortButton('listView.locality').disabled).toBe(true);
+      expect(sortButton('listView.date').disabled).toBe(false);
+    });
+
+    it('does not use the total of the previous filter while the new one loads', async () => {
+      await respond([{ id: 1 }]);
+      (await vi.waitFor(() => http().expectOne((r) => r.url === '/api/Search/FacetCounts'))).flush({
+        total: MAX_SORTABLE_OBSERVATIONS + 1,
+      });
+      fixture.detectChanges();
+      expect(sortButton('listView.locality').disabled).toBe(true);
+
+      TestBed.inject(FilterStateService).toggleCategory(5);
+      fixture.detectChanges();
+      await respondWith([{ id: 2 }]);
+
+      expect(sortButton('listView.locality').disabled).toBe(false);
+    });
+
+    it('keeps the table when the date is clicked twice before the list has loaded', async () => {
+      await respond([{ id: 1 }]);
+      const button = sortButton('listView.date');
+      button.focus();
+
+      clickHeader('listView.date');
+      clickHeader('listView.date');
+
+      expect(sortButton('listView.date')).toBe(button);
+      expect(document.activeElement).toBe(button);
+    });
+
+    it('shows the list as newest first when the API could not sort that many', async () => {
+      await respond([{ id: 1 }]);
+      clickHeader('listView.locality');
+      await respondWith([{ id: 2 }], { sortLimitExceeded: true });
+
+      expect(header('listView.locality').getAttribute('aria-sort')).toBeNull();
+      expect(header('listView.date').getAttribute('aria-sort')).toBe('descending');
+      expect(sortButton('listView.locality').disabled).toBe(true);
+    });
   });
 
   describe('show on map link', () => {

@@ -30,8 +30,8 @@
     }
     @if (requestState() === 'ready') {
       <div>
-        {{ 'observationList.registrations' | translate: { number: total() } }},
-        {{ 'observationList.locations' | translate: { number: selection().locationIds.length } }}
+        {{ 'observationList.registrations' | translate: { number: total() | formatNumber: language() } }},
+        {{ 'observationList.locations' | translate: { number: selection().locationIds.length | formatNumber: language() } }}
       </div>
     }
     <adb-dropdown

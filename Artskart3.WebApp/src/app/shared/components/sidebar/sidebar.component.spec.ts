@@ -14,6 +14,7 @@ import { AutocompleteComponent } from '../autocomplete/autocomplete.component';
 import { FacetCountService, FacetCountsResponse } from '../../services/facet-count/facet-count.service';
 import { ViewPreferencesService } from '../../services/view-preferences/view-preferences.service';
 import { MapViewService } from '../../services/map-view/map-view.service';
+import { FilterTotalService } from '../../services/filter-total/filter-total.service';
 
 function sectionTitle(item: Element): string | undefined {
   return item.querySelector(':scope > [slot="heading"]')?.textContent?.trim();
@@ -24,6 +25,11 @@ describe('SidebarComponent', () => {
   let fixture: ComponentFixture<SidebarComponent>;
   let filterState: FilterStateService;
   let httpTesting: HttpTestingController;
+  const filterTotal = {
+    total: signal<number | null>(null),
+    isStale: signal(false),
+    totalAfterFilterChange: signal<number | null>(null),
+  };
 
   const mockCategoryTypes = [
     { id: 1, name: 'Rødliste', categories: [{ id: 10, code: 'CR', name: 'Kritisk truet' }] },
@@ -65,10 +71,14 @@ describe('SidebarComponent', () => {
   ];
 
   beforeEach(async () => {
+    filterTotal.total.set(null);
+    filterTotal.isStale.set(false);
+    filterTotal.totalAfterFilterChange.set(null);
+
     await TestBed.configureTestingModule({
       imports: [SidebarComponent, TranslateModule.forRoot()],
       schemas: [CUSTOM_ELEMENTS_SCHEMA],
-      providers: [provideHttpClient(), provideHttpClientTesting()],
+      providers: [provideHttpClient(), provideHttpClientTesting(), { provide: FilterTotalService, useValue: filterTotal }],
     }).compileComponents();
 
     fixture = TestBed.createComponent(SidebarComponent);
@@ -953,6 +963,70 @@ describe('SidebarComponent', () => {
     });
   });
 
+  describe('filter total', () => {
+    const totalElement = (): HTMLElement | null => fixture.nativeElement.querySelector('.sidebar-header .filter-total');
+
+    beforeEach(() => {
+      const translate = TestBed.inject(TranslateService);
+      translate.setTranslation('no', {
+        sidebar: {
+          filterTotal: '({{count}} registreringer)',
+          filterTotalOne: '({{count}} registrering)',
+          filterTotalStatus: '{{count}} registreringer i filteret.',
+          filterTotalStatusOne: '{{count}} registrering i filteret.',
+        },
+      });
+      translate.use('no');
+    });
+
+    it('shows nothing before the first total arrives', () => {
+      expect(totalElement()).toBeNull();
+    });
+
+    it('shows the formatted total, zero included, and the singular for one', () => {
+      filterTotal.total.set(51770513);
+      fixture.detectChanges();
+      expect(totalElement()!.textContent!.trim().replace(/\s/g, ' ')).toBe('(51 770 513 registreringer)');
+
+      filterTotal.total.set(0);
+      fixture.detectChanges();
+      expect(totalElement()!.textContent!.trim()).toBe('(0 registreringer)');
+
+      filterTotal.total.set(1);
+      fixture.detectChanges();
+      expect(totalElement()!.textContent!.trim()).toBe('(1 registrering)');
+    });
+
+    it('marks a total that belongs to an earlier filter', () => {
+      filterTotal.total.set(5);
+      fixture.detectChanges();
+      expect(totalElement()!.classList).not.toContain('filter-total-stale');
+
+      filterTotal.isStale.set(true);
+      fixture.detectChanges();
+      expect(totalElement()!.classList).toContain('filter-total-stale');
+    });
+
+    it('announces the total for a changed filter, in the singular for one', () => {
+      const status = fixture.nativeElement.querySelector('.facet-count-status') as HTMLElement;
+      const statusText = () => status.textContent!.trim().replace(/\s/g, ' ');
+      expect(statusText()).toBe('');
+
+      filterTotal.totalAfterFilterChange.set(36027729);
+      fixture.detectChanges();
+      expect(statusText()).toBe('36 027 729 registreringer i filteret.');
+      expect(status.classList).toContain('sr-only');
+
+      filterTotal.totalAfterFilterChange.set(1);
+      fixture.detectChanges();
+      expect(statusText()).toBe('1 registrering i filteret.');
+
+      filterTotal.totalAfterFilterChange.set(0);
+      fixture.detectChanges();
+      expect(statusText()).toBe('0 registreringer i filteret.');
+    });
+  });
+
   describe('fasett-tall', () => {
     type AccordionItem = HTMLElement & { open: boolean };
     const originalScrollIntoView = Element.prototype.scrollIntoView;
@@ -973,18 +1047,21 @@ describe('SidebarComponent', () => {
       item.dispatchEvent(new Event('toggle', { bubbles: true }));
     }
 
-    const settle = async () => {
-      await new Promise((resolve) => setTimeout(resolve, 300));
-      fixture.detectChanges();
-    };
-
     const response = (count: number): FacetCountsResponse => ({
       dimensions: [{ key: 'taxonGroup', source: 'cache', buckets: [{ id: 1, count }] }],
       boolFilters: [],
       areas: [],
+      total: null,
     });
 
     const expectFacetRequest = () => httpTesting.expectOne((r) => r.url === '/api/Search/FacetCounts');
+
+    // The request goes out once FacetCountService's debounce has passed.
+    const nextFacetRequest = async () => {
+      const request = await vi.waitFor(expectFacetRequest);
+      fixture.detectChanges();
+      return request;
+    };
 
     it('lar områdetallene være på når et fylke foldes ut og sammen', async () => {
       await flushAll();
@@ -1050,8 +1127,7 @@ describe('SidebarComponent', () => {
       const pill = () => section('taxonGroups').querySelector('.facet-count')!.textContent!.trim();
 
       toggle(section('taxonGroups'), true);
-      await settle();
-      expectFacetRequest().flush(response(42));
+      (await nextFacetRequest()).flush(response(42));
       fixture.detectChanges();
       expect(pill()).toBe('42');
 
@@ -1059,8 +1135,7 @@ describe('SidebarComponent', () => {
       fixture.detectChanges();
       expect(content.classList).toContain('facet-counts-stale');
 
-      await settle();
-      const request = expectFacetRequest();
+      const request = await nextFacetRequest();
       expect(request.request.body.categoryIds).toEqual([10]);
       request.flush(response(7));
       fixture.detectChanges();
@@ -1069,13 +1144,30 @@ describe('SidebarComponent', () => {
       expect(content.classList).not.toContain('facet-counts-stale');
     });
 
+    it('announces the total only once the group counts have caught up', async () => {
+      await flushAll();
+      const status = fixture.nativeElement.querySelector('.facet-count-status') as HTMLElement;
+
+      toggle(section('taxonGroups'), true);
+      (await nextFacetRequest()).flush(response(42));
+
+      filterState.toggleCategory(10);
+      filterTotal.totalAfterFilterChange.set(7);
+      fixture.detectChanges();
+      expect(status.textContent).toContain('sidebar.facetCounts.updating');
+
+      (await nextFacetRequest()).flush(response(7));
+      fixture.detectChanges();
+      expect(status.textContent).toContain('sidebar.filterTotalStatus');
+    });
+
     it('sier fra når tallene ikke kunne oppdateres', async () => {
       await flushAll();
       const status = fixture.nativeElement.querySelector('.facet-count-status') as HTMLElement;
 
       toggle(section('taxonGroups'), true);
-      await settle();
-      expectFacetRequest().flush('feil', { status: 500, statusText: 'Server Error' });
+      filterTotal.totalAfterFilterChange.set(7);
+      (await nextFacetRequest()).flush('feil', { status: 500, statusText: 'Server Error' });
       fixture.detectChanges();
 
       expect(status.textContent).toContain('sidebar.facetCounts.updateFailed');
@@ -1104,6 +1196,10 @@ describe('SidebarComponent – lagrede filtre', () => {
         provideHttpClientTesting(),
         { provide: AuthService, useValue: { isAuthenticated } },
         { provide: SavedFilterService, useValue: savedFilterService },
+        {
+          provide: FilterTotalService,
+          useValue: { total: signal(null), isStale: signal(false), totalAfterFilterChange: signal(null) },
+        },
       ],
     }).compileComponents();
 

@@ -1,6 +1,6 @@
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { ObservationTreeComponent } from './observation-tree.component';
-import { TranslateModule } from '@ngx-translate/core';
+import { TranslateModule, TranslateService } from '@ngx-translate/core';
 import { buildObservationTree, PageState, SpeciesObservationLookup } from '../observation-list.component/observation-list.model';
 import { ObservationSummaryItemDto } from '@shared/types/api.types';
 import { By } from '@angular/platform-browser';
@@ -67,6 +67,16 @@ describe('ObservationTreeComponent', () => {
     expect(rows()[0].getAttribute('aria-expanded')).toBe('true');
     expect(rows()[1].getAttribute('aria-expanded')).toBe('false');
     expect(rows().filter((row) => row.tabIndex === 0)).toHaveLength(1);
+  });
+
+  it('separates thousands in the counts', async () => {
+    const translate = TestBed.inject(TranslateService);
+    translate.setTranslation('no', { observationList: { registrations: '{{number}} registreringer' } });
+    translate.use('no');
+    fixture.componentRef.setInput('nodes', nodes(oneEach, 1234));
+    await fixture.whenStable();
+    expect(fixture.nativeElement.querySelector('.group-detail').textContent).toBe('1\u00a0234 registreringer');
+    expect(rows()[1].querySelector('.label')!.textContent).toContain('(1\u00a0234)');
   });
 
   it('shows the coordinate precision under locality headings that have one', async () => {

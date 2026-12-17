@@ -278,6 +278,14 @@ public class FacetCountCacheDimensionsTests
     }
 
     [Fact]
+    public void Utelatte_datasett_dekkes_ikke()
+    {
+        var lookup = Resolve("category", new ObservationSearchFilterDto { DatasetOrgIds = [77], ExcludeDatasets = true });
+
+        lookup.Level.Should().Be(FacetLookupLevel.NotCovered);
+    }
+
+    [Fact]
     public void Takson_under_ordensnivaa_dekkes_ikke()
     {
         var taxa = new Taxa(new Dictionary<int, int> { [1234] = 22 });   // art, under orden (11)
@@ -420,6 +428,27 @@ public class FacetCountCacheDimensionsTests
 
         lookup.Mask.Care.Should().Be((byte)(FilterMask.HasMediaFiles | FilterMask.Sensitive | FilterMask.Introduced | Skjult));
         lookup.Mask.Want.Should().Be((byte)(FilterMask.HasMediaFiles | FilterMask.Sensitive));
+    }
+
+    [Fact]
+    public void Totalen_bruker_brukerens_egne_bool_valg()
+    {
+        var filter = new ObservationSearchFilterDto { WithImages = true, Sensitive = false };
+
+        var lookup = FacetCountCacheDimensions.ResolveTotal(Ctx(filter));
+
+        lookup.Level.Should().Be(FacetLookupLevel.Level0);
+        lookup.Mask.Should().Be(FilterMask.Select(filter));
+    }
+
+    [Fact]
+    public void Totalen_dekker_to_filtre_men_ikke_tre()
+    {
+        var toFiltre = new ObservationSearchFilterDto { TaxonGroupIds = [8], CategoryIds = [9] };
+        var treFiltre = new ObservationSearchFilterDto { TaxonGroupIds = [8], CategoryIds = [9], BasisOfRecordIds = [1] };
+
+        FacetCountCacheDimensions.ResolveTotal(Ctx(toFiltre)).Level.Should().Be(FacetLookupLevel.Level2);
+        FacetCountCacheDimensions.ResolveTotal(Ctx(treFiltre)).Level.Should().Be(FacetLookupLevel.NotCovered);
     }
 
     // -----------------------------------------------------------------------

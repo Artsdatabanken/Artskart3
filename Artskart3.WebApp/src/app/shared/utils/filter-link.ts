@@ -98,6 +98,7 @@ const LINK_FILTER_FIELDS: Record<LinkFilterField, (value: unknown) => boolean> =
       months: (months) => months == null || isList(isMonth, 12)(months),
     }) && isOrdered(value),
   datasetOrgIds: isIntegerList,
+  excludeDatasets: isBoolean,
   projectOrgIds: isIntegerList,
   observationIds: isList(isInteger, MAX_OBSERVATION_IDS),
   withImages: isBoolean,
