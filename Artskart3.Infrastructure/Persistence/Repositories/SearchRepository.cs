@@ -275,8 +275,8 @@ public class SearchRepository : ISearchRepository
     ///
     /// Observation har ingen indeks på aktivitet, så med det filteret måtte hele tabellen leses.
     /// Funnene hentes da fra indekstabellen, og de uten lokasjon eller på lokasjoner uten område,
-    /// som ikke har rader der, fra Observation. Målt 16.12.2026 for «død», 40 641 funn: 6-9 s fra Observation, rundt
-    /// 2 s slik. For de andre filtrene er Observation oftest raskest.
+    /// som ikke har rader der, fra Observation. Målt 16.12.2026 for «død», 40 641 funn: 6-9 s fra
+    /// Observation, rundt 2 s slik. For de andre filtrene er Observation oftest raskest.
     /// </summary>
     private async Task<IQueryable<Observation>> MatchingObservationsAsync(ListSearch search, CancellationToken cancellationToken)
     {
@@ -304,7 +304,8 @@ public class SearchRepository : ISearchRepository
         var ids = indexedIds.Distinct()
             .Concat(matches.Where(o => o.LocationId != null && withoutAreas.Contains(o.LocationId.Value)).Select(o => o.Id))
             .Concat(matches.Where(o => o.LocationId == null).Select(o => o.Id))
-            .Take(SearchConstants.MaxSortableObservations + 1);
+            // Det dobbelte, for et funn kan være med i to av leddene.
+            .Take(2 * (SearchConstants.MaxSortableObservations + 1));
 
         return ListQuery().Where(o => ids.Contains(o.Id));
     }

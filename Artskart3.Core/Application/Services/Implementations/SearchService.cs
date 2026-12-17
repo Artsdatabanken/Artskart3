@@ -35,8 +35,15 @@ public class SearchService : ISearchService
     private static readonly SemaphoreSlim[] CacheLocks =
         Enumerable.Range(0, 16).Select(_ => new SemaphoreSlim(1)).ToArray();
 
-    private static SemaphoreSlim LockFor(string cacheKey) =>
-        CacheLocks[(uint)cacheKey.GetHashCode(StringComparison.Ordinal) % CacheLocks.Length];
+    /// <summary>Egne låser, så kartet ikke venter på en sortering som tar flere sekunder.</summary>
+    private static readonly SemaphoreSlim[] SortLocks =
+        Enumerable.Range(0, 16).Select(_ => new SemaphoreSlim(1)).ToArray();
+
+    private static SemaphoreSlim LockFor(string cacheKey, SemaphoreSlim[]? locks = null)
+    {
+        locks ??= CacheLocks;
+        return locks[(uint)cacheKey.GetHashCode(StringComparison.Ordinal) % locks.Length];
+    }
 
     /// <summary>
     /// Omtrentlig minnebruk for en bufret post, i byte. Den delte IMemoryCache har en
@@ -97,15 +104,29 @@ public class SearchService : ISearchService
             return cached!.Ids;
         }
 
-        var ids = await _searchRepository.GetSortedObservationIdsAsync(filter, sort, cancellationToken);
-        _cache.Set(cacheKey, new SortedObservations(ids), new MemoryCacheEntryOptions
+        var sortLock = LockFor(cacheKey, SortLocks);
+        await sortLock.WaitAsync(cancellationToken);
+        try
         {
-            AbsoluteExpirationRelativeToNow = SortedObservationsCacheDuration,
-            Size = (ids?.Length ?? 0) * (long)sizeof(int) + 256,
-            Priority = CacheItemPriority.Low,
-        });
+            if (_cache.TryGetValue(cacheKey, out cached))
+            {
+                return cached!.Ids;
+            }
 
-        return ids;
+            var ids = await _searchRepository.GetSortedObservationIdsAsync(filter, sort, cancellationToken);
+            _cache.Set(cacheKey, new SortedObservations(ids), new MemoryCacheEntryOptions
+            {
+                AbsoluteExpirationRelativeToNow = SortedObservationsCacheDuration,
+                Size = (ids?.Length ?? 0) * (long)sizeof(int) + 256,
+                Priority = CacheItemPriority.Low,
+            });
+
+            return ids;
+        }
+        finally
+        {
+            sortLock.Release();
+        }
     }
 
     /// <summary><see cref="Ids"/> er null når filteret har for mange funn til å sorteres.</summary>

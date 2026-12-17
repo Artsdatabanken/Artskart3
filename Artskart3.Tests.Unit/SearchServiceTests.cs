@@ -75,6 +75,26 @@ public class SearchServiceTests
     }
 
     [Fact]
+    public async Task GetSortedObservationsAsync_WhenAskedTwiceAtOnce_SortsOnce()
+    {
+        var filter = new ObservationSearchFilterDto { PageNumber = 1, ResultsPerPage = 10 };
+        var sort = new ObservationSortDto { Column = ObservationSortColumn.Locality };
+        var sorted = new TaskCompletionSource<int[]?>();
+        _repositoryMock
+            .Setup(r => r.GetSortedObservationIdsAsync(filter, sort, It.IsAny<CancellationToken>()))
+            .Returns(sorted.Task);
+        _repositoryMock
+            .Setup(r => r.GetObservationsPageAsync(It.IsAny<IReadOnlyList<int>>(), filter, It.IsAny<CancellationToken>()))
+            .ReturnsAsync([]);
+
+        var requests = new[] { _sut.GetSortedObservationsAsync(filter, sort), _sut.GetSortedObservationsAsync(filter, sort) };
+        sorted.SetResult([1]);
+        await Task.WhenAll(requests);
+
+        VerifySorted(Times.Once());
+    }
+
+    [Fact]
     public async Task GetSortedObservationsAsync_WithTooManyObservations_ReturnsNullAndRemembersIt()
     {
         var filter = new ObservationSearchFilterDto { PageNumber = 1, ResultsPerPage = 10 };
