@@ -99,18 +99,6 @@ async function checkAreaTable() {
 
 async function checkSharedIds() {
   console.log('\n== IDs shared with Artskart 2 production');
-  for (const id of [1000000, 10000000, 30000000, 50000000]) {
-    const feature = JSON.parse(await ak2(`GetFeature?observationId=${id}`)).features?.[0];
-    const observation = await ak3Get(`/api/observations/${id}`);
-    if (!feature || !observation) {
-      console.log(`INFO Observation ${id}: ${feature ? '' : 'not in Artskart 2 '}${observation ? '' : 'not in Artskart 3'}`);
-      continue;
-    }
-    const [east, north] = feature.geometry.coordinates;
-    const same = String(observation.locationId) === String(feature.id) && Math.abs(observation.point.east - east) < 2 && Math.abs(observation.point.north - north) < 2;
-    report(same, `Observation ${id} has the same location in both (${feature.id} / ${observation.locationId})`);
-  }
-
   for (const id of [1, 441, 655, 1749, 2046, 2592, 17216]) {
     const description = (await ak2(`GetObservationCount?collectionIds=${id}&yearTo=${YEAR_TO}`)).SearchFilterDescription;
     const ak2Name = description?.Collections?.[0];

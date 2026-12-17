@@ -849,6 +849,7 @@
   "filterLink": {
     "dropped": "Noen filtre i lenken finnes ikke, og treffene kan avvike: {{names}}",
     "bookmarkNotFound": "Filteret fra lenken finnes ikke lenger.",
+    "oldObservationId": "Funnet i lenken kan ikke vises, fordi lenken bruker en gammel id.",
     "failed": "Filteret i lenken kunne ikke hentes, oppdater for å prøve igjen.",
     "unreadable": "Filteret i lenken kunne ikke leses.",
     "fields": {

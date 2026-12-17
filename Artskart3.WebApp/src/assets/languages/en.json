@@ -849,6 +849,7 @@
   "filterLink": {
     "dropped": "Some filters in the link don't exist, and the results may differ: {{names}}",
     "bookmarkNotFound": "The filter from the link no longer exists.",
+    "oldObservationId": "The observation in the link can't be shown, because the link uses an old ID.",
     "failed": "The filter in the link couldn't be loaded, refresh to try again.",
     "unreadable": "The filter in the link couldn't be read.",
     "fields": {
