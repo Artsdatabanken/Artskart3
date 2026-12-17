@@ -1,7 +1,7 @@
-import { Injectable, inject } from "@angular/core";
+import { Injectable, Injector, inject } from "@angular/core";
 import { DOCUMENT } from "@angular/common";
-import { ApplicationInsights } from "@microsoft/applicationinsights-web";
-import { AngularPlugin } from "@microsoft/applicationinsights-angularplugin-js";
+import { Router } from "@angular/router";
+import type { ApplicationInsights } from "@microsoft/applicationinsights-web";
 import { environment } from "../../environments/environment";
 
 /**
@@ -28,7 +28,8 @@ interface CookieInformationWindow {
 
 @Injectable({ providedIn: 'root' })
 export class LoggingService {
-    private appInsights: ApplicationInsights | null = null;
+    private readonly injector = inject(Injector);
+    private appInsights: Promise<ApplicationInsights | null> | null = null;
     private window: (Window & CookieInformationWindow) | null;
     private logLevel: LogLevel = this.parseLogLevel(LOGGER_CONFIG.LogLevelFilter);
     private enableDebugLogging = LOGGER_CONFIG.EnableDebugLogging;
@@ -56,24 +57,38 @@ export class LoggingService {
     }
 
     private initAppInsights(): void {
-        if (this.appInsights) {
-            return;
-        }
+        this.appInsights ??= this.loadAppInsights();
+    }
 
-        const angularPlugin = new AngularPlugin();
-        this.appInsights = new ApplicationInsights({
-            config: {
-                connectionString: environment.applicationInsights.connectionString,
-                enableCorsCorrelation: true,
-                extensions: [angularPlugin],
-                enableAutoRouteTracking: true,
-            }
-        });
+    private async loadAppInsights(): Promise<ApplicationInsights | null> {
+        const router = this.injector.get(Router);
+        const navigatedBeforeLoad = router.navigated;
+
         try {
-            this.appInsights.loadAppInsights();
+            const { ApplicationInsights } = await import("@microsoft/applicationinsights-web");
+            const appInsights = new ApplicationInsights({
+                config: {
+                    connectionString: environment.applicationInsights.connectionString,
+                    enableCorsCorrelation: true,
+                    enableAutoRouteTracking: true,
+                }
+            });
+            appInsights.loadAppInsights();
+
+            // Auto route tracking only sees navigations that happen after the SDK has loaded.
+            if (!navigatedBeforeLoad && router.navigated) {
+                appInsights.trackPageView({ properties: { duration: 0 } });
+            }
+            return appInsights;
         } catch (error: unknown) {
             console.error('Failed to initialize Application Insights', error);
+            return null;
         }
+    }
+
+    /** Waits for the SDK if it is still loading, and drops the call without consent. */
+    private track(send: (appInsights: ApplicationInsights) => void): void {
+        void this.appInsights?.then(appInsights => appInsights && send(appInsights));
     }
 
     /**
@@ -99,7 +114,7 @@ export class LoggingService {
             } else {
                 console.info(`[${context || 'INFO'}] ${message}`);
             }
-            this.appInsights?.trackTrace({ message }, { level: 'INFO', context, data: data?.toString() });
+            this.track(appInsights => appInsights.trackTrace({ message }, { level: 'INFO', context, data: data?.toString() }));
         }
     }
 
@@ -113,7 +128,7 @@ export class LoggingService {
             } else {
                 console.warn(`[${context || 'WARN'}] ${message}`);
             }
-            this.appInsights?.trackTrace({ message }, { level: 'WARN', context, data: data?.toString() });
+            this.track(appInsights => appInsights.trackTrace({ message }, { level: 'WARN', context, data: data?.toString() }));
         }
     }
 
@@ -128,11 +143,12 @@ export class LoggingService {
                 console.error(`[${context || 'ERROR'}] ${message}`);
             }
             // Track error in Application Insights
-            this.appInsights?.trackException({
-                exception: new Error(message),
+            const exception = new Error(message);
+            this.track(appInsights => appInsights.trackException({
+                exception,
                 severityLevel: 3,
                 properties: { context, originalError: error?.toString() }
-            });
+            }));
         }
     }
 
@@ -140,23 +156,23 @@ export class LoggingService {
      * Log page view to Application Insights
      */
     logPageView(name?: string, url?: string) {
-        this.appInsights?.trackPageView({ name, uri: url });
+        this.track(appInsights => appInsights.trackPageView({ name, uri: url }));
     }
 
     logEvent(name: string, properties?: Record<string, unknown>) {
-        this.appInsights?.trackEvent({ name }, properties);
+        this.track(appInsights => appInsights.trackEvent({ name }, properties));
     }
 
     logMetric(name: string, average: number, properties?: Record<string, unknown>) {
-        this.appInsights?.trackMetric({ name, average }, properties);
+        this.track(appInsights => appInsights.trackMetric({ name, average }, properties));
     }
 
     logException(exception: Error, properties?: Record<string, unknown>) {
-        this.appInsights?.trackException({ exception }, properties);
+        this.track(appInsights => appInsights.trackException({ exception }, properties));
     }
 
     logTrace(message: string, properties?: Record<string, unknown>) {
-        this.appInsights?.trackTrace({ message }, properties);
+        this.track(appInsights => appInsights.trackTrace({ message }, properties));
     }
 
     setLogLevel(level: LogLevel | string): void {
