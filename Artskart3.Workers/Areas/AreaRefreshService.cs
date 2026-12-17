@@ -103,8 +103,8 @@ public sealed class AreaRefreshService(
                     // ID-ENE MÅ BEVARES, OG DA KAN IKKE EF SETTE DEM INN.
                     // `Area.Id` er en identity-kolonne, så EF utelater kolonnen helt og
                     // lar basen tildele en ny. Men id-ene er ikke en detalj:
-                    // `LocationAreas`, `ObservationEntityIndex`, `HistoricalAreaLocation`
-                    // og frontendens områdefilter peker på dem. Nye områder settes derfor
+                    // `LocationAreas`, `ObservationEntityIndex` og frontendens
+                    // områdefilter peker på dem. Nye områder settes derfor
                     // inn med rå SQL under IDENTITY_INSERT, slik publiseringen også gjør
                     // det for geometri.
                     nyeDokumenter.Add(dokument);

@@ -9,6 +9,14 @@ public interface ISearchService
     Task<List<LocationModel>> GetLocationsAsync(LocationSearchFilterDto? filter = null, CancellationToken cancellationToken = default);
     Task<LocationCountDto> GetLocationCountAsync(LocationSearchFilterDto? filter = null, CancellationToken cancellationToken = default);
     Task<List<ObservationDto>> GetObservationsAsync(ObservationSearchFilterDto filter, CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Som <see cref="GetObservationsAsync"/>, men sortert. Null når filteret har flere funn enn
+    /// det kan sorteres, se <see cref="Constants.SearchConstants.MaxSortableObservations"/>.
+    /// </summary>
+    Task<List<ObservationDto>?> GetSortedObservationsAsync(
+        ObservationSearchFilterDto filter, ObservationSortDto sort, CancellationToken cancellationToken = default);
+
     Task<List<ObservationImageDto>> GetObservationImagesAsync(ObservationSearchFilterDto filter, CancellationToken cancellationToken = default);
     Task<List<ObservationSummaryRowDto>> GetObservationSummaryAsync(ObservationSummaryRequestDto request, CancellationToken cancellationToken = default);
     Task<List<ObservationSummaryItemDto>> GetObservationSummaryPageAsync(ObservationSummaryPageRequestDto request, CancellationToken cancellationToken = default);

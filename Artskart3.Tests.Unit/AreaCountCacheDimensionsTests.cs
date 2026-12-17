@@ -129,6 +129,9 @@ public class AreaCountCacheDimensionsTests
         // SelectTaxonOrders svarer NotCacheable og tellingen tar det. Minnelageret
         // for polygoner treffer derimot eksakt på observasjonens eget takson.
         //
+        // ExcludeDatasets snur DatasetOrgIds. Funn uten datasett skal da være med, og de
+        // ligger i NULL-bøtta, som ikke bygges. Datasett-dimensjonen svarer NotCacheable.
+        //
         // Matrikkelenheter: lokasjonene slås opp mot Kartverket per forespørsel og
         // finnes ikke som bøtter. Minnelageret for polygoner får dem oppslått av
         // SearchRepository og evaluerer dem selv.
@@ -137,7 +140,7 @@ public class AreaCountCacheDimensionsTests
         // gjeldende områder. Minnelageret for polygoner laster lokasjonene deres selv.
         // Egendefinert område: samme som matrikkelenhetene, men polygonet kommer fra
         // brukeren og AND-es med resten av filteret.
-        string[] bevisstUtenfor = ["ObservationIds", "IncludeDescendantTaxa", "CadastralUnitIds", "HistoricalAreaIds", "CustomAreaWkt"];
+        string[] bevisstUtenfor = ["ObservationIds", "IncludeDescendantTaxa", "ExcludeDatasets", "CadastralUnitIds", "HistoricalAreaIds", "CustomAreaWkt"];
 
         // Bool-filtrene er ikke dimensjoner, men bit i FilterMask — en tredje nøkkel
         // på hver bufferrad. De koster derfor ingen dimensjonsplass, og to vanlige
@@ -379,6 +382,23 @@ public class AreaCountCacheDimensionsTests
         selection.IsActive.Should().BeFalse();
         selection.IsCacheable.Should().BeTrue();
     }
+
+    [Fact]
+    public void Utelatte_datasett_kan_ikke_besvares()
+    {
+        Select("Datasett", new LocationSearchFilterDto { DatasetOrgIds = [77], ExcludeDatasets = true })
+            .IsCacheable.Should().BeFalse();
+    }
+
+    [Fact]
+    public void Utelatelse_uten_datasett_gjoer_ingen_forskjell()
+    {
+        var selection = Select("Datasett", new LocationSearchFilterDto { ExcludeDatasets = true });
+
+        selection.IsActive.Should().BeFalse();
+        selection.IsCacheable.Should().BeTrue();
+    }
+
     // -----------------------------------------------------------------------
     // Intervaller
     // -----------------------------------------------------------------------

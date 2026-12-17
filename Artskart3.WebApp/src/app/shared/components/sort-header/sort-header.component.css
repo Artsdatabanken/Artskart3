@@ -1,0 +1,35 @@
+.sort-button {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--adb-spacing-2xsm);
+  min-height: 24px;
+  margin: 0;
+  padding: 0;
+  border: none;
+  background: none;
+  font: inherit;
+  color: var(--adb-text-accent-primary);
+  white-space: nowrap;
+  cursor: pointer;
+
+  &:focus-visible {
+    outline: 2px solid var(--adb-focus-outer);
+    outline-offset: 2px;
+  }
+
+  &:disabled {
+    color: inherit;
+    cursor: default;
+
+    /* Hidden, not removed, so the columns keep their width. */
+    .sort-icon:not(.active) {
+      visibility: hidden;
+    }
+  }
+
+  @media (hover: hover) {
+    &:hover:enabled {
+      text-decoration: underline;
+    }
+  }
+}

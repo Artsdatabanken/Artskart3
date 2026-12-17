@@ -3,6 +3,7 @@ using Artskart3.Core.Application.DTOs;
 using Artskart3.Core.Application.Services;
 using Artskart3.Core.Application.Services.Implementations;
 using Artskart3.Core.Application.Services.Interfaces;
+using Artskart3.Core.Domain.Enums;
 using Artskart3.Core.Domain.RepositoryInterfaces;
 using FluentAssertions;
 using Microsoft.Extensions.Caching.Memory;
@@ -69,7 +70,7 @@ public class StatisticsServiceTests
     {
         _facetCounts.Setup(f => f.GetFacetCountsAsync(
                 It.IsAny<IObservationFilter>(), It.IsAny<IReadOnlyList<string>>(), It.IsAny<IReadOnlyList<string>>(),
-                It.IsAny<bool>(), It.IsAny<CancellationToken>()))
+                It.IsAny<bool>(), It.IsAny<bool>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(new FacetCountsResponseDto
             {
                 Dimensions = [Dimension("taxonGroup", taxonGroups), Dimension("institution", institutions)],
@@ -104,6 +105,7 @@ public class StatisticsServiceTests
             It.IsAny<IObservationFilter>(),
             It.Is<IReadOnlyList<string>>(keys => keys.SequenceEqual(new[] { "taxonGroup", "institution" })),
             It.Is<IReadOnlyList<string>>(keys => keys.Count == 0),
+            false,
             false,
             It.IsAny<CancellationToken>()));
     }
@@ -315,6 +317,54 @@ public class StatisticsServiceTests
 
         _repository.Verify(r => r.AggregateSpeciesCountsAsync(
             It.IsAny<ResolvedFacetFilter>(), It.IsAny<CancellationToken>()), Times.Exactly(2));
+    }
+
+    [Theory]
+    [InlineData(false, new[] { 400, 100, 200, 300 })]
+    [InlineData(true, new[] { 100, 200, 400, 300 })]
+    public async Task GetSpecies_ByCategory_FollowsTheGivenOrder_WithoutCategoryLast(bool descending, int[] expected)
+    {
+        SpeciesCountsAre(
+            new SpeciesCategoryCount(100, 5, 8),
+            new SpeciesCategoryCount(200, 5, 4),
+            new SpeciesCategoryCount(300, null, 9),
+            new SpeciesCategoryCount(400, 6, 1));
+        var sort = new StatisticsSpeciesSort(StatisticsSpeciesSortColumn.Category, descending, [6, 5]);
+
+        var result = await Sut().GetSpeciesAsync(new ObservationSearchFilterDto(), 0, 50, sort);
+
+        result.Species.Select(s => s.TaxonId).Should().Equal(expected);
+    }
+
+    [Fact]
+    public async Task GetSpecies_ByName_SortsTheWholeListBeforePaging()
+    {
+        SpeciesCountsAre(
+            new SpeciesCategoryCount(100, null, 1),
+            new SpeciesCategoryCount(200, null, 9),
+            new SpeciesCategoryCount(300, null, 5));
+        _repository.Setup(r => r.GetTaxonNameRanksAsync(StatisticsSpeciesSortColumn.PopularName, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new Dictionary<int, int> { [100] = 1, [300] = 2 });
+        var sort = new StatisticsSpeciesSort(StatisticsSpeciesSortColumn.PopularName, Descending: false);
+
+        var first = await Sut().GetSpeciesAsync(new ObservationSearchFilterDto(), 0, 2, sort);
+        var second = await Sut().GetSpeciesAsync(new ObservationSearchFilterDto(), 2, 2, sort);
+
+        first.Species.Select(s => s.TaxonId).Should().Equal(100, 300);
+        second.Species.Select(s => s.TaxonId).Should().Equal(200);
+        _repository.Verify(r => r.GetTaxonNameRanksAsync(
+            It.IsAny<StatisticsSpeciesSortColumn>(), It.IsAny<CancellationToken>()), Times.Once);
+    }
+
+    [Fact]
+    public async Task GetSpecies_ByCountAscending_ShowsTheFewestFirst()
+    {
+        SpeciesCountsAre(new SpeciesCategoryCount(100, null, 5), new SpeciesCategoryCount(200, null, 2));
+
+        var result = await Sut().GetSpeciesAsync(
+            new ObservationSearchFilterDto(), 0, 50, new StatisticsSpeciesSort(StatisticsSpeciesSortColumn.Count, Descending: false));
+
+        result.Species.Select(s => s.TaxonId).Should().Equal(200, 100);
     }
 
     [Fact]

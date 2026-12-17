@@ -11,6 +11,8 @@ using FluentAssertions;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using ObservationIndexEntityType = Artskart3.Core.Domain.Enums.ObservationIndexEntityType;
+using ObservationSortColumn = Artskart3.Core.Domain.Enums.ObservationSortColumn;
+using RegistrationStatus = Artskart3.Core.Domain.Enums.RegistrationStatus;
 
 namespace Artskart3.Tests.Integration.Tests;
 
@@ -170,6 +172,46 @@ public class ObservationEndpointTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task GetObservations_WithSort_ReturnsThePagesInThatOrder()
+    {
+        using var scope = _factory.Services.CreateScope();
+        var context = scope.ServiceProvider.GetRequiredService<ArtskartDbContext>();
+        var ids = await context.Observations.Where(o => !o.IsDeleted && !o.HiddenByAnnotation && o.CoordinatePrecisionInMeters != null)
+            .OrderBy(o => o.Id).Select(o => o.Id).Take(5).ToArrayAsync();
+        var filter = new ObservationListRequestDto
+        {
+            ObservationIds = ids, PageNumber = 1, ResultsPerPage = 3,
+            Sort = new ObservationSortDto { Column = ObservationSortColumn.CoordinatePrecision, Descending = true },
+        };
+
+        var first = await PostObservationsAsync(filter);
+        filter.PageNumber = 2;
+        var second = await PostObservationsAsync(filter);
+
+        first.LookaheadCount.Should().Be(1);
+        first.SortLimitExceeded.Should().BeFalse();
+        var observations = first.Items!.Concat(second.Items!).ToList();
+        observations.Select(o => o.Id).Should().BeEquivalentTo(ids);
+        observations.Select(o => o.CoordinatePrecisionInMeters).Should().BeInDescendingOrder();
+    }
+
+    [Fact]
+    public async Task GetObservations_WithUnknownSortColumn_Returns400()
+    {
+        var response = await _client.PostAsJsonAsync("/api/Search/Observation",
+            new { pageNumber = 1, resultsPerPage = 10, sort = new { column = "Unknown" } });
+
+        response.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+    }
+
+    private async Task<PagedObservationResponseDto> PostObservationsAsync(ObservationListRequestDto filter)
+    {
+        var response = await _client.PostAsJsonAsync("/api/Search/Observation", filter);
+        response.StatusCode.Should().Be(HttpStatusCode.OK);
+        return (await response.Content.ReadFromJsonAsync<PagedObservationResponseDto>())!;
+    }
+
+    [Fact]
     public async Task GetObservations_ReturnsDatasetDetailsCountyAndLookupIds()
     {
         using var scope = _factory.Services.CreateScope();
@@ -198,13 +240,14 @@ public class ObservationEndpointTests : IAsyncLifetime
             ObservationId = observation.Id, EntityTypeId = (int)ObservationIndexEntityType.County, EntityId = 42,
             TaxonGroupId = observation.TaxonGroupId, BasisOfRecordId = observation.BasisOfRecordId,
         };
-        var (datasetOrgId, behaviorId) = (observation.DatasetOrgId, observation.BehaviorId);
+        var (datasetOrgId, behaviorId, registrationStatusId) = (observation.DatasetOrgId, observation.BehaviorId, observation.RegistrationStatusId);
         try
         {
             context.ObservationDetails.Add(detail);
             context.Set<ObservationEntityIndex>().Add(county);
             observation.DatasetOrgId = dataset.Id;
             observation.BehaviorId = 3;
+            observation.RegistrationStatusId = (byte)RegistrationStatus.NotRecovered;
             await context.SaveChangesAsync();
             var filter = new ObservationSearchFilterDto { ObservationIds = [observation.Id], PageNumber = 1, ResultsPerPage = 10 };
 
@@ -216,6 +259,7 @@ public class ObservationEndpointTests : IAsyncLifetime
             item.CountyId.Should().Be("42");
             item.BasisOfRecordId.Should().Be(observation.BasisOfRecordId);
             item.BehaviorId.Should().Be(3);
+            item.RegistrationStatusId.Should().Be((int)RegistrationStatus.NotRecovered);
             item.IndividualCount.Should().Be("3");
             item.Collector.Should().Be("Ola Nordmann|Kari Nordmann");
         }
@@ -225,6 +269,7 @@ public class ObservationEndpointTests : IAsyncLifetime
             context.Set<ObservationEntityIndex>().Remove(county);
             observation.DatasetOrgId = datasetOrgId;
             observation.BehaviorId = behaviorId;
+            observation.RegistrationStatusId = registrationStatusId;
             await context.SaveChangesAsync();
             context.Organizations.Remove(dataset);
             if (addedType)

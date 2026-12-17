@@ -65,11 +65,15 @@ public class FacetCountService : IFacetCountService
         IReadOnlyList<string> dimensionKeys,
         IReadOnlyList<string> boolKeys,
         bool includeAreas = false,
+        bool includeTotal = false,
         CancellationToken cancellationToken = default)
     {
         var mask = FilterMask.Select(filter);
 
         // --- Fase 1: bufferen, sekvensielt ------------------------------------
+        var filterTotal = includeTotal ? await _cache.TryGetTotalAsync(filter, cancellationToken) : null;
+        var totalPending = includeTotal && filterTotal is null;
+
         var dimensions = new List<FacetCountsDto>();
         var ventendeDimensjoner = new List<PendingDimension>();
 
@@ -132,7 +136,7 @@ public class FacetCountService : IFacetCountService
         }
 
         // --- Fase 2: aggregeringene og områdetallene, samtidig -----------------
-        var hasPending = ventendeDimensjoner.Count > 0 || ventendeBool.Count > 0;
+        var hasPending = ventendeDimensjoner.Count > 0 || ventendeBool.Count > 0 || totalPending;
 
         // Lokasjonene slås opp ÉN gang, før tellingene starter. Oppslagene deler
         // forespørselens DbContext og kan ikke gjøres mens områdetallene bruker den.
@@ -150,11 +154,16 @@ public class FacetCountService : IFacetCountService
             ? _limiter.RunAsync(token => _repository.GetAreaFacetCountsAsync(filter, token), cancellationToken)
             : Task.FromResult(new Dictionary<string, int>());
 
+        var totalMasks = ventendeBool.Select(v => v.Mask).ToList();
+        var filterTotalIndex = totalMasks.Count;
+        if (totalPending)
+            totalMasks.Add(mask);
+
         var aggregating = hasPending
             ? _aggregationRunner.AggregateAsync(
                 resolved!,
                 ventendeDimensjoner.Select(v => v.Facet).ToList(),
-                ventendeBool.Select(v => v.Mask).ToList(),
+                totalMasks,
                 mask,
                 cancellationToken)
             : Task.FromResult(new FacetAggregationResult([], []));
@@ -182,6 +191,9 @@ public class FacetCountService : IFacetCountService
                 : new FacetBoolCountsDto { Key = gjeldende.Key, WhenTrue = gjeldende.WhenTrue, WhenFalse = total };
         }
 
+        if (totalPending)
+            filterTotal = aggregated.Totals[filterTotalIndex];
+
         var areas = (await areaCounting)
             .OrderBy(c => c.Key, StringComparer.Ordinal)
             .Select(c => new FacetAreaCountDto { Fid = c.Key, Count = c.Value })
@@ -192,6 +204,7 @@ public class FacetCountService : IFacetCountService
             Dimensions = dimensions,
             BoolFilters = boolFilters,
             Areas = areas,
+            Total = filterTotal,
         };
     }
 

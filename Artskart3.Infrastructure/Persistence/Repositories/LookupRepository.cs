@@ -5,6 +5,7 @@ using Artskart3.Core.Application.Services;
 using Artskart3.Core.Domain.Entities;
 using Artskart3.Core.Domain.RepositoryInterfaces;
 using Artskart3.Infrastructure.Persistence.Extensions;
+using Artskart3.Infrastructure.Persistence.QueryBuilders;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
 using NetTopologySuite.Simplify;
@@ -352,14 +353,10 @@ public class LookupRepository : ILookupRepository
     /// Typeahead for fylker, kommuner og havområder, gjeldende og historiske. Treffer navnet
     /// hvor som helst, eller nummeret (Fid) fra starten, slik at «1902» finner Tromsø 1902.
     ///
-    /// Historiske områder tas bare med når de har lokasjoner i HistoricalAreaLocation. Er
-    /// tabellen ikke bygget, ville et valg ellers gitt et tomt søk uten forklaring.
+    /// Historiske områder tas bare med når de har lokasjoner i LocationAreas. Ellers ville et
+    /// valg gitt et tomt søk uten forklaring.
     ///
     /// Treff som begynner med søketeksten kommer først, deretter gjeldende før historiske.
-    ///
-    /// Historiske områder får ikke antall: Area.ObservationCount står fast fra da de var
-    /// gjeldende. Målt lokalt: Tromsø 1902 har 82 494 der, men 450 066 observasjoner på
-    /// lokasjonene sine.
     /// </summary>
     public async Task<IEnumerable<AreaSearchResultDto>> SearchAreasAsync(
         string search, int maxCount, CancellationToken cancellationToken = default)
@@ -375,11 +372,12 @@ public class LookupRepository : ILookupRepository
             var startsWith = term + "%";
             var contains = "%" + term + "%";
 
+            var koblinger = LocationAreaLinks.All(_context);
             var treff = _context.Set<Area>()
                 .AsNoTracking()
                 .Where(a => !a.IsDeleted
                     && SearchableAreaTypeIds.Contains(a.AreaTypeId)
-                    && (a.IsCurrent || _context.Set<HistoricalAreaLocation>().Any(h => h.AreaId == a.Id))
+                    && (a.IsCurrent || koblinger.Any(la => EF.Property<int>(la, LocationAreaLinks.AreaId) == a.Id))
                     && (EF.Functions.Like(a.Name, contains) || EF.Functions.Like(a.Fid, startsWith)))
                 .OrderBy(a => EF.Functions.Like(a.Name, startsWith) ? 0 : 1)
                 .ThenBy(a => a.IsCurrent ? 0 : 1)
@@ -473,7 +471,7 @@ public class LookupRepository : ILookupRepository
         IsCurrent = rad.IsCurrent,
         CountyName = rad.CountyName,
         EndYear = rad.IsCurrent ? null : HistoricalAreaRules.EndYear(rad.AreaTypeId, rad.Fid, rad.TimeStamp),
-        ObservationCount = rad.IsCurrent ? rad.ObservationCount : null,
+        ObservationCount = rad.ObservationCount,
     };
 
     private sealed class AreaSearchRow
@@ -636,7 +634,9 @@ public class LookupRepository : ILookupRepository
         try
         {
             return await _context.Set<Behavior>()
-                .Where(b => !b.IsDeleted)
+                .Where(b => !b.IsDeleted
+                    && b.ObservationCount != null
+                    && b.ObservationCount > 0)
                 .OrderBy(b => b.Name)
                 .Select(b => new BehaviorDto
                 {

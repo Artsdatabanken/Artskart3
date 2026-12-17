@@ -96,6 +96,7 @@ export function buildObservationTree(
   const t = (key: string, params?: Record<string, string>) => translate(`observationList.${key}`, params);
   const locale = localeFromLanguage(language);
   const collator = new Intl.Collator(locale);
+  const numberFormat = new Intl.NumberFormat(locale);
   const categoryLabel = (code: string) => t(`categories.${code}`);
   const categoryRank = (code: string) => CATEGORY_ORDER.indexOf(code);
   const badges = (records: readonly ObservationSummaryRowDto[]): CategoryBadge[] =>
@@ -155,7 +156,7 @@ export function buildObservationTree(
       const first = records[0];
       const statuses = groupBy(records, registrationStatus);
       const statusSummary = STATUS_ORDER.filter((status) => status !== 'found' && statuses.has(status))
-        .map((status, index) => `${index ? t(status).toLocaleLowerCase(locale) : t(status)} (${totalCount(statuses.get(status)!)})`)
+        .map((status, index) => `${index ? t(status).toLocaleLowerCase(locale) : t(status)} (${numberFormat.format(totalCount(statuses.get(status)!))})`)
         .join(', ');
       return {
         id,

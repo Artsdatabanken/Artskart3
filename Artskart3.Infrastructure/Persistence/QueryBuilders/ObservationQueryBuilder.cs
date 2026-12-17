@@ -38,6 +38,29 @@ public static class ObservationQueryBuilder
             null => query,
         };
 
+    public static IQueryable<Observation> ApplyDatasetFilter(
+        IQueryable<Observation> query, IObservationFilter filter)
+    {
+        if (filter.DatasetOrgIds is not { Length: > 0 } datasetOrgIds)
+            return query;
+
+        return filter.ExcludeDatasets
+            ? query.Where(o => !o.DatasetOrgId.HasValue || !datasetOrgIds.Contains(o.DatasetOrgId.Value))
+            : query.Where(o => o.DatasetOrgId.HasValue && datasetOrgIds.Contains(o.DatasetOrgId.Value));
+    }
+
+    /// <summary>Samme filter på indekstabellen.</summary>
+    public static IQueryable<ObservationEntityIndex> ApplyDatasetFilter(
+        IQueryable<ObservationEntityIndex> query, IObservationFilter filter)
+    {
+        if (filter.DatasetOrgIds is not { Length: > 0 } datasetOrgIds)
+            return query;
+
+        return filter.ExcludeDatasets
+            ? query.Where(idx => !idx.DatasetOrgId.HasValue || !datasetOrgIds.Contains(idx.DatasetOrgId.Value))
+            : query.Where(idx => idx.DatasetOrgId.HasValue && datasetOrgIds.Contains(idx.DatasetOrgId.Value));
+    }
+
     /// <summary>
     /// Asynkron fordi matrikkelenhetene og det egendefinerte området i filteret slås
     /// opp til lokasjoner før spørringen bygges. Det egendefinerte området deles som i
@@ -170,11 +193,7 @@ public static class ObservationQueryBuilder
         IQueryable<Observation> query,
         ObservationSearchFilterDto filter)
     {
-        if (filter.DatasetOrgIds?.Any() == true)
-        {
-            var datasetOrgIds = filter.DatasetOrgIds;
-            query = query.Where(o => o.DatasetOrgId.HasValue && datasetOrgIds.Contains(o.DatasetOrgId.Value));
-        }
+        query = ApplyDatasetFilter(query, filter);
 
         if (filter.ProjectOrgIds?.Any() == true)
         {

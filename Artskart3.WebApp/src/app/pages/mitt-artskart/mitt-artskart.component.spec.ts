@@ -96,6 +96,35 @@ describe('MittArtskartComponent', () => {
     expect(component.getExportName(job)).toBe('Eksport #7');
   });
 
+  it('sorts the exports by date, name and file size', async () => {
+    const job = (id: number, name: string | undefined, fileSize: number): CsvExportJobDto => ({
+      id,
+      name,
+      fileSize,
+      status: CSV_EXPORT_STATUS.Complete,
+      createdAt: `2026-01-0${id}T00:00:00Z`,
+    });
+    sessionResolved = true;
+    initialSessionRequest.flush(null);
+    fixture.detectChanges();
+    await fixture.whenStable();
+    component.historyResource.set([job(1, 'Øyer', 0), job(3, undefined, 70), job(2, 'Alger', 600)]);
+    fixture.detectChanges();
+
+    const ids = () => component.jobs().map(({ id }) => id);
+    const sortBy = (column: number) => {
+      fixture.nativeElement.querySelectorAll('thead th')[column].querySelector('button').click();
+      fixture.detectChanges();
+      return ids();
+    };
+
+    expect(ids()).toEqual([3, 2, 1]);
+    expect(sortBy(0)).toEqual([1, 2, 3]);
+    expect(sortBy(1)).toEqual([2, 3, 1]);
+    expect(sortBy(2)).toEqual([2, 3, 1]);
+    expect(sortBy(2)).toEqual([3, 2, 1]);
+  });
+
   it('should mark complete jobs as downloadable', () => {
     const job = { status: CSV_EXPORT_STATUS.Complete } as CsvExportJobDto;
     expect(component.isDownloadable(job)).toBe(true);

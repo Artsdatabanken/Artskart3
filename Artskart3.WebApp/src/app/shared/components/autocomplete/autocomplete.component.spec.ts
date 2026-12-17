@@ -3,6 +3,8 @@ import { Component, CUSTOM_ELEMENTS_SCHEMA, signal } from '@angular/core';
 import { By } from '@angular/platform-browser';
 import { TranslateModule, TranslateService } from '@ngx-translate/core';
 import { Observable, Subject, of, throwError } from 'rxjs';
+// Spec files share one custom element registry, so without this adb-search is only real if another spec registered it first.
+import '@artsdatabanken/components';
 import { AutocompleteComponent } from './autocomplete.component';
 import { AutocompleteOptionDirective } from './autocomplete-option.directive';
 
@@ -47,6 +49,10 @@ describe('AutocompleteComponent', () => {
   const input = (value: string) => component.onSearchInput(new CustomEvent('adb-input', { detail: { value } }) as unknown as Event);
   const options = () => [...element.querySelectorAll<HTMLElement>('.autocomplete-item')];
   const activeElement = () => element.ownerDocument.activeElement;
+  const searchElement = (field: HTMLElement = element) => field.querySelector<HTMLElement & { updateComplete: Promise<boolean> }>('adb-search')!;
+  const searchInput = () => searchElement().shadowRoot!.querySelector('input')!;
+  // The popup is positioned against this box, not the host.
+  const inputBox = (field: HTMLElement = element) => searchElement(field).shadowRoot!.querySelector<HTMLElement>('.input-wrapper')!;
 
   beforeEach(async () => {
     await TestBed.configureTestingModule({
@@ -59,6 +65,7 @@ describe('AutocompleteComponent', () => {
     const autocomplete = fixture.debugElement.query(By.directive(AutocompleteComponent));
     component = autocomplete.componentInstance;
     element = autocomplete.nativeElement;
+    await searchElement().updateComplete;
   });
 
   it('should hide the popup when input is shorter than minLength', () => {
@@ -156,6 +163,7 @@ describe('AutocompleteComponent', () => {
   it('should not reopen the popup when an in-flight response lands after Escape', () => {
     vi.useFakeTimers();
     try {
+      searchInput().focus();
       const pending = new Subject<Item[]>();
       host.search.mockReturnValue(pending.asObservable());
       component.results.set(items);
@@ -195,6 +203,7 @@ describe('AutocompleteComponent', () => {
   it('should keep dismissed results fresh for an ArrowDown reopen', () => {
     vi.useFakeTimers();
     try {
+      searchInput().focus();
       const pending = new Subject<Item[]>();
       host.search.mockReturnValue(pending.asObservable());
 
@@ -269,13 +278,6 @@ describe('AutocompleteComponent', () => {
     const focusin = (relatedTarget: EventTarget | null) =>
       element.dispatchEvent(new FocusEvent('focusin', { bubbles: true, relatedTarget }));
     const escape = () => element.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', cancelable: true, bubbles: true }));
-    // Stands in for adb-search's shadow DOM, which isn't rendered in tests.
-    const searchShadow = () => {
-      const search = element.querySelector('adb-search') as HTMLElement;
-      const shadow = search.shadowRoot ?? search.attachShadow({ mode: 'open' });
-      shadow.innerHTML = '<input /><button type="button">Søk</button>';
-      return shadow;
-    };
     const click = (target: Element) => target.dispatchEvent(new MouseEvent('click', { bubbles: true, composed: true }));
 
     beforeEach(() => {
@@ -359,9 +361,9 @@ describe('AutocompleteComponent', () => {
     });
 
     it('should not reopen when Escape moves focus from an option back to the input', () => {
-      const option = options()[0];
+      options()[0].focus();
       escape();
-      focusin(option);
+      expect(searchElement().shadowRoot!.activeElement).toBe(searchInput());
       expect(component.showAutocomplete()).toBe(false);
     });
 
@@ -373,14 +375,16 @@ describe('AutocompleteComponent', () => {
     });
 
     it('should reopen on a click in the input after Escape', () => {
+      searchInput().focus();
       escape();
-      click(searchShadow().querySelector('input')!);
+      click(searchInput());
       expect(component.showAutocomplete()).toBe(true);
     });
 
     it('should not reopen on a click elsewhere in the field', () => {
+      searchInput().focus();
       escape();
-      click(searchShadow().querySelector('button')!);
+      click(searchElement().shadowRoot!.querySelector('.search-icon')!);
       expect(component.showAutocomplete()).toBe(false);
     });
   });
@@ -396,6 +400,7 @@ describe('AutocompleteComponent', () => {
     };
 
     beforeEach(() => {
+      searchInput().focus();
       component.results.set(items);
       component.showAutocomplete.set(true);
     });
@@ -548,7 +553,7 @@ describe('AutocompleteComponent', () => {
     });
   });
 
-  it('should resize the popup when the field changes size', () => {
+  it('should resize the popup when the field changes size', async () => {
     // jsdom has no ResizeObserver; this one lets the test trigger it.
     let notifyResize = () => undefined;
     const view = window as unknown as { ResizeObserver: unknown };
@@ -565,9 +570,10 @@ describe('AutocompleteComponent', () => {
       resized.detectChanges();
       const field = resized.debugElement.query(By.directive(AutocompleteComponent));
       const autocomplete: AutocompleteComponent<Item> = field.componentInstance;
+      await searchElement(field.nativeElement).updateComplete;
       const box = (width: number) =>
         ({ top: 0, bottom: 40, left: 0, right: width, width, height: 40, x: 0, y: 0, toJSON: () => ({}) }) as DOMRect;
-      const fieldRect = vi.spyOn(field.nativeElement as HTMLElement, 'getBoundingClientRect').mockReturnValue(box(200));
+      const fieldRect = vi.spyOn(inputBox(field.nativeElement), 'getBoundingClientRect').mockReturnValue(box(200));
       autocomplete.results.set(items);
       autocomplete.showAutocomplete.set(true);
       resized.detectChanges();
@@ -624,7 +630,7 @@ describe('AutocompleteComponent', () => {
       });
 
       it('should show the popup in the top layer, at least as wide as the field', () => {
-        vi.spyOn(element, 'getBoundingClientRect').mockReturnValue(rect(100, 140));
+        vi.spyOn(inputBox(), 'getBoundingClientRect').mockReturnValue(rect(100, 140));
         component.showAutocomplete.set(true);
         fixture.detectChanges();
 
@@ -637,7 +643,7 @@ describe('AutocompleteComponent', () => {
       });
 
       it('should follow the field when a parent scrolls', () => {
-        const fieldRect = vi.spyOn(element, 'getBoundingClientRect').mockReturnValue(rect(100, 140));
+        const fieldRect = vi.spyOn(inputBox(), 'getBoundingClientRect').mockReturnValue(rect(100, 140));
         component.showAutocomplete.set(true);
         fixture.detectChanges();
 
@@ -650,7 +656,7 @@ describe('AutocompleteComponent', () => {
 
       it('should hide the popup while the field is scrolled out of view', () => {
         vi.spyOn(fixture.nativeElement.querySelector('.scroller'), 'getBoundingClientRect').mockReturnValue(rect(0, 500));
-        const fieldRect = vi.spyOn(element, 'getBoundingClientRect').mockReturnValue(rect(100, 140));
+        const fieldRect = vi.spyOn(inputBox(), 'getBoundingClientRect').mockReturnValue(rect(100, 140));
         component.showAutocomplete.set(true);
         fixture.detectChanges();
         expect(popup().style.visibility).toBe('visible');
@@ -664,7 +670,7 @@ describe('AutocompleteComponent', () => {
 
       it('should stay visible while part of the field is still in view', () => {
         vi.spyOn(fixture.nativeElement.querySelector('.scroller'), 'getBoundingClientRect').mockReturnValue(rect(0, 500));
-        vi.spyOn(element, 'getBoundingClientRect').mockReturnValue(rect(470, 500.4));
+        vi.spyOn(inputBox(), 'getBoundingClientRect').mockReturnValue(rect(470, 500.4));
         component.showAutocomplete.set(true);
         fixture.detectChanges();
 
@@ -680,7 +686,7 @@ describe('AutocompleteComponent', () => {
       });
 
       it('should keep the popup within the space below the field', () => {
-        vi.spyOn(element, 'getBoundingClientRect').mockReturnValue(rect(300, 340));
+        vi.spyOn(inputBox(), 'getBoundingClientRect').mockReturnValue(rect(300, 340));
         component.showAutocomplete.set(true);
         fixture.detectChanges();
 
@@ -690,7 +696,7 @@ describe('AutocompleteComponent', () => {
       });
 
       it('should open above the field when there is too little room below it', () => {
-        vi.spyOn(element, 'getBoundingClientRect').mockReturnValue(rect(700, 740));
+        vi.spyOn(inputBox(), 'getBoundingClientRect').mockReturnValue(rect(700, 740));
         component.showAutocomplete.set(true);
         fixture.detectChanges();
 
@@ -701,7 +707,7 @@ describe('AutocompleteComponent', () => {
       });
 
       it('should not reposition when only the list itself scrolls', () => {
-        const fieldRect = vi.spyOn(element, 'getBoundingClientRect').mockReturnValue(rect(100, 140));
+        const fieldRect = vi.spyOn(inputBox(), 'getBoundingClientRect').mockReturnValue(rect(100, 140));
         component.showAutocomplete.set(true);
         fixture.detectChanges();
 

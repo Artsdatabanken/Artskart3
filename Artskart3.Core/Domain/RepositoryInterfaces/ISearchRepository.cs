@@ -1,6 +1,7 @@
 using Artskart3.Core.Application.DTOs;
 using Artskart3.Core.Application.Services;
 using Artskart3.Core.Domain.BusinessModels;
+using Artskart3.Core.Domain.Enums;
 
 namespace Artskart3.Core.Domain.RepositoryInterfaces;
 
@@ -10,6 +11,21 @@ public interface ISearchRepository
     Task<List<LocationModel>> GetLocationsAsync(LocationSearchFilterDto? filter = null, CancellationToken cancellationToken = default);
     Task<LocationCountDto> GetLocationCountAsync(LocationSearchFilterDto? filter = null, CancellationToken cancellationToken = default);
     Task<List<ObservationDto>> GetObservationsAsync(ObservationSearchFilterDto filter, CancellationToken cancellationToken = default);
+
+    /// <summary>Som <see cref="GetObservationsAsync"/>, men med eldste funn først og funn uten dato sist.</summary>
+    Task<List<ObservationDto>> GetOldestObservationsAsync(ObservationSearchFilterDto filter, CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// ID-ene til alle funnene i filteret, sortert på en annen kolonne enn dato. Null når det er
+    /// flere enn <see cref="Constants.SearchConstants.MaxSortableObservations"/>.
+    /// </summary>
+    Task<int[]?> GetSortedObservationIdsAsync(
+        ObservationSearchFilterDto filter, ObservationSortDto sort, CancellationToken cancellationToken = default);
+
+    /// <summary>Siden <paramref name="filter"/> ber om, fra ferdig sorterte ID-er.</summary>
+    Task<List<ObservationDto>> GetObservationsPageAsync(
+        IReadOnlyList<int> sortedIds, ObservationSearchFilterDto filter, CancellationToken cancellationToken = default);
+
     Task<List<ObservationImageDto>> GetObservationImagesAsync(ObservationSearchFilterDto filter, CancellationToken cancellationToken = default);
     Task<List<ObservationSummaryRowDto>> GetObservationSummaryAsync(ObservationSummaryRequestDto request, CancellationToken cancellationToken = default);
     Task<List<ObservationSummaryItemDto>> GetObservationSummaryPageAsync(ObservationSummaryPageRequestDto request, CancellationToken cancellationToken = default);
@@ -93,4 +109,11 @@ public interface ISearchRepository
     /// <summary>Navnene til taksonene. Taksa som ikke finnes, er ikke med.</summary>
     Task<Dictionary<int, SpeciesNames>> GetSpeciesNamesAsync(
         IReadOnlyCollection<int> taxonIds, CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Plassen hvert takson har når de sorteres på navnet i <paramref name="column"/>. Like navn
+    /// har samme plass. Taksa uten navnet er ikke med.
+    /// </summary>
+    Task<Dictionary<int, int>> GetTaxonNameRanksAsync(
+        StatisticsSpeciesSortColumn column, CancellationToken cancellationToken = default);
 }

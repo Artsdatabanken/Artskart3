@@ -30,7 +30,7 @@ describe('AlertService', () => {
       expect(alerts[0].message).toBe('Something went wrong');
       expect(alerts[0].variant).toBe('danger');
       expect(alerts[0].closable).toBe(true);
-      expect(alerts[0].autoDismissMs).toBe(5000);
+      expect(alerts[0].autoDismissMs).toBe(0);
       expect(alerts[0].heading).toBeUndefined();
     });
 
@@ -119,12 +119,11 @@ describe('AlertService', () => {
   });
 
   describe('auto-dismiss', () => {
-    it('should auto-dismiss after the default timeout', () => {
+    it('should NOT auto-dismiss by default', () => {
       vi.useFakeTimers();
       service.showSuccess('Saved!');
+      vi.advanceTimersByTime(60000);
       expect(service.visibleAlerts().length).toBe(1);
-      vi.advanceTimersByTime(5000);
-      expect(service.visibleAlerts().length).toBe(0);
     });
 
     it('should NOT auto-dismiss when autoDismissMs is 0', () => {

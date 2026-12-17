@@ -14,8 +14,18 @@
 }
 
 .section {
+  position: relative;
   overflow-x: auto;
   padding-block: var(--adb-spacing-sm) var(--adb-spacing-md);
+}
+
+/* Over the table, which stays in place while the new order loads. */
+.sorting-state {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  display: grid;
+  place-items: center;
 }
 
 .statistics-table {
@@ -29,6 +39,10 @@
     padding: var(--adb-spacing-sm) var(--adb-spacing-md);
     text-align: left;
     vertical-align: top;
+  }
+
+  &.sorting tbody {
+    opacity: 0.5;
   }
 
   .number {

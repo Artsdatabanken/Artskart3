@@ -437,7 +437,7 @@ public class SearchControllerTests
     private void FacetCountsThrow(Exception exception) =>
         _facetCountServiceMock
             .Setup(s => s.GetFacetCountsAsync(It.IsAny<IObservationFilter>(), It.IsAny<IReadOnlyList<string>>(),
-                It.IsAny<IReadOnlyList<string>>(), It.IsAny<bool>(), It.IsAny<CancellationToken>()))
+                It.IsAny<IReadOnlyList<string>>(), It.IsAny<bool>(), It.IsAny<bool>(), It.IsAny<CancellationToken>()))
             .ThrowsAsync(exception);
 
     /// <summary>

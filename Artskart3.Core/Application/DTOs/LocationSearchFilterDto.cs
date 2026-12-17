@@ -40,6 +40,8 @@ public class LocationSearchFilterDto : IObservationFilter, IAreaSelection
 
     public int[]? DatasetOrgIds { get; set; }
 
+    public bool ExcludeDatasets { get; set; }
+
     public int[]? ProjectOrgIds { get; set; }
 
     public int[]? ObservationIds { get; set; }

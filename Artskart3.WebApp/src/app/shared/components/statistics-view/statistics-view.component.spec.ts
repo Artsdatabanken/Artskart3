@@ -6,10 +6,12 @@ import { TranslateModule, TranslateService } from '@ngx-translate/core';
 import { STATISTICS_FILTER_DEBOUNCE_MS, STATISTICS_PAGE_SIZE, StatisticsViewComponent } from './statistics-view.component';
 import { FilterStateService } from '../../services/filter-state/filter-state.service';
 import { SearchFilterService } from '../../services/search-filter/search-filter.service';
+import { ViewPreferencesService } from '../../services/view-preferences/view-preferences.service';
 import { StatisticsOverviewDto, StatisticsSpeciesDto, StatisticsSpeciesPageDto } from '../../types/api.types';
 
 const OVERVIEW_URL = '/api/Statistics/Overview';
 const SPECIES_URL = '/api/Statistics/Species';
+const STATISTICS_SECTIONS_KEY = 'artskart.statistics.openSections';
 /** One full page and part of the next. */
 const TOTAL = STATISTICS_PAGE_SIZE + 10;
 
@@ -37,11 +39,23 @@ describe('StatisticsViewComponent', () => {
 
   const text = (): string => fixture.nativeElement.textContent.replace(/\s+/g, ' ');
   const tables = (): HTMLTableElement[] => [...fixture.nativeElement.querySelectorAll('table')];
+  const accordionItems = (): (HTMLElement & { open: boolean })[] => {
+    const root = fixture.nativeElement as HTMLElement;
+    return [...root.querySelectorAll<HTMLElement & { open: boolean }>('adb-accordion-item')];
+  };
   const bodyRows = (table: HTMLTableElement): string[][] =>
     [...table.querySelectorAll('tbody tr')].map((row) => [...row.querySelectorAll('td')].map((cell) => cell.textContent!.trim()));
 
   function speciesRequest(): TestRequest {
     return httpTesting.expectOne((r) => r.url === SPECIES_URL);
+  }
+
+  /** Waits out the filter debounce until the request is sent. */
+  function nextRequest(url: string): Promise<TestRequest> {
+    return vi.waitFor(() => {
+      fixture.detectChanges();
+      return httpTesting.expectOne((r) => r.url === url);
+    });
   }
 
   async function respond(overviewResponse: StatisticsOverviewDto, species: StatisticsSpeciesPageDto): Promise<void> {
@@ -52,6 +66,7 @@ describe('StatisticsViewComponent', () => {
   }
 
   beforeEach(async () => {
+    localStorage.removeItem(STATISTICS_SECTIONS_KEY);
     await TestBed.configureTestingModule({
       imports: [StatisticsViewComponent, TranslateModule.forRoot()],
       schemas: [CUSTOM_ELEMENTS_SCHEMA],
@@ -65,7 +80,7 @@ describe('StatisticsViewComponent', () => {
 
     fixture.detectChanges();
     httpTesting.match('/api/Lookup/Categories').forEach((r) =>
-      r.flush([{ id: 1, name: 'Rødliste', categories: [{ id: 5, code: 'NT', name: 'Nær truet' }] }]),
+      r.flush([{ id: 1, name: 'Rødliste', categories: [{ id: 6, code: 'LC' }, { id: 5, code: 'NT', name: 'Nær truet' }] }]),
     );
     httpTesting.match('/api/Lookup/Institutions').forEach((r) => r.flush([{ id: 7, name: 'Birdlife Norge' }]));
     httpTesting.match('/api/Lookup/TaxonGroups').forEach((r) =>
@@ -84,6 +99,19 @@ describe('StatisticsViewComponent', () => {
     expect(overviewRequest.request.body).toEqual(TestBed.inject(SearchFilterService).observationFilter());
     expect(species.request.params.get('skip')).toBe('0');
     expect(species.request.params.get('take')).toBe(String(STATISTICS_PAGE_SIZE));
+  });
+
+  it('opens only species by default and remembers sections the user opens', () => {
+    const [species, years, institutions, taxonGroups] = accordionItems();
+
+    expect([species.open, years.open, institutions.open, taxonGroups.open]).toEqual([true, false, false, false]);
+
+    years.open = true;
+    years.dispatchEvent(new Event('toggle', { bubbles: true }));
+    fixture.detectChanges();
+
+    expect(TestBed.inject(ViewPreferencesService).openStatisticsSections()).toEqual(new Set(['species', 'years']));
+    expect(localStorage.getItem(STATISTICS_SECTIONS_KEY)).toBe(JSON.stringify(['species', 'years']));
   });
 
   it('shows each species with its names, category and count', async () => {
@@ -130,10 +158,7 @@ describe('StatisticsViewComponent', () => {
     await fixture.whenStable();
 
     TestBed.inject(FilterStateService).toggleCategory(5);
-    await filterSettled();
-    fixture.detectChanges();
-
-    httpTesting.expectOne((r) => r.url === OVERVIEW_URL);
+    await nextRequest(OVERVIEW_URL);
     expect(speciesRequest().request.params.get('skip')).toBe('0');
   });
 
@@ -145,10 +170,7 @@ describe('StatisticsViewComponent', () => {
     fixture.detectChanges();
     httpTesting.expectNone((r) => r.url === OVERVIEW_URL);
 
-    await filterSettled();
-    fixture.detectChanges();
-
-    const request = httpTesting.expectOne((r) => r.url === OVERVIEW_URL);
+    const request = await nextRequest(OVERVIEW_URL);
     expect(request.request.body.categoryIds).toEqual(expect.arrayContaining([5, 6]));
   });
 
@@ -222,6 +244,84 @@ describe('StatisticsViewComponent', () => {
     ]);
   });
 
+  describe('sorting', () => {
+    function clickHeader(table: number, column: number): HTMLButtonElement {
+      const button = tables()[table].querySelectorAll('thead th')[column].querySelector('button')!;
+      button.focus();
+      button.click();
+      fixture.detectChanges();
+      return button;
+    }
+
+    it('asks the API for the species in the new order and keeps the table while it loads', async () => {
+      await respond(overview(), { total: TOTAL, species: speciesRows(1, STATISTICS_PAGE_SIZE) });
+
+      const button = clickHeader(0, 0);
+
+      const request = speciesRequest();
+      expect(request.request.params.get('sortBy')).toBe('PopularName');
+      expect(request.request.params.get('descending')).toBe('false');
+      expect(request.request.params.get('skip')).toBe('0');
+      expect(bodyRows(tables()[0]).length).toBe(STATISTICS_PAGE_SIZE);
+      expect(document.activeElement).toBe(button);
+
+      request.flush({ total: 1, species: speciesRows(50, 1) });
+      await fixture.whenStable();
+      expect(bodyRows(tables()[0])[0][0]).toBe('art 50');
+      httpTesting.expectNone((r) => r.url === OVERVIEW_URL);
+    });
+
+    it('loads more species in the same order', async () => {
+      await respond(overview(), { total: TOTAL, species: speciesRows(1, STATISTICS_PAGE_SIZE) });
+      clickHeader(0, 2);
+      speciesRequest().flush({ total: TOTAL, species: speciesRows(1, STATISTICS_PAGE_SIZE) });
+      await fixture.whenStable();
+
+      component.loadMoreSpecies();
+
+      const { params } = speciesRequest().request;
+      expect([params.get('sortBy'), params.get('skip')]).toEqual(['Author', String(STATISTICS_PAGE_SIZE)]);
+    });
+
+    it('sorts the categories in the same order as the filter panel', async () => {
+      await respond(overview(), { total: 1, species: speciesRows(1, 1) });
+
+      clickHeader(0, 3);
+
+      const { params } = speciesRequest().request;
+      expect(params.get('sortBy')).toBe('Category');
+      expect(params.getAll('categoryOrder')).toEqual(['5', '6']);
+    });
+
+    it('sorts the short tables without asking the API', async () => {
+      await respond(
+        overview({
+          years: [
+            { year: 2026, count: 1 },
+            { year: 2025, count: 9 },
+          ],
+          institutions: [
+            { id: 8, count: 5, speciesCount: 1 },
+            { id: 7, count: 3, speciesCount: 2 },
+          ],
+          taxonGroups: [
+            { id: 1, count: 3 },
+            { id: 2, count: 1 },
+          ],
+        }),
+        { total: 0, species: [] },
+      );
+
+      clickHeader(1, 1);
+      clickHeader(2, 2);
+      clickHeader(3, 2);
+
+      expect(bodyRows(tables()[1]).map(([year]) => year)).toEqual(['2025', '2026']);
+      expect(bodyRows(tables()[2]).map(([name]) => name)).toEqual(['Birdlife Norge', '8']);
+      expect(bodyRows(tables()[3]).map(([name]) => name)).toEqual(['Sopper', 'Alger']);
+    });
+  });
+
   it('offers a retry when the statistics could not be loaded', async () => {
     fixture.detectChanges();
     httpTesting.expectOne((r) => r.url === OVERVIEW_URL).flush('Feil', { status: 503, statusText: 'Service Unavailable' });
@@ -232,6 +332,22 @@ describe('StatisticsViewComponent', () => {
     fixture.nativeElement.querySelector('.failed adb-button').click();
     fixture.detectChanges();
     httpTesting.expectOne((r) => r.url === OVERVIEW_URL);
+  });
+
+  it('hides the error while the species load again', async () => {
+    fixture.detectChanges();
+    httpTesting.expectOne((r) => r.url === OVERVIEW_URL).flush(overview());
+    speciesRequest().flush('Feil', { status: 503, statusText: 'Service Unavailable' });
+    await fixture.whenStable();
+    expect(text()).toContain('statistics.failed');
+
+    fixture.nativeElement.querySelector('.failed adb-button').click();
+    fixture.detectChanges();
+
+    expect(text()).not.toContain('statistics.failed');
+    speciesRequest().flush({ total: 1, species: speciesRows(1, 1) });
+    await fixture.whenStable();
+    expect(bodyRows(tables()[0]).length).toBe(1);
   });
 
   it('sends nothing while hidden, and catches up when shown again', async () => {
@@ -245,8 +361,7 @@ describe('StatisticsViewComponent', () => {
     httpTesting.expectNone((r) => r.url === OVERVIEW_URL || r.url === SPECIES_URL);
 
     fixture.componentRef.setInput('active', true);
-    fixture.detectChanges();
-    httpTesting.expectOne((r) => r.url === OVERVIEW_URL);
+    await nextRequest(OVERVIEW_URL);
     speciesRequest();
   });
 });

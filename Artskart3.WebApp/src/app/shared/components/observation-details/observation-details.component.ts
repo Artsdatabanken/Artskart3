@@ -17,6 +17,7 @@ import { tap } from 'rxjs';
 import { ObservationAnnotationChangeDto, ObservationDetailDto } from '@shared/types/api.types';
 import { ObservationService } from '@shared/services/observation/observation.service';
 import { LocaleDatePipe } from '@shared/pipes/locale-date.pipe';
+import { FormatNumberPipe } from '@shared/pipes/format-number.pipe';
 import { LoggingService } from '@shared/logging.service';
 import { ViewPreferencesService } from '@shared/services/view-preferences/view-preferences.service';
 import { RegistrationStatus, registrationStatusFromTags } from '@shared/helpers/registration-status/registration-status';
@@ -70,7 +71,7 @@ const MAP_SOURCES: readonly MapSource[] = [
 ];
 
 @Component({
-  imports: [TranslateModule, RegistrationMarkerComponent, RiskCategoryBadgeComponent, ObservationGalleryComponent, ImageViewerComponent],
+  imports: [TranslateModule, FormatNumberPipe, RegistrationMarkerComponent, RiskCategoryBadgeComponent, ObservationGalleryComponent, ImageViewerComponent],
   schemas: [CUSTOM_ELEMENTS_SCHEMA],
   selector: 'app-observation-details',
   host: { '[class.fill-height]': 'fillHeight()' },
@@ -115,6 +116,7 @@ export class ObservationDetailsComponent {
   private readonly logger = inject(LoggingService);
   private readonly api = inject(ObservationService);
   private readonly language = toSignal(this.translate.onLangChange);
+  readonly currentLanguage = computed(() => this.language()?.lang ?? this.translate.getCurrentLang());
   // Separate from the details so a slow or unavailable annotation service never holds them back.
   // Keyed on the loaded details, which both hosts clear while loading, so retrying the details retries this too.
   private readonly annotationLoad = rxResource({
@@ -126,7 +128,7 @@ export class ObservationDetailsComponent {
   });
   readonly annotationsFailed = computed(() => this.annotationLoad.status() === 'error');
   readonly annotations = computed<AnnotationView[]>(() => {
-    const language = this.language()?.lang ?? this.translate.getCurrentLang();
+    const language = this.currentLanguage();
     const annotations = this.annotationLoad.hasValue() ? this.annotationLoad.value() : [];
     return annotations.map((annotation) => ({
       author: annotation.author || this.translate.instant('observationDetails.annotations.unknownAuthor'),
@@ -143,7 +145,7 @@ export class ObservationDetailsComponent {
   readonly originalLinkKey = computed(() => originalLinkKey(this.detail()?.originalUrl ?? ''));
   readonly sections = computed(() => {
     const d = this.detail();
-    const language = this.language()?.lang ?? this.translate.getCurrentLang();
+    const language = this.currentLanguage();
     const row = (label: string, text: unknown, emptyKey = 'notProvided'): DetailRow =>
       text == null || text === ''
         ? { label, value: this.translate.instant(`observationDetails.${emptyKey}`), empty: true }
