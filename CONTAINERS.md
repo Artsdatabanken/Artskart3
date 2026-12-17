@@ -332,7 +332,6 @@ blob storage.
 ## Oppfølging etter flyttingen
 
 Når App Service er avviklet, kan `UseDefaultFiles`, `MapStaticAssets` og
-`MapFallbackToFile` fjernes fra `Artskart3.Api/Program.cs`. De står igjen med vilje:
-dagens App Service-utrulling legger Angular-bygget i `wwwroot` via pipelinen, og den må
-fortsette å virke til flyttingen er fullført. Container-imaget har ingen `wwwroot`, så
-kodestien er uvirksom der.
+`MapFallbackToFile` fjernes fra `Artskart3.Api/Program.cs`. De ble brukt da API-et
+serverte Angular-bygget fra `wwwroot`. Pipelinene bygger ikke lenger artefakter for App
+Service, og container-imaget har ingen `wwwroot`, så kodestien er uvirksom der.
