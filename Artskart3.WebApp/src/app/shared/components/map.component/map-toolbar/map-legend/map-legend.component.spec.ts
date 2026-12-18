@@ -17,10 +17,10 @@ import {
 
 const layer: MapLayerDto = {
   id: 1,
-  name: 'Bioseksjoner',
+  name: 'Bioseksjoner2026',
   type: 'wms',
   url: 'https://example.test/wms?',
-  layers: 'bioseksjoner',
+  layers: 'Bioklimatiske_seksjoner',
   useSingleImage: false,
   retryAfterSeconds: 0,
   opacity: 1,
@@ -40,7 +40,7 @@ describe('MapLegendComponent', () => {
     const translate = TestBed.inject(TranslateService);
     translate.setTranslation('nb', {
       mapToolbar: {
-        mapLayers: { bioseksjoner: 'Bioseksjoner' },
+        mapLayers: { bioseksjoner2026: 'Bioklimatiske seksjoner 2026' },
         legend: { imageAlt: 'Tegnforklaring for {{layer}}', imagePartAlt: 'Tegnforklaring for {{layer}}, del {{index}} av {{count}}' },
       },
     });
@@ -49,11 +49,14 @@ describe('MapLegendComponent', () => {
 
     fixture.componentRef.setInput('activeLayers', [layer]);
     fixture.detectChanges();
-    expect(alts()).toEqual(['Tegnforklaring for Bioseksjoner']);
+    expect(alts()).toEqual(['Tegnforklaring for Bioklimatiske seksjoner 2026']);
 
     fixture.componentRef.setInput('activeLayers', [{ ...layer, layers: 'a,b' }]);
     fixture.detectChanges();
-    expect(alts()).toEqual(['Tegnforklaring for Bioseksjoner, del 1 av 2', 'Tegnforklaring for Bioseksjoner, del 2 av 2']);
+    expect(alts()).toEqual([
+      'Tegnforklaring for Bioklimatiske seksjoner 2026, del 1 av 2',
+      'Tegnforklaring for Bioklimatiske seksjoner 2026, del 2 av 2',
+    ]);
   });
 
   it('åpner og lukker med knappen, uavhengig av de andre menyene', async () => {
@@ -150,7 +153,7 @@ describe('MapLegendComponent', () => {
     fixture.detectChanges();
     const image = element.querySelector<HTMLImageElement>('.map-legend-image')!;
     expect(new URL(image.src).searchParams.get('REQUEST')).toBe('GetLegendGraphic');
-    expect(element.querySelector('.map-legend-layer-heading')?.textContent).toContain('mapToolbar.mapLayers.bioseksjoner');
+    expect(element.querySelector('.map-legend-layer-heading')?.textContent).toContain('mapToolbar.mapLayers.bioseksjoner2026');
 
     image.dispatchEvent(new Event('error'));
     fixture.detectChanges();

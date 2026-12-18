@@ -613,8 +613,9 @@
     "mapLayers": {
       "admGrenser": "Administrative boundaries",
       "vern": "Protected areas",
-      "bioseksjoner": "Bioclimatic sections",
-      "biosoner": "Bioclimatic zones",
+      "bioseksjoner2026": "Bioclimatic Sections 2026",
+      "biosoner2026": "Bioclimatic Zones 2026",
+      "bioregioner2026": "Bioclimatic Regions 2026",
       "eiendomskart": "Property",
       "maritimeGrenser": "Maritime boundaries"
     },
