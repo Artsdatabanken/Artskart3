@@ -86,6 +86,30 @@ describe('ShareFilterDialogComponent', () => {
     expect(el().querySelector('[aria-live]')?.textContent?.trim()).toBe('shareFilter.copiedAnnouncement');
   });
 
+  it('shares the link using the native share button in the footer', async () => {
+    const originalShare = Object.getOwnPropertyDescriptor(navigator, 'share');
+    Object.defineProperty(navigator, 'share', { value: () => Promise.resolve(), configurable: true });
+    const share = vi.spyOn(navigator, 'share');
+    vi.stubGlobal('matchMedia', (query: string) => ({ matches: query === '(pointer: coarse)' }));
+    onTestFinished(() => {
+      share.mockRestore();
+      if (originalShare) Object.defineProperty(navigator, 'share', originalShare);
+      else Reflect.deleteProperty(navigator, 'share');
+      vi.unstubAllGlobals();
+    });
+
+    fixture.destroy();
+    fixture = TestBed.createComponent(ShareFilterDialogComponent);
+    await open();
+
+    const button = el().querySelector<HTMLElement>('.modal-footer adb-icon-button');
+    expect(button).not.toBeNull();
+    expect(button?.getAttribute('aria-label')).toBe('shareFilter.shareVia');
+    button?.click();
+
+    expect(share).toHaveBeenCalledWith({ title: undefined, url: 'https://artskart.test/?filter=%7B%7D' });
+  });
+
   it('focuses and selects the link when the dialog opens', async () => {
     await open();
     await new Promise((resolve) => setTimeout(resolve, 0));
