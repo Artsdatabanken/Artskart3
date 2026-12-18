@@ -1,6 +1,6 @@
 # Artskart3.Workers
 
-Bakgrunnstjeneste for Artskart3 som kjører planlagte jobber via **Hangfire**. Deployed som en egen Azure App Service.
+Bakgrunnstjeneste for Artskart3 som kjører planlagte jobber via **Hangfire**. Kjører som en egen container i Azure Container Apps, se [CONTAINERS.md](../CONTAINERS.md).
 
 ## Jobber
 

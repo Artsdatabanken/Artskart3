@@ -485,16 +485,13 @@ try
 
     logger.LogInformation("Building application pipeline...");
 
-    // CORS must be early in the pipeline - before controllers and static files
+    // CORS must be early in the pipeline - before controllers
     app.UseCors();
 
     app.UseAuthentication();
 
     app.UseRouting();
     app.UseRateLimiter();
-
-    app.UseDefaultFiles();
-    app.MapStaticAssets();
 
     if (app.Environment.IsDevelopment())
     {
@@ -538,8 +535,6 @@ try
     app.MapControllers()
         .RequireAuthorization()
         .AsBffApiEndpoint();
-
-    app.MapFallbackToFile("/index.html");
 
     logger.LogInformation("Application Started Successfully");
 
