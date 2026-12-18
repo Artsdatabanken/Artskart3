@@ -1,9 +1,9 @@
 <app-modal
   [open]="open()"
   [title]="'shareFilter.title' | translate"
-  variant="prompt"
+  [variant]="step() === 'link' ? 'info' : 'prompt'"
   [confirmLabel]="confirmLabel() | translate"
-  [cancelLabel]="(step() === 'link' ? 'common.close' : 'common.cancel') | translate"
+  [cancelLabel]="'common.cancel' | translate"
   [confirmDisabled]="step() === 'save' && !name().trim()"
   [loading]="saving()"
   (modalConfirm)="onConfirm()"
@@ -33,11 +33,6 @@
         @if (copyFailed()) {
           <p class="hint copy-failed" role="alert">{{ 'shareFilter.copyFailed' | translate }}</p>
         }
-        @if (canShareNatively) {
-          <adb-button class="native-share" variant="secondary" size="sm" (click)="shareNatively()">
-            {{ 'shareFilter.shareVia' | translate }}
-          </adb-button>
-        }
         <span class="sr-only" aria-live="polite">{{ copied() ? ('shareFilter.copiedAnnouncement' | translate) : '' }}</span>
       }
       @case ('save') {
@@ -60,5 +55,16 @@
         <p class="hint">{{ 'shareFilter.tooLongLogin' | translate }}</p>
       }
     }
+  }
+  @if (open() && step() === 'link' && canShareNatively) {
+    <adb-icon-button
+      modalFooterAction
+      variant="secondary"
+      size="md"
+      [attr.aria-label]="'shareFilter.shareVia' | translate"
+      (click)="shareNatively()"
+    >
+      <adb-icon name="ios-share" aria-hidden="true" />
+    </adb-icon-button>
   }
 </app-modal>

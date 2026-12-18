@@ -36,6 +36,7 @@
         {{ cancelLabel() }}
       </adb-button>
       }
+      <ng-content select="[modalFooterAction]"></ng-content>
       <adb-button
         variant="primary"
         [attr.color]="confirmColor()"

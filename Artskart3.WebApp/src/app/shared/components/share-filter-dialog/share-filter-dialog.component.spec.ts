@@ -86,6 +86,52 @@ describe('ShareFilterDialogComponent', () => {
     expect(el().querySelector('[aria-live]')?.textContent?.trim()).toBe('shareFilter.copiedAnnouncement');
   });
 
+  it('shares the link using the native share button in the footer', async () => {
+    const originalShare = Object.getOwnPropertyDescriptor(navigator, 'share');
+    Object.defineProperty(navigator, 'share', { value: () => Promise.resolve(), configurable: true });
+    const share = vi.spyOn(navigator, 'share');
+    vi.stubGlobal('matchMedia', (query: string) => ({ matches: query === '(pointer: coarse)' }));
+    onTestFinished(() => {
+      share.mockRestore();
+      if (originalShare) Object.defineProperty(navigator, 'share', originalShare);
+      else Reflect.deleteProperty(navigator, 'share');
+      vi.unstubAllGlobals();
+    });
+
+    fixture.destroy();
+    fixture = TestBed.createComponent(ShareFilterDialogComponent);
+    await open();
+
+    const button = el().querySelector<HTMLElement>('.modal-footer adb-icon-button');
+    expect(button).not.toBeNull();
+    expect(button?.getAttribute('aria-label')).toBe('shareFilter.shareVia');
+    button?.click();
+
+    expect(share).toHaveBeenCalledWith({ title: undefined, url: 'https://artskart.test/?filter=%7B%7D' });
+  });
+
+  it('focuses and selects the link when the dialog opens', async () => {
+    await open();
+    await new Promise((resolve) => setTimeout(resolve, 0));
+
+    const input = linkInput();
+    expect(input).not.toBeNull();
+    expect(document.activeElement).toBe(input);
+    expect(input?.selectionStart).toBe(0);
+    expect(input?.selectionEnd).toBe(input?.value.length);
+  });
+
+  it('closes the link dialog using the header button', async () => {
+    await open();
+
+    expect(footerButtons()).toHaveLength(1);
+    const closeButton = el().querySelector<HTMLButtonElement>('.modal-header button');
+    expect(closeButton?.getAttribute('aria-label')).toBe('common.close');
+    closeButton?.click();
+
+    expect(fixture.componentInstance.open()).toBe(false);
+  });
+
   it('asks the user to copy by hand when the browser refuses the clipboard', async () => {
     writeText.mockRejectedValue(new Error('NotAllowedError'));
     await open();
@@ -114,6 +160,8 @@ describe('ShareFilterDialogComponent', () => {
       savedFilterService.create.mockReturnValue(of(saved));
       await open();
       expect(linkInput()).toBeNull();
+      expect(el().querySelector('.modal-header button')).toBeNull();
+      expect(footerButtons()).toHaveLength(2);
 
       const name = el().querySelector('#share-filter-name-input') as HTMLInputElement;
       name.value = '  Fugler i Oslo ';
@@ -123,6 +171,8 @@ describe('ShareFilterDialogComponent', () => {
 
       expect(savedFilterService.create).toHaveBeenCalledWith('Fugler i Oslo', false);
       expect(linkInput()?.value).toBe('https://artskart.test/?savedFilter=abc');
+      expect(el().querySelector('.modal-header button')).not.toBeNull();
+      expect(footerButtons()).toHaveLength(1);
     });
 
     it('keeps the name field when saving fails', async () => {
