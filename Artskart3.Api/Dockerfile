@@ -5,9 +5,8 @@
 # Artskart3.WebApp/Dockerfile.
 #
 # MERK: Program.cs serverer fortsatt statiske filer fra wwwroot hvis de finnes.
-# Det er med vilje - dagens App Service-utrulling legger Angular-bygget der via
-# pipelinen, og den må fortsette å virke til flyttingen er fullført. Imaget her
-# har ingen wwwroot, så kodestien er uvirksom i container.
+# Imaget her har ingen wwwroot, så kodestien er uvirksom i container. Se
+# "Oppfølging etter flyttingen" i CONTAINERS.md.
 
 FROM mcr.microsoft.com/dotnet/sdk:10.0 AS backend
 WORKDIR /src
