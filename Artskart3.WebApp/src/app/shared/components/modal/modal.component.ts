@@ -88,12 +88,10 @@ export class ModalComponent {
     const dialog = this.dialogRef()?.nativeElement;
     if (!dialog) return;
 
-    const focusable = dialog.querySelectorAll<HTMLElement>(
-      'input, button, [tabindex]:not([tabindex="-1"]), adb-button, textarea, select',
-    );
-    if (focusable.length > 0) {
-      focusable[0].focus();
-    }
+    const selector = 'input, button, [tabindex]:not([tabindex="-1"]), adb-button, textarea, select';
+    const first = dialog.querySelector<HTMLElement>('.modal-body')?.querySelector<HTMLElement>(selector)
+      ?? dialog.querySelector<HTMLElement>(selector);
+    first?.focus();
   }
 
   private trapFocus(event: KeyboardEvent): void {

@@ -98,6 +98,13 @@ describe('ModalComponent', () => {
     expect(el().querySelector('.modal-close-btn')).toBeTruthy();
   });
 
+  it('focuses the close button when the body has no focusable elements', async () => {
+    await setup('info', true);
+    await new Promise((resolve) => setTimeout(resolve, 0));
+
+    expect(document.activeElement).toBe(el().querySelector('.modal-close-btn'));
+  });
+
   it('should not show close X button for prompt variant', async () => {
     await setup('prompt', true);
     expect(el().querySelector('.modal-close-btn')).toBeNull();

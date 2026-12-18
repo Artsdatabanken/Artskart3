@@ -86,6 +86,17 @@ describe('ShareFilterDialogComponent', () => {
     expect(el().querySelector('[aria-live]')?.textContent?.trim()).toBe('shareFilter.copiedAnnouncement');
   });
 
+  it('focuses and selects the link when the dialog opens', async () => {
+    await open();
+    await new Promise((resolve) => setTimeout(resolve, 0));
+
+    const input = linkInput();
+    expect(input).not.toBeNull();
+    expect(document.activeElement).toBe(input);
+    expect(input?.selectionStart).toBe(0);
+    expect(input?.selectionEnd).toBe(input?.value.length);
+  });
+
   it('closes the link dialog using the header button', async () => {
     await open();
 
