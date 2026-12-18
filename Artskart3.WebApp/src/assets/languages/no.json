@@ -281,7 +281,8 @@
     "close": "Lukk",
     "cancel": "Avbryt",
     "required": "(Må fylles ut)",
-    "date": "Dato"
+    "date": "Dato",
+    "sorting": "Sorterer {{column}}"
   },
   "baseLayout": {
     "searchPlaceholder": "Søk etter art"
@@ -371,7 +372,8 @@
   },
   "galleryView": {
     "showObservation": "Vis funn",
-    "noResults": "Valgt filter har ingen bilder"
+    "noResults": "Utvalget inneholder ingen registreringer med bilder.",
+    "imageCount": "{{withImages}} funn av {{total}} har bilder."   
   },
   "autocomplete": {
     "resultCount": "Treff: {{count}}",
@@ -513,6 +515,8 @@
     "otherProperties": "Andre egenskaper",
     "project": "Prosjekt",
     "dataset": "Datasett",
+    "excludedDataset": "Ekskludert datasett",
+    "excludedDatasetShort": "Ekskl. Datasett",
     "catalogNumber": "Id / katalognummer",
     "restrictedArea": "Verneområde",
     "cadastralUnit": "Gårds- og bruksnummer",
@@ -849,6 +853,7 @@
   "filterLink": {
     "dropped": "Noen filtre i lenken finnes ikke, og treffene kan avvike: {{names}}",
     "bookmarkNotFound": "Filteret fra lenken finnes ikke lenger.",
+    "oldObservationId": "Funnet i lenken kan ikke vises, fordi lenken bruker en gammel id.",
     "failed": "Filteret i lenken kunne ikke hentes, oppdater for å prøve igjen.",
     "unreadable": "Filteret i lenken kunne ikke leses.",
     "fields": {
@@ -900,6 +905,7 @@
       "coordinatePrecision": "Koordinatpresisjon",
       "period": "Tidsperiode",
       "datasetOrgIds": "Datasett",
+      "excludeDatasets": "Ekskluderte datasett",
       "projectOrgIds": "Prosjekt",
       "observationIds": "Id / katalognummer",
       "withImages": "Bilde",

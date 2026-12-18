@@ -1,4 +1,4 @@
-import { Component, inject, CUSTOM_ELEMENTS_SCHEMA, effect, untracked, OnDestroy } from '@angular/core';
+import { Component, computed, inject, CUSTOM_ELEMENTS_SCHEMA, effect, signal, untracked, OnDestroy } from '@angular/core';
 import { rxResource } from '@angular/core/rxjs-interop';
 import { TranslateModule, TranslateService } from '@ngx-translate/core';
 import { ExportService } from '../../shared/services/export/export.service';
@@ -8,11 +8,14 @@ import { CsvExportJobDto, CSV_EXPORT_STATUS } from '../../shared/types/api.types
 import { LocaleDateTimePipe } from '../../shared/pipes/locale-date-time.pipe';
 import { FormatFileSizePipe } from '../../shared/pipes/format-file-size.pipe';
 import { apiErrorMessage } from '../../shared/utils/api-error';
+import { SortHeaderComponent } from '../../shared/components/sort-header/sort-header.component';
+import { localeFromLanguage } from '../../shared/helpers/locale/locale';
+import { TableSort, sortRows } from '../../shared/helpers/table-sort/table-sort';
 import { SavedFiltersTableComponent } from './saved-filters-table/saved-filters-table.component';
 
 @Component({
   selector: 'app-mitt-artskart',
-  imports: [LocaleDateTimePipe, FormatFileSizePipe, TranslateModule, SavedFiltersTableComponent],
+  imports: [LocaleDateTimePipe, FormatFileSizePipe, TranslateModule, SavedFiltersTableComponent, SortHeaderComponent],
   schemas: [CUSTOM_ELEMENTS_SCHEMA],
   templateUrl: './mitt-artskart.component.html',
   styleUrls: ['./data-table.css', './mitt-artskart.component.css'],
@@ -28,6 +31,21 @@ export class MittArtskartComponent implements OnDestroy {
     params: () => this.authService.sessionResolved() ? this.authService.session() : undefined,
     stream: () => this.exportService.getHistory(),
   });
+
+  readonly sort = signal<TableSort<'date' | 'name' | 'fileSize'>>({ column: 'date', descending: true });
+
+  readonly jobs = computed(() =>
+    sortRows(
+      this.historyResource.hasValue() ? this.historyResource.value() : [],
+      this.sort(),
+      (job, column) => {
+        if (column === 'name') return this.baseName(job);
+        // Exports without a file have size 0, which is shown as blank.
+        return column === 'fileSize' ? job.fileSize || null : Date.parse(job.createdAt ?? '');
+      },
+      localeFromLanguage(this.translate.currentLang),
+    ),
+  );
 
   constructor() {
     effect(() => {
@@ -58,7 +76,7 @@ export class MittArtskartComponent implements OnDestroy {
   }
 
   getExportName(job: CsvExportJobDto): string {
-    const baseName = job.name ?? this.translate.instant('mittArtskart.exportBaseName', { id: job.id });
+    const baseName = this.baseName(job);
     if (job.status === CSV_EXPORT_STATUS.Processing && (job.totalRows ?? 0) > 0) {
       // Note: maxes out at "95%" as it takes few seconds from the file is finished procesing and it is uploaded to blob storage
       const percent = Math.min(Math.round(((job.rowsProcessed ?? 0) / job.totalRows!) * 100), 95);
@@ -68,6 +86,10 @@ export class MittArtskartComponent implements OnDestroy {
       return this.translate.instant('mittArtskart.exportPending', { name: baseName });
     }
     return baseName;
+  }
+
+  private baseName(job: CsvExportJobDto): string {
+    return job.name ?? this.translate.instant('mittArtskart.exportBaseName', { id: job.id });
   }
 
   getFileName(job: CsvExportJobDto, extension: string): string {

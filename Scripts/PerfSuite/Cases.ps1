@@ -325,7 +325,7 @@ function New-PerfCaseMatrix {
     # Eget lag av samme grunn som matrikkelen - se New-PerfHistoricalAreaDimension.
     #
     # Historiske omraader gaar utenom begge tellebufferne og minnelageret for
-    # polygoner, og slaas opp via lokasjonene i HistoricalAreaLocation. De har alltid
+    # polygoner, og slaas opp via lokasjonene i LocationAreas. De har alltid
     # RECOMPILE, fordi et fylke har flere hundre ganger saa mange lokasjoner som en
     # kommune. Kombinasjonene er valgt etter kodestiene det treffer:
     #   omraade     omraadet blir en egen gren ved siden av de gjeldende omraadene,
@@ -803,6 +803,27 @@ function New-PerfEndpointMatrix {
         $m.Add(@{ Endpoint = 'ObservationImages'; Variant = 'side50'
                   Path = '/api/Search/ObservationImages'
                   Extra = @{ pageNumber = 50; resultsPerPage = 25 } })
+
+        # Sortering av listevisningen. Eldst først leser de samme indeksene baklengs, men
+        # starter i gamle, spredte data.
+        $m.Add(@{ Endpoint = 'Observation'; Variant = 'eldst'
+                  Path = '/api/Search/Observation'
+                  Extra = @{ pageNumber = 1; resultsPerPage = $ResultsPerPage
+                             sort = @{ column = 'Date'; descending = $false } }
+                  Layers = @('enkelt', 'matrikkel', 'historisk', 'egendefinert', 'skjult', 'sjelden') })
+
+        # De andre kolonnene leser alle treffene, høyst MaxSortableObservations. Én kolonne
+        # per oppslagstabell: takson, indekstabellen og funndetaljene. Uten filter er det for
+        # mange treff, og da måles det å finne ut av det. Rekkefølgen holdes i minnet i ti
+        # minutter per filter, så bare første kall måler databasen.
+        foreach ($kolonne in @('PopularName', 'Municipality', 'Collector')) {
+            $m.Add(@{ Endpoint = 'Observation'; Variant = "sortert-$($kolonne.ToLowerInvariant())"
+                      Path = '/api/Search/Observation'
+                      Extra = @{ pageNumber = 1; resultsPerPage = $ResultsPerPage
+                                 sort = @{ column = $kolonne; descending = $false } }
+                      CaseKeys = @('ingen-filter', 'kommune:tung', 'kommune:lett', 'taksongruppe:tung', 'fylke:tung', 'atferd:tung', 'atferd:lett') + (Get-PerfDirectClusterCaseKeys)
+                      Runs = 1 })
+        }
     }
 
     # LOKASJONSUTSNITT PER NIVAA

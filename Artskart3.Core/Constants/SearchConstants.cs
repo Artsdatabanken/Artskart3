@@ -49,6 +49,10 @@ public static class SearchConstants
     // hører til eksportendepunktet.
     public const int MaxObservationSkip = 100000;
 
+    // Høyeste antall funn listevisningen kan sorteres på andre kolonner enn dato for.
+    // Samme tall som MAX_SORTABLE_OBSERVATIONS i frontend.
+    public const int MaxSortableObservations = 100000;
+
     // Artstabellen i statistikkfanen.
     public const int DefaultStatisticsSpeciesPageSize = 50;
     public const int MaxStatisticsSpeciesPageSize = 500;
@@ -67,8 +71,8 @@ public static class SearchConstants
     // Matrikkelenheter slås opp én og én mot Kartverket.
     public const int MaxCadastralUnitFilterSize = 20;
 
-    // Hvert historisk område er lokasjonene sine i HistoricalAreaLocation. Alle 443 i
-    // ett filter gir en delspørring på 12,6 millioner rader, kompilert på nytt hver gang.
+    // Hvert historisk område er lokasjonene sine i LocationAreas. Alle 443 i ett filter
+    // gir en delspørring på 13,6 millioner rader, kompilert på nytt hver gang.
     public const int MaxHistoricalAreaFilterSize = 20;
 
     // Et håndtegnet polygon har sjelden mer enn noen titalls hjørner. Grensen hindrer

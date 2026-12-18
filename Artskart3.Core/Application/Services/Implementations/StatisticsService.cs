@@ -2,6 +2,7 @@ using System.Security.Cryptography;
 using System.Text.Json;
 using Artskart3.Core.Application.DTOs;
 using Artskart3.Core.Application.Services.Interfaces;
+using Artskart3.Core.Domain.Enums;
 using Artskart3.Core.Domain.RepositoryInterfaces;
 using Microsoft.Extensions.Caching.Memory;
 
@@ -23,6 +24,7 @@ public class StatisticsService : IStatisticsService
         FacetCountCacheDimensions.All.Single(f => f.DimensionId == FacetDimensionIds.Institution);
 
     private static readonly TimeSpan SpeciesCacheDuration = TimeSpan.FromMinutes(10);
+    private static readonly TimeSpan TaxonNameRanksCacheDuration = TimeSpan.FromHours(1);
 
     private readonly IFacetCountService _facetCounts;
     private readonly IFacetCountCacheService _facetCache;
@@ -106,9 +108,11 @@ public class StatisticsService : IStatisticsService
 
     /// <inheritdoc />
     public async Task<StatisticsSpeciesPageDto> GetSpeciesAsync(
-        IObservationFilter filter, int skip, int take, CancellationToken cancellationToken = default)
+        IObservationFilter filter, int skip, int take, StatisticsSpeciesSort? sort = null,
+        CancellationToken cancellationToken = default)
     {
         var species = await SpeciesCountsAsync(filter, cancellationToken);
+        if (sort != null) species = await SortAsync(species, sort, cancellationToken);
 
         var page = species.Skip(skip).Take(take).ToList();
         var names = await _repository.GetSpeciesNamesAsync(page.Select(s => s.TaxonId).ToList(), cancellationToken);
@@ -174,6 +178,54 @@ public class StatisticsService : IStatisticsService
         });
 
         return species;
+    }
+
+    /// <summary>
+    /// Sorteringen er stabil, så arter med samme verdi beholder rekkefølgen med flest
+    /// registreringer først.
+    /// </summary>
+    private async Task<IReadOnlyList<SpeciesCount>> SortAsync(
+        IReadOnlyList<SpeciesCount> species, StatisticsSpeciesSort sort, CancellationToken cancellationToken)
+    {
+        switch (sort.Column)
+        {
+            case StatisticsSpeciesSortColumn.Count:
+                return sort.Descending ? species : species.OrderBy(s => s.Count).ThenBy(s => s.TaxonId).ToList();
+
+            case StatisticsSpeciesSortColumn.Category:
+                var categoryRanks = (sort.CategoryOrder ?? []).Distinct()
+                    .Select((id, index) => (id, index))
+                    .ToDictionary(c => c.id, c => c.index);
+                return ByRank(s => s.CategoryId is { } id && categoryRanks.TryGetValue(id, out var rank) ? rank : null);
+
+            default:
+                var nameRanks = await TaxonNameRanksAsync(sort.Column, cancellationToken);
+                return ByRank(s => nameRanks.TryGetValue(s.TaxonId, out var rank) ? rank : null);
+        }
+
+        List<SpeciesCount> ByRank(Func<SpeciesCount, int?> rankOf)
+        {
+            var blankLast = species.OrderBy(s => rankOf(s) is null);
+            return (sort.Descending ? blankLast.ThenByDescending(rankOf) : blankLast.ThenBy(rankOf)).ToList();
+        }
+    }
+
+    private async Task<IReadOnlyDictionary<int, int>> TaxonNameRanksAsync(
+        StatisticsSpeciesSortColumn column, CancellationToken cancellationToken)
+    {
+        var cacheKey = $"statistics_taxon_name_ranks_{column}";
+        if (_cache.TryGetValue(cacheKey, out IReadOnlyDictionary<int, int>? cached))
+            return cached!;
+
+        IReadOnlyDictionary<int, int> ranks = await _repository.GetTaxonNameRanksAsync(column, cancellationToken);
+        _cache.Set(cacheKey, ranks, new MemoryCacheEntryOptions
+        {
+            AbsoluteExpirationRelativeToNow = TaxonNameRanksCacheDuration,
+            Size = ranks.Count * 32L + 256,
+            Priority = CacheItemPriority.Low,
+        });
+
+        return ranks;
     }
 
     /// <summary>

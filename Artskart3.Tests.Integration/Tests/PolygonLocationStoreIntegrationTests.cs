@@ -63,6 +63,9 @@ public class PolygonLocationStoreIntegrationTests : IAsyncLifetime
     /// <summary>Forfaderen hierarkiraden peker paa.</summary>
     private const int TaksonForfader = 986104;
 
+    /// <summary>Datasettet til det ene synlige funnet av TaksonA på den sensitive ruta.</summary>
+    private const int Datasett = 986105;
+
     private const int Rutenett = 25833;
 
     private const string Matrikkelnummer = "1101-1/2";
@@ -157,6 +160,25 @@ public class PolygonLocationStoreIntegrationTests : IAsyncLifetime
         baresTaksonB.Select(p => p.LocationId).Should().NotContain(_sensitivRute.Id);
     }
 
+    /// <summary>
+    /// Alle funnene på myra mangler datasett, og skal være med når datasettet utelates.
+    /// </summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Datasett_gir_begge_stier_samme_polygoner(bool utelat)
+    {
+        var treff = await AssertSammeSomDatabasenAsync(new LocationSearchFilterDto
+        {
+            TaxonIds = [TaksonA],
+            IncludeDescendantTaxa = false,
+            DatasetOrgIds = [Datasett],
+            ExcludeDatasets = utelat,
+        });
+
+        treff.Should().Equal(utelat ? _myr.Id : _sensitivRute.Id);
+    }
+
     [Fact]
     public async Task Matrikkelenhet_gir_begge_stier_samme_polygoner()
     {
@@ -187,8 +209,7 @@ public class PolygonLocationStoreIntegrationTests : IAsyncLifetime
     [Fact]
     public async Task Historisk_omraade_gir_begge_stier_samme_polygoner()
     {
-        const int historiskOmraade = 986110;
-        await LeggTilHistoriskOmraadeAsync(historiskOmraade, _myr.Id);
+        var historiskOmraade = await HistoricalAreaSeed.AddAsync(_context, "986110", _myr.Id);
 
         try
         {
@@ -198,7 +219,7 @@ public class PolygonLocationStoreIntegrationTests : IAsyncLifetime
         }
         finally
         {
-            await _context.Set<HistoricalAreaLocation>().Where(h => h.AreaId == historiskOmraade).ExecuteDeleteAsync();
+            await HistoricalAreaSeed.RemoveAsync(_context, historiskOmraade);
         }
     }
 
@@ -209,8 +230,7 @@ public class PolygonLocationStoreIntegrationTests : IAsyncLifetime
     [Fact]
     public async Task Historisk_omraade_og_matrikkelenhet_gir_begge_stier_samme_polygoner()
     {
-        const int historiskOmraade = 986111;
-        await LeggTilHistoriskOmraadeAsync(historiskOmraade, _sensitivRute.Id);
+        var historiskOmraade = await HistoricalAreaSeed.AddAsync(_context, "986111", _sensitivRute.Id);
 
         try
         {
@@ -222,20 +242,19 @@ public class PolygonLocationStoreIntegrationTests : IAsyncLifetime
         }
         finally
         {
-            await _context.Set<HistoricalAreaLocation>().Where(h => h.AreaId == historiskOmraade).ExecuteDeleteAsync();
+            await HistoricalAreaSeed.RemoveAsync(_context, historiskOmraade);
         }
     }
 
     /// <summary>
-    /// Fylles HistoricalAreaLocation etter oppstart, har bare databasen lokasjonene. Et
+    /// Et område som blir historisk etter oppstart, har bare databasen lokasjonene for. Et
     /// tomt svar her ville gitt et område som kan velges, men ingen polygoner på kartet.
     /// </summary>
     [Fact]
     public async Task Historisk_omraade_lagt_til_etter_byggingen_gir_null()
     {
-        const int historiskOmraade = 986119;
         var minnelager = await MinnelagerAsync();
-        await LeggTilHistoriskOmraadeAsync(historiskOmraade, _myr.Id);
+        var historiskOmraade = await HistoricalAreaSeed.AddAsync(_context, "986119", _myr.Id);
 
         try
         {
@@ -244,15 +263,8 @@ public class PolygonLocationStoreIntegrationTests : IAsyncLifetime
         }
         finally
         {
-            await _context.Set<HistoricalAreaLocation>().Where(h => h.AreaId == historiskOmraade).ExecuteDeleteAsync();
+            await HistoricalAreaSeed.RemoveAsync(_context, historiskOmraade);
         }
-    }
-
-    private async Task LeggTilHistoriskOmraadeAsync(int areaId, int locationId)
-    {
-        await _context.Set<HistoricalAreaLocation>().Where(h => h.AreaId == areaId).ExecuteDeleteAsync();
-        _context.Set<HistoricalAreaLocation>().Add(new HistoricalAreaLocation { AreaId = areaId, LocationId = locationId });
-        await _context.SaveChangesAsync();
     }
 
     [Fact]
@@ -539,6 +551,7 @@ public class PolygonLocationStoreIntegrationTests : IAsyncLifetime
         // rutenettregelen skjulte den.
         var paaRuten = NyObservasjon(_rute, TaksonA, taxon, taxonName);
         var paaSensitiv = NyObservasjon(_sensitivRute, TaksonA, taxon, taxonName);
+        paaSensitiv.DatasetOrgId = Datasett;
         var paaMyraA = NyObservasjon(_myr, TaksonA, taxon, taxonName);
         var paaMyraB = NyObservasjon(_myr, TaksonB, taxon, taxonName);
         var utenHierarki = NyObservasjon(_myr, TaksonUtenHierarki, taxon, taxonName);

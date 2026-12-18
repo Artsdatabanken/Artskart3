@@ -281,7 +281,8 @@
     "close": "Close",
     "cancel": "Cancel",
     "required": "(Required)",
-    "date": "Date"
+    "date": "Date",
+    "sorting": "Sorting {{column}}"
   },
   "baseLayout": {
     "searchPlaceholder": "Search for species"
@@ -371,7 +372,8 @@
   },
   "galleryView": {
     "showObservation": "Show observation",
-    "noResults": "The selected filter has no images"
+    "noResults": "The selected filter has no images",
+    "imageCount": "{{withImages}} observations of {{total}} have images."
   },
   "autocomplete": {
     "resultCount": "Results: {{count}}",
@@ -513,6 +515,8 @@
     "otherProperties": "Other properties",
     "project": "Project",
     "dataset": "Dataset",
+    "excludedDataset": "Excluded dataset",
+    "excludedDatasetShort": "Excl. Dataset",
     "catalogNumber": "Id / catalog number",
     "restrictedArea": "Protected area",
     "cadastralUnit": "Property number",
@@ -849,6 +853,7 @@
   "filterLink": {
     "dropped": "Some filters in the link don't exist, and the results may differ: {{names}}",
     "bookmarkNotFound": "The filter from the link no longer exists.",
+    "oldObservationId": "The observation in the link can't be shown, because the link uses an old ID.",
     "failed": "The filter in the link couldn't be loaded, refresh to try again.",
     "unreadable": "The filter in the link couldn't be read.",
     "fields": {
@@ -900,6 +905,7 @@
       "coordinatePrecision": "Coordinate Precision",
       "period": "Time period",
       "datasetOrgIds": "Dataset",
+      "excludeDatasets": "Excluded datasets",
       "projectOrgIds": "Project",
       "observationIds": "Id / catalog number",
       "withImages": "Image",

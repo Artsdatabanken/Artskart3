@@ -9,7 +9,8 @@ public interface IStatisticsService
     Task<StatisticsOverviewDto> GetOverviewAsync(
         IObservationFilter filter, CancellationToken cancellationToken = default);
 
-    /// <summary>Én side av artene, flest registreringer først.</summary>
+    /// <summary>Én side av artene. Uten sortering kommer de med flest registreringer først.</summary>
     Task<StatisticsSpeciesPageDto> GetSpeciesAsync(
-        IObservationFilter filter, int skip, int take, CancellationToken cancellationToken = default);
+        IObservationFilter filter, int skip, int take, StatisticsSpeciesSort? sort = null,
+        CancellationToken cancellationToken = default);
 }

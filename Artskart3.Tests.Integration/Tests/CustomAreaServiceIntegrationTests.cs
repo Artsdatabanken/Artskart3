@@ -9,6 +9,7 @@ using Microsoft.Extensions.Caching.Memory;
 using Microsoft.Extensions.Logging.Abstractions;
 using NetTopologySuite.IO;
 using AreaType = Artskart3.Core.Domain.Enums.AreaType;
+using Geometry = NetTopologySuite.Geometries.Geometry;
 
 namespace Artskart3.Tests.Integration.Tests;
 
@@ -97,6 +98,20 @@ public class CustomAreaServiceIntegrationTests : IAsyncLifetime
         await AddLocationAsync("no-area-not-listed", "POINT (910095 7910095)");
 
         (await CreateSut().GetLocationsWithoutAreasAsync([inArea.Id, noArea.Id])).Should().Equal(noArea.Id);
+        (await CreateSut().GetLocationsWithoutAreasAsync()).Should().Contain(noArea.Id).And.NotContain(inArea.Id);
+    }
+
+    [Fact]
+    public async Task GetLocationsWithoutAreasAsync_IncludesLocationsWithoutGeometry()
+    {
+        var noGeometry = await AddLocationAsync("no-geometry", "POINT (910090 7910090)");
+        await _context.Set<Location>().Where(l => l.Id == noGeometry.Id)
+            .ExecuteUpdateAsync(u => u.SetProperty(l => l.Geometry, (Geometry?)null));
+        await AddAreaAsync("inside", "POLYGON ((910010 7910010, 910060 7910010, 910060 7910060, 910010 7910060, 910010 7910010))");
+        var sut = CreateSut();
+
+        (await sut.GetLocationsWithoutAreasAsync()).Should().Contain(noGeometry.Id);
+        (await sut.GetSplitAsync(Square))!.EdgeLocationIds.Should().NotContain(noGeometry.Id);
     }
 
     /// <summary>

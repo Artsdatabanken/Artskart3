@@ -80,6 +80,17 @@ describe('FilterLinkService', () => {
     expect(alertService.showWarning).toHaveBeenCalledWith('Ikke brukt: Kvalitetsproblemer, period', { autoDismissMs: 0 });
   });
 
+  it('keeps a warning from the Artskart 2 guard when the filter of the same link is applied', async () => {
+    service.startLink();
+    service.warn('filterLink.oldObservationId');
+    service.carry([]);
+
+    await service.apply('{"taxonIds":[1]}', null);
+
+    expect(alertService.showWarning).toHaveBeenCalledExactlyOnceWith('filterLink.oldObservationId', { autoDismissMs: 0 });
+    expect(alertService.dismiss).not.toHaveBeenCalled();
+  });
+
   it('leaves the filter panel alone when the link is not JSON', async () => {
     await service.apply('{broken', null);
 

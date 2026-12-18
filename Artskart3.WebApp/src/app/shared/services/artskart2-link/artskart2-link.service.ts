@@ -146,9 +146,11 @@ export class Artskart2LinkService {
     if (filter.datasetOrgIds) return false;
     const nodes = await loadArtskart2Nodes().catch(() => null);
     if (!nodes) return false;
-    const datasets = nodeIds.map((id) => nodes[id]);
+    const datasets = nodeIds.map((id) => nodes[Math.abs(id)]);
     if (datasets.some((ids) => !ids)) return false;
     filter.datasetOrgIds = [...new Set(datasets.flat())];
+    // In Artskart 2 the sign of the first ID decided for the whole list.
+    if (nodeIds[0] < 0) filter.excludeDatasets = true;
     return true;
   }
 }

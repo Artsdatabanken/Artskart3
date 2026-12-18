@@ -1,4 +1,5 @@
 using Artskart3.Core.Application.Import.Annotations;
+using Artskart3.Core.Application.Import.Helpers;
 using Artskart3.Core.Application.Import.Models;
 
 namespace Artskart3.Core.Application.Import;
@@ -87,6 +88,9 @@ public class ImportRecordProcessor
     {
         ArgumentNullException.ThrowIfNull(record);
         ArgumentNullException.ThrowIfNull(settings);
+
+        // Før stegene, fordi de kutter teksten til kolonnelengden.
+        MisdecodedUtf8.RepairFreeText(record);
 
         var observation = new ImportedObservation
         {

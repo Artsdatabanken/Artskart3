@@ -77,10 +77,20 @@ describe('artskart2LinkGuard', () => {
       expect(queryParams()).toEqual({ occurrenceId: 'urn:catalog:O:L:37' });
     });
 
-    it('opens an observationInfo link by observation ID', async () => {
+    it('warns instead of opening an observationInfo link, whose ID belongs to another observation in Artskart 3', async () => {
+      await harness.navigateByUrl('/?observationId=42');
       await harness.navigateByUrl('/app/#observationInfo/1000000');
 
+      expect(router.url).toBe('/');
+      expect(filterLinks.startLink).toHaveBeenCalledBefore(filterLinks.warn);
+      expect(filterLinks.warn).toHaveBeenCalledExactlyOnceWith('filterLink.oldObservationId');
+    });
+
+    it('still opens Artskart 3 links by observation ID', async () => {
+      await harness.navigateByUrl('/?observationId=1000000');
+
       expect(router.url).toBe('/?observationId=1000000');
+      expect(filterLinks.warn).not.toHaveBeenCalled();
     });
   });
 
@@ -106,6 +116,7 @@ describe('artskart2LinkGuard', () => {
       expect(filterParam()).toEqual({ taxonIds: [26016], registrationStatusId: 1 });
       expect(filterLinks.startLink).toHaveBeenCalled();
       expect(filterLinks.carry).toHaveBeenCalledWith([]);
+      expect(filterLinks.warn).not.toHaveBeenCalled();
     });
 
     it('also accepts Artskart 2 links without /app/ and from the other views', async () => {
@@ -114,12 +125,14 @@ describe('artskart2LinkGuard', () => {
       expect(filterParam()).toEqual({ taxonIds: [1], hiddenObservations: 'Include' });
     });
 
-    it('opens the observation selected in an Artskart 2 map link', async () => {
+    it('applies the filter of an Artskart 2 map link, but warns about the observation selected in it', async () => {
       await harness.navigateByUrl(
         `/#map/427864,7623020/3/background/NiB/id/1000000/filter/${encodeURIComponent('{"TaxonIds":[1],"Blocked":[2]}')}`,
       );
 
-      expect(queryParams()).toEqual({ filter: '{"taxonIds":[1]}', observationId: '1000000' });
+      expect(queryParams()).toEqual({ filter: '{"taxonIds":[1]}' });
+      expect(filterLinks.startLink).toHaveBeenCalledBefore(filterLinks.warn);
+      expect(filterLinks.warn).toHaveBeenCalledExactlyOnceWith('filterLink.oldObservationId');
     });
 
     it('keeps the map area of an Artskart 2 link that moved the map', async () => {

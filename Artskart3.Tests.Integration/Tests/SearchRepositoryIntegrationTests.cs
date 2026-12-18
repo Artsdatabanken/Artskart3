@@ -836,6 +836,34 @@ public class SearchRepositoryIntegrationTests : IAsyncLifetime
         result.Where(a => a.Fid == areaFid).Sum(a => a.ObservationCount).Should().Be(2);
     }
 
+    [Fact]
+    public async Task GetAreaCountsAsync_ExcludedDatasets_CountsTheOthersAndThoseWithoutDataset()
+    {
+        const int excludedObservationId = 981820;
+        const int otherObservationId = 981821;
+        const int noDatasetObservationId = 981822;
+        const string areaFid = "981830";
+        const int areaEntityId = 981830;
+
+        var repository = CreateCompleteFilterRepository();
+        await RemoveSyntheticRowsAsync(excludedObservationId, areaFid);
+        await RemoveSyntheticRowsAsync(otherObservationId, areaFid);
+        await RemoveSyntheticRowsAsync(noDatasetObservationId, areaFid);
+        SeedArea(areaFid, "Utelatt datasett kommune");
+        SeedIndexRow(excludedObservationId, areaEntityId, datasetOrgId: 26435);
+        SeedIndexRow(otherObservationId, areaEntityId, datasetOrgId: 26436);
+        SeedIndexRow(noDatasetObservationId, areaEntityId);
+        await _context.SaveChangesAsync();
+
+        var result = await repository.GetAreaCountsAsync(2, new LocationSearchFilterDto
+        {
+            DatasetOrgIds = [26435],
+            ExcludeDatasets = true,
+        });
+
+        result.Where(a => a.Fid == areaFid).Sum(a => a.ObservationCount).Should().Be(2);
+    }
+
     /// <summary>
     /// En observasjon i to av de valgte prosjektene skal fortsatt telles én gang.
     /// </summary>
@@ -1026,6 +1054,65 @@ public class SearchRepositoryIntegrationTests : IAsyncLifetime
         });
 
         antall.Count.Should().Be(1);
+    }
+
+    [Fact]
+    public async Task GetObservationsAsync_ExcludedDataset_ReturnsOnlyTheOthers()
+    {
+        var seeded = await _context.Set<Observation>()
+            .Where(o => o.LocationId == _locationOne.Id || o.LocationId == _locationTwo.Id)
+            .Select(o => new { o.Id, o.DatasetOrgId })
+            .ToListAsync();
+
+        var result = await CreateCompleteFilterRepository().GetObservationsAsync(new ObservationSearchFilterDto
+        {
+            ObservationIds = seeded.Select(o => o.Id).ToArray(),
+            DatasetOrgIds = [CollectionOne],
+            ExcludeDatasets = true,
+        });
+
+        var expected = seeded.Where(o => o.DatasetOrgId != CollectionOne).Select(o => o.Id).ToList();
+        expected.Should().NotBeEmpty().And.HaveCountLessThan(seeded.Count);
+        result.Select(o => o.Id).Should().BeEquivalentTo(expected);
+    }
+
+    /// <summary>
+    /// Områdestien leser indekstabellen og går utenom Observation-filtrene.
+    /// </summary>
+    [Fact]
+    public async Task GetObservationsAsync_ExcludedDatasetInArea_ReturnsTheOthersAndThoseWithoutDataset()
+    {
+        const int areaEntityId = 986120;
+        var ids = await _context.Set<Observation>().OrderBy(o => o.Id).Select(o => o.Id).Take(3).ToListAsync();
+
+        _context.Set<ObservationEntityIndex>().AddRange(ids.Zip(new int?[] { 26435, 26436, null }, (id, datasetOrgId) =>
+            new ObservationEntityIndex
+            {
+                ObservationId = id,
+                EntityTypeId = (int)ObservationIndexEntityType.Municipality,
+                EntityId = areaEntityId,
+                TaxonGroupId = TestObservationTaxonGroupOneId,
+                BasisOfRecordId = TestBasisOfRecordOneId,
+                DatasetOrgId = datasetOrgId,
+            }));
+        await _context.SaveChangesAsync();
+        try
+        {
+            var result = await CreateCompleteFilterRepository().GetObservationsAsync(new ObservationSearchFilterDto
+            {
+                MunicipalityIds = [areaEntityId.ToString()],
+                DatasetOrgIds = [26435],
+                ExcludeDatasets = true,
+            });
+
+            result.Select(o => o.Id).Should().BeEquivalentTo([ids[1], ids[2]]);
+        }
+        finally
+        {
+            await _context.Set<ObservationEntityIndex>()
+                .Where(i => i.EntityId == areaEntityId)
+                .ExecuteDeleteAsync();
+        }
     }
 
     [Theory]
@@ -1266,8 +1353,7 @@ public class SearchRepositoryIntegrationTests : IAsyncLifetime
     [Fact]
     public async Task GetLocationsAsync_WithHistoricalArea_ReturnsOnlyLocationsLinkedToIt()
     {
-        const int historicalAreaId = 981960;
-        await SeedHistoricalAreaLocationsAsync(historicalAreaId, _locationTwo.Id);
+        var historicalAreaId = await SeedHistoricalAreaAsync("981960", _locationTwo.Id);
 
         try
         {
@@ -1281,16 +1367,15 @@ public class SearchRepositoryIntegrationTests : IAsyncLifetime
         }
         finally
         {
-            await RemoveHistoricalAreaLocationsAsync(historicalAreaId);
+            await RemoveHistoricalAreaAsync(historicalAreaId);
         }
     }
 
     [Fact]
     public async Task GetLocationsAsync_WithHistoricalAreaAndMunicipality_ReturnsLocationsInEither()
     {
-        const int historicalAreaId = 981961;
         const int municipalityEntityId = 981962;
-        await SeedHistoricalAreaLocationsAsync(historicalAreaId, _locationTwo.Id);
+        var historicalAreaId = await SeedHistoricalAreaAsync("981961", _locationTwo.Id);
         var indexRow = await SeedMunicipalityRowAsync(municipalityEntityId, _locationOne);
 
         try
@@ -1313,15 +1398,14 @@ public class SearchRepositoryIntegrationTests : IAsyncLifetime
         {
             _context.Remove(indexRow);
             await _context.SaveChangesAsync();
-            await RemoveHistoricalAreaLocationsAsync(historicalAreaId);
+            await RemoveHistoricalAreaAsync(historicalAreaId);
         }
     }
 
     [Fact]
     public async Task GetObservationsAsync_WithHistoricalArea_ReturnsOnlyObservationsAtItsLocations()
     {
-        const int historicalAreaId = 981963;
-        await SeedHistoricalAreaLocationsAsync(historicalAreaId, _locationTwo.Id);
+        var historicalAreaId = await SeedHistoricalAreaAsync("981963", _locationTwo.Id);
 
         try
         {
@@ -1339,7 +1423,7 @@ public class SearchRepositoryIntegrationTests : IAsyncLifetime
         }
         finally
         {
-            await RemoveHistoricalAreaLocationsAsync(historicalAreaId);
+            await RemoveHistoricalAreaAsync(historicalAreaId);
         }
     }
 
@@ -1350,8 +1434,7 @@ public class SearchRepositoryIntegrationTests : IAsyncLifetime
     [Fact]
     public async Task GetObservationsAsync_WithHistoricalAreaAndPagination_ReturnsTheSortedPage()
     {
-        const int historicalAreaId = 981970;
-        await SeedHistoricalAreaLocationsAsync(historicalAreaId, _locationOne.Id, _locationTwo.Id);
+        var historicalAreaId = await SeedHistoricalAreaAsync("981970", _locationOne.Id, _locationTwo.Id);
 
         try
         {
@@ -1379,7 +1462,7 @@ public class SearchRepositoryIntegrationTests : IAsyncLifetime
         }
         finally
         {
-            await RemoveHistoricalAreaLocationsAsync(historicalAreaId);
+            await RemoveHistoricalAreaAsync(historicalAreaId);
         }
     }
 
@@ -1390,8 +1473,7 @@ public class SearchRepositoryIntegrationTests : IAsyncLifetime
     [Fact]
     public async Task GetObservationsAsync_WithHistoricalAreaAndCadastralUnit_ReturnsObservationsInEither()
     {
-        const int historicalAreaId = 981964;
-        await SeedHistoricalAreaLocationsAsync(historicalAreaId, _locationOne.Id);
+        var historicalAreaId = await SeedHistoricalAreaAsync("981964", _locationOne.Id);
 
         try
         {
@@ -1410,7 +1492,7 @@ public class SearchRepositoryIntegrationTests : IAsyncLifetime
         }
         finally
         {
-            await RemoveHistoricalAreaLocationsAsync(historicalAreaId);
+            await RemoveHistoricalAreaAsync(historicalAreaId);
         }
     }
 
@@ -1421,7 +1503,6 @@ public class SearchRepositoryIntegrationTests : IAsyncLifetime
     [Fact]
     public async Task GetAreaCountsAsync_WithHistoricalAreaAndMunicipality_AddsHistoricalObservationsOutsideTheMunicipality()
     {
-        const int historicalAreaId = 981965;
         const string municipalityFid = "981966";
         const string historicalCellFid = "981967";
         await SeedAreaWithObservationsAtLocationsOneAndTwoAsync(historicalCellFid);
@@ -1429,7 +1510,7 @@ public class SearchRepositoryIntegrationTests : IAsyncLifetime
         SeedArea(municipalityFid, "Historisk område test valgt kommune", observationCount: 7);
         await _context.SaveChangesAsync();
         var inMunicipality = await SeedMunicipalityRowAsync(int.Parse(municipalityFid), _locationTwo);
-        await SeedHistoricalAreaLocationsAsync(historicalAreaId, _locationTwo.Id);
+        var historicalAreaId = await SeedHistoricalAreaAsync("981965", _locationTwo.Id);
 
         try
         {
@@ -1449,7 +1530,7 @@ public class SearchRepositoryIntegrationTests : IAsyncLifetime
             _context.Remove(inMunicipality);
             await RemoveAreaAsync(municipalityFid);
             await RemoveAreaAsync(historicalCellFid);
-            await RemoveHistoricalAreaLocationsAsync(historicalAreaId);
+            await RemoveHistoricalAreaAsync(historicalAreaId);
         }
     }
 
@@ -1460,10 +1541,9 @@ public class SearchRepositoryIntegrationTests : IAsyncLifetime
     [Fact]
     public async Task GetAreaCountsAsync_WithOverlappingHistoricalAreaAndCadastralUnit_CountsEachObservationOnce()
     {
-        const int historicalAreaId = 981968;
         const string areaFid = "981969";
         await SeedAreaWithObservationsAtLocationsOneAndTwoAsync(areaFid);
-        await SeedHistoricalAreaLocationsAsync(historicalAreaId, _locationOne.Id);
+        var historicalAreaId = await SeedHistoricalAreaAsync("981968", _locationOne.Id);
 
         try
         {
@@ -1485,20 +1565,14 @@ public class SearchRepositoryIntegrationTests : IAsyncLifetime
         finally
         {
             await RemoveAreaAsync(areaFid);
-            await RemoveHistoricalAreaLocationsAsync(historicalAreaId);
+            await RemoveHistoricalAreaAsync(historicalAreaId);
         }
     }
 
-    private async Task SeedHistoricalAreaLocationsAsync(int areaId, params int[] locationIds)
-    {
-        await RemoveHistoricalAreaLocationsAsync(areaId);
-        _context.Set<HistoricalAreaLocation>().AddRange(
-            locationIds.Select(locationId => new HistoricalAreaLocation { AreaId = areaId, LocationId = locationId }));
-        await _context.SaveChangesAsync();
-    }
+    private Task<int> SeedHistoricalAreaAsync(string areaFid, params int[] locationIds) =>
+        HistoricalAreaSeed.AddAsync(_context, areaFid, locationIds);
 
-    private Task RemoveHistoricalAreaLocationsAsync(int areaId) =>
-        _context.Set<HistoricalAreaLocation>().Where(h => h.AreaId == areaId).ExecuteDeleteAsync();
+    private Task RemoveHistoricalAreaAsync(int areaId) => HistoricalAreaSeed.RemoveAsync(_context, areaId);
 
     [Fact]
     public async Task GetLocationsAsync_WithCustomArea_ReturnsOnlyLocationsInsideIt()
@@ -1916,12 +1990,11 @@ public class SearchRepositoryIntegrationTests : IAsyncLifetime
     [Fact]
     public async Task AggregateFacetCountsAsync_WithHistoricalArea_CountsOnlyObservationsAtItsLocations()
     {
-        const int historicalAreaId = 961992;
         const int municipality = 961993;
         await RemoveIndexRowsAsync(municipality);
         await SeedMunicipalityRowsAsync(municipality, _locationOne);
         await SeedMunicipalityRowsAsync(municipality, _locationTwo);
-        await SeedHistoricalAreaLocationsAsync(historicalAreaId, _locationTwo.Id);
+        var historicalAreaId = await SeedHistoricalAreaAsync("961992", _locationTwo.Id);
 
         try
         {
@@ -1938,7 +2011,7 @@ public class SearchRepositoryIntegrationTests : IAsyncLifetime
         }
         finally
         {
-            await RemoveHistoricalAreaLocationsAsync(historicalAreaId);
+            await RemoveHistoricalAreaAsync(historicalAreaId);
             await RemoveIndexRowsAsync(municipality);
         }
     }
@@ -2374,9 +2447,8 @@ public class SearchRepositoryIntegrationTests : IAsyncLifetime
     [Fact]
     public async Task FacetAggregationRunner_WithLocationList_GivesTheSameCountsAsSeparateQueries()
     {
-        const int historicalAreaId = 981994;
         int[] locationIds = [_locationOne.Id, _locationTwo.Id];
-        await SeedHistoricalAreaLocationsAsync(historicalAreaId, locationIds);
+        var historicalAreaId = await SeedHistoricalAreaAsync("981994", locationIds);
 
         try
         {
@@ -2444,7 +2516,7 @@ public class SearchRepositoryIntegrationTests : IAsyncLifetime
         }
         finally
         {
-            await RemoveHistoricalAreaLocationsAsync(historicalAreaId);
+            await RemoveHistoricalAreaAsync(historicalAreaId);
         }
     }
 

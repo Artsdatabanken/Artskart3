@@ -216,7 +216,7 @@ public class CustomAreaService(
         }
 
         var withoutAreas = (await GetAllLocationsWithoutAreasAsync(cancellationToken))
-            .Where(l => prepared.Intersects(l.Geometry))
+            .Where(l => l.Geometry != null && prepared.Intersects(l.Geometry))
             .Select(l => l.Id);
         int[] edge = [.. edgeIds.Union(withoutAreas)];
 
@@ -226,6 +226,9 @@ public class CustomAreaService(
     private const string LocationsWithoutAreasKey = "custom_area_locations_without_areas";
     private static readonly TimeSpan LocationsWithoutAreasCacheDuration = TimeSpan.FromHours(24);
 
+    public async Task<int[]> GetLocationsWithoutAreasAsync(CancellationToken cancellationToken = default) =>
+        [.. (await GetAllLocationsWithoutAreasAsync(cancellationToken)).Select(l => l.Id)];
+
     public async Task<int[]> GetLocationsWithoutAreasAsync(int[] locationIds, CancellationToken cancellationToken = default)
     {
         var withoutAreas = (await GetAllLocationsWithoutAreasAsync(cancellationToken)).Select(l => l.Id).ToHashSet();
@@ -234,7 +237,7 @@ public class CustomAreaService(
 
     // Hentes ved oppstart og fornyes før de går ut, se LocationsWithoutAreasWarmup. Dette er
     // reserven til de er hentet første gang.
-    private Task<List<(int Id, Geometry Geometry)>> GetAllLocationsWithoutAreasAsync(CancellationToken cancellationToken) =>
+    private Task<List<(int Id, Geometry? Geometry)>> GetAllLocationsWithoutAreasAsync(CancellationToken cancellationToken) =>
         cache.GetOrCreateOnceAsync(LocationsWithoutAreasKey, Locks, async entry =>
         {
             var rows = await LoadLocationsWithoutAreasAsync(context, cancellationToken);
@@ -248,29 +251,29 @@ public class CustomAreaService(
     /// gjennom noe område. Bare gjeldende områder teller, som i indekstabellen. Spørringen leser
     /// alle lokasjonene og er målt til 3-12 s.
     /// </summary>
-    public static async Task<List<(int Id, Geometry Geometry)>> LoadLocationsWithoutAreasAsync(
+    public static async Task<List<(int Id, Geometry? Geometry)>> LoadLocationsWithoutAreasAsync(
         IArtsKartDbContext context, CancellationToken cancellationToken)
     {
         var types = SplitAreaTypes;
         var rows = await context.Set<Location>()
             .AsNoTracking()
-            .Where(l => l.Geometry != null && !l.Areas.Any(a => a.IsCurrent && types.Contains(a.AreaTypeId)))
+            .Where(l => !l.Areas.Any(a => a.IsCurrent && types.Contains(a.AreaTypeId)))
             .Select(l => new { l.Id, l.Geometry })
             .ToListAsync(cancellationToken);
-        return rows.Select(r => (r.Id, r.Geometry!)).ToList();
+        return rows.Select(r => (r.Id, r.Geometry)).ToList();
     }
 
-    public static void CacheLocationsWithoutAreas(IMemoryCache cache, List<(int Id, Geometry Geometry)> rows)
+    public static void CacheLocationsWithoutAreas(IMemoryCache cache, List<(int Id, Geometry? Geometry)> rows)
     {
         using var entry = cache.CreateEntry(LocationsWithoutAreasKey);
         entry.Value = rows;
         ConfigureLocationsWithoutAreasEntry(entry, rows);
     }
 
-    private static void ConfigureLocationsWithoutAreasEntry(ICacheEntry entry, List<(int Id, Geometry Geometry)> rows)
+    private static void ConfigureLocationsWithoutAreasEntry(ICacheEntry entry, List<(int Id, Geometry? Geometry)> rows)
     {
         entry.AbsoluteExpirationRelativeToNow = LocationsWithoutAreasCacheDuration;
-        entry.Size = LocationIntersection.EntryOverheadBytes + rows.Sum(r => (long)r.Geometry.NumPoints * 48);
+        entry.Size = LocationIntersection.EntryOverheadBytes + rows.Sum(r => (r.Geometry?.NumPoints ?? 0) * 48L);
     }
 
     // Hash i stedet for teksten, som kan være lang.

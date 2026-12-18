@@ -26,6 +26,7 @@ describe('parseFilterLink', () => {
       coordinatePrecision: { from: 0, to: 100 },
       period: { from: 1990, to: null, months: [5, 6] },
       datasetOrgIds: [7, 70],
+      excludeDatasets: true,
       projectOrgIds: [8],
       observationIds: [9],
       withImages: true,

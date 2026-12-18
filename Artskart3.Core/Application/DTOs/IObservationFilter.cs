@@ -33,7 +33,7 @@ public interface IObservationFilter
     /// <summary>
     /// Historiske fylker, kommuner og havområder (Area.Id for områder med
     /// IsCurrent = 0). OR-es med de andre områdefiltrene. Slås opp via lokasjonene i
-    /// HistoricalAreaLocation, ikke via ObservationEntityIndex.
+    /// LocationAreas, ikke via ObservationEntityIndex.
     /// </summary>
     int[]? HistoricalAreaIds { get; }
 
@@ -53,6 +53,11 @@ public interface IObservationFilter
     /// Datasett — Organization med OrganizationTypeId = 2. Velges i typeahead.
     /// </summary>
     int[]? DatasetOrgIds { get; }
+
+    /// <summary>
+    /// Snur DatasetOrgIds til «alle unntatt disse». Funn uten datasett er da med.
+    /// </summary>
+    bool ExcludeDatasets { get; }
 
     /// <summary>
     /// Prosjekt — Organization med OrganizationTypeId = 3. Velges i typeahead.

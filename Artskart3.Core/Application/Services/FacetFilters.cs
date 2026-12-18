@@ -43,6 +43,7 @@ public static class FacetFilters
             CoordinatePrecision = filter.CoordinatePrecision,
             Period = filter.Period,
             DatasetOrgIds = filter.DatasetOrgIds,
+            ExcludeDatasets = filter.ExcludeDatasets,
             ProjectOrgIds = filter.ProjectOrgIds,
             ObservationIds = filter.ObservationIds,
             CustomAreaWkt = filter.CustomAreaWkt,

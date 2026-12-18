@@ -163,8 +163,11 @@ public static class AreaCountCacheDimensions
 
         new(8, "Takson", CacheDimensionKind.SingleValue, "OrderTaxonId", SelectTaxonOrders),
 
+        // Funn uten datasett skal være med når datasett utelates, og de finnes ikke i bufferen.
         new(9, "Datasett", CacheDimensionKind.SingleValue, "DatasetOrgId",
-            c => Set(c.Filter.DatasetOrgIds)),
+            c => c.Filter.ExcludeDatasets && c.Filter.DatasetOrgIds?.Length > 0
+                ? DimensionSelection.NotCacheable
+                : Set(c.Filter.DatasetOrgIds)),
 
         // Bøtta er år * 100 + måned. Årsintervallet blir et rekkeviddeoppslag på
         // klyngeindeksen, månedsutvalget et restledd på modulo 100.

@@ -301,6 +301,7 @@ export interface LocationSearchFilter {
   periodTo?: number | null;
   // Sendes som ID-er. Fritekstsoeket skjer i typeahead-endepunktene, ikke her.
   datasetOrgIds?: number[];
+  excludeDatasets?: boolean;
   projectOrgIds?: number[];
   observationIds?: number[] | null;
   withImages?: boolean | null;
@@ -525,6 +526,7 @@ export class AreasService {
         };
       }
       if (filter.datasetOrgIds?.length) body['datasetOrgIds'] = filter.datasetOrgIds;
+      if (filter.excludeDatasets) body['excludeDatasets'] = true;
       if (filter.projectOrgIds?.length) body['projectOrgIds'] = filter.projectOrgIds;
       if (filter.observationIds?.length) body['observationIds'] = filter.observationIds;
       if (filter.withImages != null) body['withImages'] = filter.withImages;

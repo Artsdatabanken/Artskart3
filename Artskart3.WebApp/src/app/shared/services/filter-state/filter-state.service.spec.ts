@@ -471,6 +471,24 @@ describe('FilterStateService', () => {
       expect(service.selectedDatasetIds()).toEqual([26435]);
     });
 
+    it('should only exclude datasets while some are selected', () => {
+      service.setExcludeDatasets(true);
+      expect(service.excludesSelectedDatasets()).toBe(false);
+
+      service.selectedDatasets.set([{ id: 26435, name: 'Artsobservasjoner' }]);
+      expect(service.excludesSelectedDatasets()).toBe(true);
+    });
+
+    it('should replace excluded datasets when a dataset is picked', () => {
+      service.selectedDatasets.set([{ id: 26435, name: 'Artsobservasjoner' }]);
+      service.setExcludeDatasets(true);
+
+      service.addDataset({ id: 26436, name: 'Aqua Kompetanse AS' });
+
+      expect(service.selectedDatasetIds()).toEqual([26436]);
+      expect(service.excludesSelectedDatasets()).toBe(false);
+    });
+
     it('should set catalog number and observation ids independently', () => {
       service.setCatalogNumber('104168');
       expect(service.catalogObservationIds()).toEqual([]);
@@ -490,11 +508,13 @@ describe('FilterStateService', () => {
       service.setImageFilter('withImage');
       service.setAnnotationFilter('hidden');
       service.setSensitiveFilter('sensitive');
+      service.setExcludeDatasets(true);
 
       service.clearOtherFindProperties();
 
       expect(service.selectedProjects()).toEqual([]);
       expect(service.selectedDatasets()).toEqual([]);
+      expect(service.excludeDatasets()).toBe(false);
       expect(service.catalogNumber()).toBe('');
       expect(service.catalogObservationIds()).toEqual([]);
       expect(service.imageFilter()).toBe('all');

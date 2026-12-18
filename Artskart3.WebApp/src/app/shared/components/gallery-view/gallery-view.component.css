@@ -21,6 +21,16 @@
   }
 }
 
+.image-count {
+  flex: 0 0 auto;
+  margin: 0 0 var(--adb-spacing-md);
+  color: var(--adb-text-base-primary);
+}
+
+.image-count-stale {
+  opacity: 0.65;
+}
+
 .gallery-container {
   flex: 1;
   overflow: auto;

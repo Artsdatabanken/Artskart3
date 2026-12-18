@@ -5,6 +5,7 @@ using Artskart3.Core.Application.Services;
 using Artskart3.Core.Application.Services.Interfaces;
 using Artskart3.Core.Domain.Entities;
 using Artskart3.Core.Domain.Enums;
+using Artskart3.Infrastructure.Persistence.QueryBuilders;
 using Microsoft.Data.SqlClient;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
@@ -126,9 +127,8 @@ public sealed class PolygonLocationStore : IPolygonLocationStore
 
         // Lokasjonene i hvert historiske område, av dem som ligger her. Historiske områder
         // finnes ikke i indekstabellen og kan ikke bli geobøtter, men filteret på dem er en
-        // lokasjonsmengde, som matrikkelenhetene. Nøklene er alle områdene som hadde rader i
-        // HistoricalAreaLocation da lageret ble bygget, også de uten lokasjoner her. Null når
-        // lastingen feilet.
+        // lokasjonsmengde, som matrikkelenhetene. Nøklene er alle områdene som var historiske
+        // da lageret ble bygget, også de uten lokasjoner her. Null når lastingen feilet.
         public Dictionary<int, int[]>? HistoriskeLokasjoner = new();
         public Dictionary<int, int[]> ProjBucketsForMedlem = new();
         public int GeoBucketAntall, ProjBucketAntall;
@@ -196,8 +196,8 @@ public sealed class PolygonLocationStore : IPolygonLocationStore
         // kalleren. Uten lokasjonene kan filteret ikke evalueres her.
         if (filter.CadastralUnitIds?.Length > 0 && cadastralLocationIds is null) return null;
 
-        // Et historisk område som ikke fantes da lageret ble bygget, er fylt etterpå.
-        // Databasen har lokasjonene, lageret ikke.
+        // Et område som ikke var historisk da lageret ble bygget, har lageret ingen
+        // lokasjoner for. Databasen har dem.
         if (filter.HistoricalAreaIds?.Length > 0 &&
             (d.HistoriskeLokasjoner is not { } kjente || !filter.HistoricalAreaIds.All(kjente.ContainsKey)))
             return null;
@@ -327,6 +327,7 @@ public sealed class PolygonLocationStore : IPolygonLocationStore
         public bool RegStatusSatt { get; init; }
         public byte RegStatus { get; init; }
         public HashSet<int>? Datasett { get; init; }
+        public bool DatasettUtelates { get; init; }
         public bool HarBilderSatt { get; init; }
         public bool HarBilder { get; init; }
 
@@ -406,7 +407,8 @@ public sealed class PolygonLocationStore : IPolygonLocationStore
         if (p.Datasett is { } ds)
         {
             var v = d.Datasett_[i];
-            if (v == Ingen || !ds.Contains(v)) return false;
+            var iUtvalget = v != Ingen && ds.Contains(v);
+            if (iUtvalget == p.DatasettUtelates) return false;
         }
 
         if (p.HarBilderSatt && d.HarBilder[i] != p.HarBilder) return false;
@@ -595,6 +597,7 @@ public sealed class PolygonLocationStore : IPolygonLocationStore
             RegStatusSatt = f.RegistrationStatusId.HasValue,
             RegStatus = f.RegistrationStatusId is { } rs and >= 0 and <= 255 ? (byte)rs : (byte)0,
             Datasett = f.DatasetOrgIds?.Length > 0 ? f.DatasetOrgIds.ToHashSet() : null,
+            DatasettUtelates = f.ExcludeDatasets,
             HarBilderSatt = f.WithImages.HasValue,
             AnnotertSatt = f.ChangedByAnnotation.HasValue,
             Annotert = f.ChangedByAnnotation ?? false,
@@ -719,22 +722,22 @@ public sealed class PolygonLocationStore : IPolygonLocationStore
     /// <summary>
     /// Hvilke av lokasjonene her som ligger i hvert historiske område. Samme
     /// lokasjonsutvalg som LastLokasjonerAsync, så bare noen titusen rader kommer ut av
-    /// HistoricalAreaLocation.
+    /// LocationAreas.
     /// </summary>
     private async Task LastHistoriskeOmraaderAsync(Datasett d, IArtsKartDbContext context, CancellationToken ct)
     {
-        var rader = await context.Set<HistoricalAreaLocation>().AsNoTracking()
+        var historiske = context.Set<Area>().Where(a => !a.IsCurrent).Select(a => a.Id);
+
+        var rader = await LocationAreaLinks.All(context)
+            .Where(la => historiske.Contains(EF.Property<int>(la, LocationAreaLinks.AreaId)))
             .Join(context.Set<Location>().Where(l => LocationGeometryRules.TegnedeGeometrityper.Contains(l.GeometryTypeId) && l.Geometry != null),
-                h => h.LocationId, l => l.Id, (h, l) => new { h.AreaId, h.LocationId })
+                la => EF.Property<int>(la, LocationAreaLinks.LocationId), l => l.Id,
+                (la, l) => new { AreaId = EF.Property<int>(la, LocationAreaLinks.AreaId), LocationId = l.Id })
             .ToListAsync(ct);
 
         // Også områdene uten lokasjoner her, så de gir et tomt svar i stedet for et oppslag i
-        // databasen. De hentes fra Area: de distinkte AreaId-ene i koblingstabellen ville
-        // kostet en lesing av alle 12,6 millioner radene.
-        var utenLokasjoner = await context.Set<Area>().AsNoTracking()
-            .Where(a => !a.IsCurrent && context.Set<HistoricalAreaLocation>().Any(h => h.AreaId == a.Id))
-            .Select(a => a.Id)
-            .ToListAsync(ct);
+        // databasen.
+        var utenLokasjoner = await historiske.ToListAsync(ct);
 
         var lokasjoner = rader
             .GroupBy(r => r.AreaId)

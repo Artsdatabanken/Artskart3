@@ -278,6 +278,14 @@ public class FacetCountCacheDimensionsTests
     }
 
     [Fact]
+    public void Utelatte_datasett_dekkes_ikke()
+    {
+        var lookup = Resolve("category", new ObservationSearchFilterDto { DatasetOrgIds = [77], ExcludeDatasets = true });
+
+        lookup.Level.Should().Be(FacetLookupLevel.NotCovered);
+    }
+
+    [Fact]
     public void Takson_under_ordensnivaa_dekkes_ikke()
     {
         var taxa = new Taxa(new Dictionary<int, int> { [1234] = 22 });   // art, under orden (11)

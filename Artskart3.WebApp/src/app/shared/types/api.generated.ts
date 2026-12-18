@@ -1689,9 +1689,9 @@ export interface paths {
             };
             requestBody?: {
                 content: {
-                    "application/json": components["schemas"]["ObservationSearchFilterDto"];
-                    "text/json": components["schemas"]["ObservationSearchFilterDto"];
-                    "application/*+json": components["schemas"]["ObservationSearchFilterDto"];
+                    "application/json": components["schemas"]["ObservationListRequestDto"];
+                    "text/json": components["schemas"]["ObservationListRequestDto"];
+                    "application/*+json": components["schemas"]["ObservationListRequestDto"];
                 };
             };
             responses: {
@@ -2146,6 +2146,9 @@ export interface paths {
                 query?: {
                     skip?: number;
                     take?: number;
+                    sortBy?: components["schemas"]["StatisticsSpeciesSortColumn"];
+                    descending?: boolean;
+                    categoryOrder?: number[];
                 };
                 header?: never;
                 path?: never;
@@ -2640,6 +2643,7 @@ export interface components {
             coordinatePrecision?: components["schemas"]["CoordinatePrecisionDto"];
             period?: components["schemas"]["PeriodDto"];
             datasetOrgIds?: null | number[];
+            excludeDatasets?: boolean;
             projectOrgIds?: null | number[];
             observationIds?: null | number[];
             withImages?: null | boolean;
@@ -2805,6 +2809,42 @@ export interface components {
             coordinatePrecision?: null | number;
             image?: components["schemas"]["ObservationMediaDto"];
         };
+        ObservationListRequestDto: {
+            /** Format: int32 */
+            pageNumber?: null | number;
+            /** Format: int32 */
+            resultsPerPage?: null | number;
+            readonly isPaginated?: boolean;
+            taxonGroupIds?: null | number[];
+            taxonIds?: null | number[];
+            includeDescendantTaxa?: boolean;
+            categoryIds?: null | number[];
+            organizationIds?: null | number[];
+            municipalityIds?: null | string[];
+            countyIds?: null | string[];
+            restrictedAreaIds?: null | string[];
+            oceanAreaIds?: null | string[];
+            cadastralUnitIds?: null | string[];
+            historicalAreaIds?: null | number[];
+            customAreaWkt?: null | string;
+            behaviorIds?: null | number[];
+            basisOfRecordIds?: null | number[];
+            /** Format: int32 */
+            registrationStatusId?: null | number;
+            coordinatePrecision?: components["schemas"]["CoordinatePrecisionDto"];
+            period?: components["schemas"]["PeriodDto"];
+            datasetOrgIds?: null | number[];
+            excludeDatasets?: boolean;
+            projectOrgIds?: null | number[];
+            observationIds?: null | number[];
+            withImages?: null | boolean;
+            changedByAnnotation?: null | boolean;
+            hiddenObservations?: components["schemas"]["HiddenObservationFilter"];
+            sensitive?: null | boolean;
+            uncertainIdentification?: null | boolean;
+            introduced?: null | boolean;
+            sort?: components["schemas"]["ObservationSortDto"];
+        };
         ObservationMediaDto: {
             /** Format: int32 */
             id?: number;
@@ -2854,6 +2894,7 @@ export interface components {
             coordinatePrecision?: components["schemas"]["CoordinatePrecisionDto"];
             period?: components["schemas"]["PeriodDto"];
             datasetOrgIds?: null | number[];
+            excludeDatasets?: boolean;
             projectOrgIds?: null | number[];
             observationIds?: null | number[];
             withImages?: null | boolean;
@@ -2862,6 +2903,13 @@ export interface components {
             sensitive?: null | boolean;
             uncertainIdentification?: null | boolean;
             introduced?: null | boolean;
+        };
+        /** @enum {string} */
+        ObservationSortColumn: "Date" | "RegistrationStatus" | "PopularName" | "ScientificName" | "Author" | "TaxonGroup" | "Category" | "BasisOfRecord" | "IndividualCount" | "Behavior" | "Collector" | "Locality" | "CoordinatePrecision" | "Municipality" | "County" | "Institution" | "Dataset";
+        ObservationSortDto: {
+            column?: components["schemas"]["ObservationSortColumn"];
+            descending?: boolean;
+            valueOrder?: null | number[];
         };
         ObservationSummaryItemDto: {
             /** Format: int32 */
@@ -2946,6 +2994,7 @@ export interface components {
             /** Format: int32 */
             lookaheadCount?: number;
             hasMorePages?: boolean;
+            sortLimitExceeded?: boolean;
         };
         PeriodDto: {
             /** Format: int32 */
@@ -3044,6 +3093,8 @@ export interface components {
             total?: number;
             species: components["schemas"]["StatisticsSpeciesDto"][];
         };
+        /** @enum {string} */
+        StatisticsSpeciesSortColumn: "Count" | "PopularName" | "ScientificName" | "Author" | "Category";
         StatisticsYearDto: {
             /** Format: int32 */
             year?: number;

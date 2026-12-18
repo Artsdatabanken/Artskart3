@@ -42,3 +42,8 @@ export function sortCategories(categories: readonly CategoryDto[] | null | undef
   };
   return [...(categories ?? [])].sort((a, b) => rank(a) - rank(b));
 }
+
+/** All category ids in the order the filter panel lists them. */
+export function categoryIdsInFilterOrder(types: readonly CategoryTypeDto[] | null | undefined): number[] {
+  return (types ?? []).flatMap((type) => sortCategories(type.categories).flatMap((category) => category.id ?? []));
+}

@@ -161,8 +161,8 @@ public class ExportServiceWorkerTests
 
         rows[0].Keys.Should().Equal(displayNames);
 
-        // Status er alltid én av de tre tekstene, aldri tallet.
-        rows.Select(r => r["Status"]?.ToString())
+        // Type registrering er alltid én av de tre tekstene, aldri tallet.
+        rows.Select(r => r["Type registrering"]?.ToString())
             .Should().OnlyContain(s => s == "Funn" || s == "Ikke funnet" || s == "Ikke gjenfunnet");
 
         // Flaggene skrives som Ja/Nei.

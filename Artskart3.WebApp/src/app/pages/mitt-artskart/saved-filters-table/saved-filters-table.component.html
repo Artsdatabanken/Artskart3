@@ -12,15 +12,15 @@
   <table class="data-table">
     <thead>
       <tr>
-        <th>{{ 'common.date' | translate }}</th>
-        <th>{{ 'savedFilters.name' | translate }}</th>
+        <th appSortHeader="date" descendingFirst [(sort)]="sort">{{ 'common.date' | translate }}</th>
+        <th appSortHeader="name" [(sort)]="sort">{{ 'savedFilters.name' | translate }}</th>
         <th>{{ 'savedFilters.link' | translate }}</th>
         <th>{{ 'savedFilters.defaultColumn' | translate }}</th>
         <th class="delete-column">{{ 'savedFilters.delete' | translate }}</th>
       </tr>
     </thead>
     <tbody>
-      @for (savedFilter of resource.value(); track savedFilter.id) {
+      @for (savedFilter of filters(); track savedFilter.id) {
         <tr>
           <td class="date-cell">{{ savedFilter.createdAt | localeDateTime: translate.currentLang }}</td>
           <td>

@@ -253,6 +253,24 @@ describe('FilterChipsComponent', () => {
       expect(filterState.selectedDatasets()).toEqual([{ id: 7, name: 'Datasett X' }]);
     });
 
+    it('marks excluded datasets, with the full word in the tooltip and the accessible name', () => {
+      flushLookups();
+      filterState.selectedDatasets.set([
+        { id: 7, name: 'Datasett X' },
+        { id: 8, name: '' },
+      ]);
+      filterState.setExcludeDatasets(true);
+
+      const datasetChips = component.chips().filter((c) => c.id.startsWith('dataset:'));
+      expect(datasetChips.map((c) => c.text)).toEqual(['sidebar.excludedDatasetShort: Datasett X', 'sidebar.excludedDatasetShort: #8']);
+      expect(datasetChips[0].details).toBe('sidebar.excludedDataset: Datasett X');
+      expect(datasetChips[0].label).toBe('sidebar.excludedDataset: Datasett X');
+
+      datasetChips[0].clear();
+      expect(filterState.selectedDatasetIds()).toEqual([8]);
+      expect(filterState.excludesSelectedDatasets()).toBe(true);
+    });
+
     it('viser ID-en før navnet er slått opp, så filteret aldri er usynlig', () => {
       flushLookups();
       filterState.addProject({ id: 42, name: '' });

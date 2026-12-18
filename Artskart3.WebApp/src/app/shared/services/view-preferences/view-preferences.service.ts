@@ -6,6 +6,7 @@ import { OBSERVATION_GROUPINGS, ObservationGrouping } from '@shared/components/o
 const GROUPING_KEY = 'artskart.observationList.grouping';
 const DETAIL_SECTIONS_KEY = 'artskart.observationDetails.openSections';
 const FILTER_SECTIONS_KEY = 'artskart.filter.openSections';
+const STATISTICS_SECTIONS_KEY = 'artskart.statistics.openSections';
 
 @Service()
 export class ViewPreferencesService {
@@ -15,10 +16,12 @@ export class ViewPreferencesService {
   );
   private readonly detailSections = signal<ReadonlySet<string>>(new Set(this.read(DETAIL_SECTIONS_KEY, sectionIds) ?? ['observation']));
   private readonly filterSections = signal<ReadonlySet<string>>(new Set(this.read(FILTER_SECTIONS_KEY, sectionIds) ?? []));
+  private readonly statisticsSections = signal<ReadonlySet<string>>(new Set(this.read(STATISTICS_SECTIONS_KEY, sectionIds) ?? ['species']));
 
   readonly observationGrouping = this.grouping.asReadonly();
   readonly openDetailSections = this.detailSections.asReadonly();
   readonly openFilterSections = this.filterSections.asReadonly();
+  readonly openStatisticsSections = this.statisticsSections.asReadonly();
 
   setObservationGrouping(grouping: ObservationGrouping): void {
     this.grouping.set(grouping);
@@ -31,6 +34,10 @@ export class ViewPreferencesService {
 
   setFilterSectionOpen(section: FilterSection, open: boolean): void {
     this.setOpen(this.filterSections, FILTER_SECTIONS_KEY, section, open);
+  }
+
+  setStatisticsSectionOpen(section: string, open: boolean): void {
+    this.setOpen(this.statisticsSections, STATISTICS_SECTIONS_KEY, section, open);
   }
 
   private setOpen(sections: WritableSignal<ReadonlySet<string>>, key: string, id: string, open: boolean): void {
