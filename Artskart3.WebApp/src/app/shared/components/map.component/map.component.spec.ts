@@ -534,6 +534,7 @@ describe('MapComponent', () => {
       },
     ];
     const updateGeoJSONLayer = vi.fn();
+    const buildOverlayFeatures = vi.spyOn(TestBed.inject(AreasService), 'buildOverlayFeatures');
     Object.assign(component, {
       map: { getCamera: () => ({ zoom: 12 }), updateGeoJSONLayer },
       mapVisible: true,
@@ -544,6 +545,7 @@ describe('MapComponent', () => {
     });
 
     (component as unknown as { updateSelectedAreaOverlays(): void }).updateSelectedAreaOverlays();
+    (component as unknown as { updateSelectedAreaOverlays(): void }).updateSelectedAreaOverlays();
 
     const [, geojson] = updateGeoJSONLayer.mock.calls[0];
     const collection = JSON.parse(geojson) as { features: { geometry: { type: string }; properties: { fid: string; 'nbic:style': { strokeWidth: number } } }[] };
@@ -551,6 +553,65 @@ describe('MapComponent', () => {
     expect(collection.features.map((feature) => feature.properties.fid)).toEqual(['havet-1', 'svalbard-1']);
     expect(collection.features.every((feature) => feature.geometry.type === 'Polygon')).toBe(true);
     expect(collection.features.every((feature) => feature.properties['nbic:style'].strokeWidth === 1.5)).toBe(true);
+    expect(buildOverlayFeatures.mock.calls.filter(([, , strokeWidth]) => strokeWidth === 1.5)).toHaveLength(2);
+  });
+
+  it('renders a selected ocean area only once in the overlay when zoomed into locations', () => {
+    const oceanArea: AreaMarkerDto = {
+      id: 1,
+      documentId: 'havet-1',
+      fid: 'havet-1',
+      name: 'Havet area',
+      areaTypeId: 4,
+      parentFid: '',
+      observationCount: 2200000,
+      wktsPolygon: 'POLYGON ((0 0,10 0,10 10,0 10,0 0))',
+    };
+    const updateGeoJSONLayer = vi.fn();
+    TestBed.inject(FilterStateService).selectedOceanAreaIds.set(['havet-1']);
+    Object.assign(component, {
+      map: { getCamera: () => ({ zoom: 12 }), updateGeoJSONLayer },
+      mapVisible: true,
+      geometryCacheByApiZoom: new Map([
+        [ApiZoomLevel.Counties, [oceanArea]],
+        [ApiZoomLevel.Municipalities, []],
+      ]),
+    });
+
+    (component as unknown as { updateSelectedAreaOverlays(): void }).updateSelectedAreaOverlays();
+
+    const [, geojson] = updateGeoJSONLayer.mock.calls[0];
+    const collection = JSON.parse(geojson) as { features: { properties: { fid: string } }[] };
+    expect(collection.features.filter((feature) => feature.properties.fid === 'havet-1')).toHaveLength(1);
+  });
+
+  it('renders a selected ocean area from the municipality geometry cache when absent from county geometry', () => {
+    const oceanArea: AreaMarkerDto = {
+      id: 1,
+      documentId: 'havet-1',
+      fid: 'havet-1',
+      name: 'Havet area',
+      areaTypeId: 4,
+      parentFid: '',
+      observationCount: 2200000,
+      wktsPolygon: 'POLYGON ((0 0,10 0,10 10,0 10,0 0))',
+    };
+    const updateGeoJSONLayer = vi.fn();
+    TestBed.inject(FilterStateService).selectedOceanAreaIds.set(['havet-1']);
+    Object.assign(component, {
+      map: { getCamera: () => ({ zoom: 12 }), updateGeoJSONLayer },
+      mapVisible: true,
+      geometryCacheByApiZoom: new Map([
+        [ApiZoomLevel.Counties, []],
+        [ApiZoomLevel.Municipalities, [oceanArea]],
+      ]),
+    });
+
+    (component as unknown as { updateSelectedAreaOverlays(): void }).updateSelectedAreaOverlays();
+
+    const [, geojson] = updateGeoJSONLayer.mock.calls[0];
+    const collection = JSON.parse(geojson) as { features: { properties: { fid: string } }[] };
+    expect(collection.features.filter((feature) => feature.properties.fid === 'havet-1')).toHaveLength(1);
   });
 
   describe('linked feature styling', () => {

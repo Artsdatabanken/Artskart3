@@ -175,6 +175,7 @@ export class MapComponent implements AfterViewInit, OnDestroy {
       etag: string | null;
     }
   >();
+  private readonly boundaryOverlayFeatureCache = new WeakMap<AreaMarkerDto, unknown[]>();
   private mapReady = false;
   private lastValidExtent: [number, number, number, number] | null = null;
   private selectedAreaOverlay?: string;
@@ -1994,13 +1995,25 @@ export class MapComponent implements AfterViewInit, OnDestroy {
         : [];
 
     const countyLevelFids = [...new Set([...countyIds, ...selectedOceanAreaFids, ...parentCountyFids])];
-    const countyFeatures = this.areasService.buildOverlayFeatures(countyAreas, countyLevelFids);
+    const countyAreaFids = new Set(countyAreas.map((area) => area.fid).filter((fid): fid is string => fid != null));
+    const countyLevelAreas = [
+      ...countyAreas,
+      ...municipalityAreas.filter(
+        (area) => area.fid != null && selectedOceanAreaFids.includes(area.fid) && !countyAreaFids.has(area.fid),
+      ),
+    ];
+    const countyFeatures = this.areasService.buildOverlayFeatures(countyLevelAreas, countyLevelFids);
     const municipalityFeatures = this.areasService.buildOverlayFeatures(municipalityAreas, municipalityIds);
-    const boundaryFeatures = this.areasService.buildOverlayFeatures(
-      boundaryAreas,
-      boundaryAreas.map((area) => area.fid!),
-      1.5,
-    );
+    const selectedAreaFids = new Set([...countyLevelFids, ...municipalityIds]);
+    const boundaryFeatures = boundaryAreas
+      .filter((area) => area.fid != null && !selectedAreaFids.has(area.fid))
+      .flatMap((area) => {
+        const cached = this.boundaryOverlayFeatureCache.get(area);
+        if (cached) return cached;
+        const features = this.areasService.buildOverlayFeatures([area], [area.fid!], 1.5);
+        this.boundaryOverlayFeatureCache.set(area, features);
+        return features;
+      });
     const combined = JSON.stringify({
       type: 'FeatureCollection',
       features: [...countyFeatures, ...municipalityFeatures, ...boundaryFeatures, ...this.cadastralUnitFeatures(), ...this.restrictedAreaFeatures()],
