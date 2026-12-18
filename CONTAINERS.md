@@ -1,8 +1,8 @@
 # Artskart3 i containere
 
-Skrevet for drift, som forberedelse til flytting fra Azure App Services til Azure
-Container Apps. Dokumentet beskriver hva imagene er, hvordan de henger sammen, hvilke
-miljøvariabler de trenger, og hva som må være åpnet for at de skal starte.
+Skrevet for drift. Artskart3 kjører i Azure Container Apps. Dokumentet beskriver hva
+imagene er, hvordan de henger sammen, hvilke miljøvariabler de trenger, og hva som må
+være åpnet for at de skal starte.
 
 For å kjøre oppsettet lokalt, se seksjonen «Kjøre Artskart 3 i containere lokalt» i
 [README.md](README.md).
@@ -200,14 +200,13 @@ Ingen utgående trafikk utover API-containeren internt.
 
 ## Migrasjoner
 
-Migrasjonene kjøres som i dag: et eget steg i release-pipelinen, før appen deployeres.
-Ingen endring, og ikke noe eget image.
+Migrasjonene kjøres som et eget steg i release-pipelinen, før appen deployeres. De har
+ikke noe eget image.
 
 `Database__AutoMigrate` skal være `false` i alle deployede miljøer. Grunnen er at
 migrasjonen som fyller datasettet tar timer, og appen svarer ikke mens den pågår — da
 blir containeren drept av helsesjekken om og om igjen. Den tunge migrasjonen utløses
-bare av en tom database, og siden dagens databaser gjenbrukes, er migreringen i det nye
-miljøet unnagjort på minutter.
+bare av en tom database.
 
 ## Dimensjonering
 
@@ -293,7 +292,7 @@ vil ligge høyere. Tallene er et gulv, ikke et tak.
 
 **Det er `workers` som trenger skrivbar `/tmp`, ikke `api`.** Eksportjobben bygger en
 xlsx-fil på disk før den lastes opp til blob storage
-(`Artskart3.Workers/Export/ExportService.cs:107`). API-et skriver ingenting til disk.
+(`Artskart3.Workers/Export/ExportService.cs`). API-et skriver ingenting til disk.
 
 Filstørrelsen er **ikke målt** — det ble valgt bort framfor å kjøre en tung
 eksportjobb mot testbasen. Sett flyktig lagring på `workers` romslig i stedet. Det som
@@ -328,10 +327,3 @@ blob storage.
 - Ingress, gateway-regler og TLS-terminering i plattformen.
 - Oppførsel ved skalering og ved bytte av revisjon i Container Apps.
 - Ytelse på plattformens instansstørrelser.
-
-## Oppfølging etter flyttingen
-
-Når App Service er avviklet, kan `UseDefaultFiles`, `MapStaticAssets` og
-`MapFallbackToFile` fjernes fra `Artskart3.Api/Program.cs`. De ble brukt da API-et
-serverte Angular-bygget fra `wwwroot`. Pipelinene bygger ikke lenger artefakter for App
-Service, og container-imaget har ingen `wwwroot`, så kodestien er uvirksom der.

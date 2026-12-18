@@ -152,7 +152,8 @@ public class ExportService
 
         // Excel bygges på lokal disk og lastes opp når den er ferdig. En xlsx er et
         // zip-arkiv, og zip-skriveren trenger en strøm den kan spole i — det har vi
-        // ikke mot blob storage. App Service har rikelig med lokal diskplass.
+        // ikke mot blob storage. Workers-containeren trenger derfor romslig flyktig
+        // lagring, se CONTAINERS.md.
         var tempExcelPath = Path.Combine(
             Path.GetTempPath(), $"artskart-eksport-{job.Id}-{Guid.NewGuid():N}.xlsx");
 
