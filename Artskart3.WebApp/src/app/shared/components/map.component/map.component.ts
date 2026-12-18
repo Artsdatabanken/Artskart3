@@ -175,7 +175,6 @@ export class MapComponent implements AfterViewInit, OnDestroy {
       etag: string | null;
     }
   >();
-  private readonly boundaryOverlayFeatureCache = new WeakMap<AreaMarkerDto, unknown[]>();
   private mapReady = false;
   private lastValidExtent: [number, number, number, number] | null = null;
   private selectedAreaOverlay?: string;
@@ -1971,15 +1970,11 @@ export class MapComponent implements AfterViewInit, OnDestroy {
     const zoom = this.map.getCamera().zoom ?? ZoomConfig.DEFAULT_ZOOM_LEVEL;
     const showLocations = this.locationsAtAllZooms() || ZoomConfig.getApiZoomLevel(zoom) === ApiZoomLevel.LocationPoints;
     const boundaryAreas = showLocations
-      ? [...new Map(
-          [...countyAreas, ...municipalityAreas]
-            .filter(
-              (area) =>
-                (area.areaTypeId === AreaTypeId.OceanArea || area.areaTypeId === AreaTypeId.SvalbardBjørnøyaAndJanMayen) &&
-                area.fid != null,
-            )
-            .map((area) => [area.fid!, area]),
-        ).values()]
+      ? countyAreas.filter(
+          (area) =>
+            (area.areaTypeId === AreaTypeId.OceanArea || area.areaTypeId === AreaTypeId.SvalbardBjørnøyaAndJanMayen) &&
+            area.fid != null,
+        )
       : [];
 
     const parentCountyFids =
@@ -1995,25 +1990,11 @@ export class MapComponent implements AfterViewInit, OnDestroy {
         : [];
 
     const countyLevelFids = [...new Set([...countyIds, ...selectedOceanAreaFids, ...parentCountyFids])];
-    const countyAreaFids = new Set(countyAreas.map((area) => area.fid).filter((fid): fid is string => fid != null));
-    const countyLevelAreas = [
-      ...countyAreas,
-      ...municipalityAreas.filter(
-        (area) => area.fid != null && selectedOceanAreaFids.includes(area.fid) && !countyAreaFids.has(area.fid),
-      ),
-    ];
-    const countyFeatures = this.areasService.buildOverlayFeatures(countyLevelAreas, countyLevelFids);
+    const countyFeatures = this.areasService.buildOverlayFeatures(countyAreas, countyLevelFids);
     const municipalityFeatures = this.areasService.buildOverlayFeatures(municipalityAreas, municipalityIds);
     const selectedAreaFids = new Set([...countyLevelFids, ...municipalityIds]);
-    const boundaryFeatures = boundaryAreas
-      .filter((area) => area.fid != null && !selectedAreaFids.has(area.fid))
-      .flatMap((area) => {
-        const cached = this.boundaryOverlayFeatureCache.get(area);
-        if (cached) return cached;
-        const features = this.areasService.buildOverlayFeatures([area], [area.fid!], 1.5);
-        this.boundaryOverlayFeatureCache.set(area, features);
-        return features;
-      });
+    const boundaryFids = boundaryAreas.map((area) => area.fid!).filter((fid) => !selectedAreaFids.has(fid));
+    const boundaryFeatures = this.areasService.buildOverlayFeatures(boundaryAreas, boundaryFids, 1.5);
     const combined = JSON.stringify({
       type: 'FeatureCollection',
       features: [...countyFeatures, ...municipalityFeatures, ...boundaryFeatures, ...this.cadastralUnitFeatures(), ...this.restrictedAreaFeatures()],
