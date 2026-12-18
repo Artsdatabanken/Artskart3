@@ -15,10 +15,10 @@ jobs:
   - job: Frontend
     displayName: Frontend
     steps:
-      - task: NodeTool@0
+      - task: UseNode@1
         displayName: "Install Node.js"
         inputs:
-          versionSpec: '24.x'
+          version: '24.x'
 
       - script: |
           cd Artskart3.WebApp
@@ -44,6 +44,12 @@ jobs:
   - job: Backend
     displayName: Backend
     steps:
+      # Agenten har under 5 % ledig disk når integrasjonstestene henter SQL
+      # Server-imaget. Android-SDK-en (~14 GB) brukes ikke. Slettingen går i
+      # bakgrunnen, siden plassen først trengs når testene starter.
+      - bash: (sudo rm -rf /usr/local/lib/android > /dev/null 2>&1 &)
+        displayName: "Free disk space"
+
       - task: UseDotNet@2
         displayName: "Install .NET SDK"
         inputs:
