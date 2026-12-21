@@ -3,10 +3,6 @@
 #
 # Rent API. Frontend bygges og serveres av web-containeren, se
 # Artskart3.WebApp/Dockerfile.
-#
-# MERK: Program.cs serverer fortsatt statiske filer fra wwwroot hvis de finnes.
-# Imaget her har ingen wwwroot, så kodestien er uvirksom i container. Se
-# "Oppfølging etter flyttingen" i CONTAINERS.md.
 
 FROM mcr.microsoft.com/dotnet/sdk:10.0 AS backend
 WORKDIR /src
