@@ -299,7 +299,7 @@ describe('StatisticsViewComponent', () => {
 
       const { params } = speciesRequest().request;
       expect(params.get('sortBy')).toBe('Category');
-      expect(params.getAll('categoryOrder')).toEqual(['5', '6']);
+      expect(params.getAll('categoryOrder')).toEqual(['5', '6', '7']);
     });
 
     it('sorts the short tables without asking the API', async () => {

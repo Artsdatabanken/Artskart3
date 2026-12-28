@@ -109,8 +109,9 @@ public interface ISearchRepository
     Task<IReadOnlyList<SpeciesCategoryCount>> AggregateSpeciesCountsAsync(
         ResolvedFacetFilter filter, CancellationToken cancellationToken = default);
 
+    /// <summary>Gjeldende fremmedartskategori per art, med Norge foran Svalbard.</summary>
     Task<Dictionary<int, int>> GetSpeciesAlienCategoryIdsAsync(
-        ResolvedFacetFilter filter, int[] taxonIds, CancellationToken cancellationToken = default);
+        int[] taxonIds, CancellationToken cancellationToken = default);
 
     /// <summary>Navnene til taksonene. Taksa som ikke finnes, er ikke med.</summary>
     Task<Dictionary<int, SpeciesNames>> GetSpeciesNamesAsync(

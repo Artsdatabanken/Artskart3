@@ -3320,19 +3320,19 @@ public class SearchRepository : ISearchRepository
     }
 
     public async Task<Dictionary<int, int>> GetSpeciesAlienCategoryIdsAsync(
-        ResolvedFacetFilter filter, int[] taxonIds, CancellationToken cancellationToken = default)
+        int[] taxonIds, CancellationToken cancellationToken = default)
     {
         if (taxonIds.Length == 0) return [];
 
-        var rows = await StatisticsBaseQuery(filter)
-            .Where(idx => idx.AlienSpeciesCategoryId > 0 && idx.SpeciesTaxonId.HasValue &&
-                taxonIds.Contains(idx.SpeciesTaxonId.Value))
-            .GroupBy(idx => new { TaxonId = idx.SpeciesTaxonId!.Value, CategoryId = idx.AlienSpeciesCategoryId!.Value })
-            .Select(g => new { g.Key.TaxonId, g.Key.CategoryId, Count = g.Select(x => x.ObservationId).Distinct().Count() })
+        var categoryIds = _alienSpeciesCategories.Categories.Keys.ToArray();
+        var rows = await _context.Set<TaxonAssessment>().AsNoTracking()
+            .Where(a => a.IsEffective && !a.IsDeleted && taxonIds.Contains(a.TaxonId) &&
+                categoryIds.Contains(a.CategoryId) && (a.Area == "N" || a.Area == "S"))
+            .Select(a => new { a.TaxonId, a.CategoryId, a.Area })
             .ToListAsync(cancellationToken);
 
         return rows.GroupBy(r => r.TaxonId).ToDictionary(
-            g => g.Key, g => g.OrderByDescending(r => r.Count).ThenBy(r => r.CategoryId).First().CategoryId);
+            g => g.Key, g => g.OrderByDescending(r => r.Area == "N").First().CategoryId);
     }
 
     private Task<List<FacetBucketCount>> AggregateCategoryFacetAsync(

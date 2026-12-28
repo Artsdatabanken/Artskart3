@@ -118,7 +118,7 @@ public class StatisticsService : IStatisticsService
         var taxonIds = page.Select(s => s.TaxonId).ToArray();
         var names = await _repository.GetSpeciesNamesAsync(taxonIds, cancellationToken);
         var alienCategories = await _limiter.RunAsync(
-            token => _repository.GetSpeciesAlienCategoryIdsAsync(resolved, taxonIds, token), cancellationToken);
+            token => _repository.GetSpeciesAlienCategoryIdsAsync(taxonIds, token), cancellationToken);
 
         return new StatisticsSpeciesPageDto
         {
@@ -145,7 +145,7 @@ public class StatisticsService : IStatisticsService
     /// den holdes i minnet en stund per filter.
     /// </summary>
     private async Task<IReadOnlyList<SpeciesCount>> SpeciesCountsAsync(
-        IObservationFilter filter, ResolvedFacetFilter resolved, CancellationToken cancellationToken)
+        IObservationFilter filter, CancellationToken cancellationToken)
     {
         var cacheKey = "statistics_species_" + Convert.ToHexStringLower(
             SHA256.HashData(JsonSerializer.SerializeToUtf8Bytes<object>(filter)));
@@ -156,6 +156,7 @@ public class StatisticsService : IStatisticsService
         var rows = await _facetCache.TryGetSpeciesCountsAsync(filter, cancellationToken);
         if (rows is null)
         {
+            var resolved = await _repository.ResolveFacetFilterAsync(filter, cancellationToken);
             rows = await _limiter.RunAsync(
                 token => _repository.AggregateSpeciesCountsAsync(resolved, token), cancellationToken);
         }

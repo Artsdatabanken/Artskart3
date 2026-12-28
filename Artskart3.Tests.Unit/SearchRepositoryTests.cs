@@ -773,6 +773,45 @@ public class SearchRepositoryTests
         result.Select(p => (p.LocationId, p.IsSensitive)).Should().BeEquivalentTo([(2, true), (3, false)]);
     }
 
+    [Fact]
+    public async Task GetSpeciesAlienCategoryIdsAsync_PrefersEffectiveNorwayAssessment_AndFallsBackToSvalbard()
+    {
+        await using var context = CreateInMemoryContext();
+        context.Set<CategoryType>().AddRange(
+            new CategoryType { Id = 1, Name = "Rødliste" },
+            new CategoryType { Id = 2, Name = "Fremmedart" });
+        context.Set<Category>().AddRange(
+            new Category { Id = 5, CategoryTypeId = 1, Code = "NT", Name = "Nær truet" },
+            new Category { Id = 7, CategoryTypeId = 2, Code = "HI", Name = "Høy risiko" },
+            new Category { Id = 8, CategoryTypeId = 2, Code = "LO", Name = "Lav risiko" });
+        context.Set<TaxonAssessment>().AddRange(
+            Assessment(1, 8, "S"),
+            Assessment(1, 7, "N"),
+            Assessment(2, 7, "N", effective: false),
+            Assessment(2, 7, "N", deleted: true),
+            Assessment(2, 8, "S"),
+            Assessment(3, 5, "N", categoryTypeId: 1),
+            Assessment(4, 7, "N"));
+        await context.SaveChangesAsync();
+
+        var result = await CreateRepository(context).GetSpeciesAlienCategoryIdsAsync([1, 2, 3]);
+
+        result.Should().Equal(new Dictionary<int, int> { [1] = 7, [2] = 8 });
+
+        static TaxonAssessment Assessment(
+            int taxonId, int categoryId, string area, bool effective = true, bool deleted = false, int categoryTypeId = 2) =>
+            new()
+            {
+                TaxonId = taxonId,
+                CategoryId = categoryId,
+                CategoryTypeId = categoryTypeId,
+                Area = area,
+                ExternalAssessmentId = $"{taxonId}-{area}",
+                IsEffective = effective,
+                IsDeleted = deleted
+            };
+    }
+
     private static ArtskartDbContext CreateInMemoryContext()
     {
         var options = new DbContextOptionsBuilder<ArtskartDbContext>()
